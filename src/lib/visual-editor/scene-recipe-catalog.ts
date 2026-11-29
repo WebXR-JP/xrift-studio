@@ -1,5 +1,6 @@
 import { CUSTOM_VEHICLE_RECIPE, instantiateCustomVehicle } from "./scripting/custom-vehicle-recipe";
 import { EXTENDED_GIMMICK_RECIPES } from "./scene-recipe-gimmicks";
+import { HOUSE_RECIPES } from "./scene-recipe-house";
 import { EXTENDED_MATERIAL_RECIPES, enrichCatalogRecipe } from "./material-showcase-recipes";
 import {
   ensureBuiltinAudioAsset,
@@ -2843,6 +2844,7 @@ export const SCENE_RECIPES: readonly SceneRecipe[] = [
   RECORDING_STUDIO,
   BENCH,
   TABLE_SET,
+  ...HOUSE_RECIPES,
   MAGIC_CIRCLE,
   WARP_PILLAR,
   SNOWMAN,

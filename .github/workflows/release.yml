@@ -108,6 +108,9 @@ jobs:
           node scripts/generate-foliage-models.mjs --check
           node --test scripts/foliage-models.test.mjs scripts/foliage-textures.test.mjs
 
+      - name: Verify bundled recipe models, the house of 私の住みたい家 included
+        run: node --experimental-strip-types --test scripts/recipe-models.test.mjs
+
       - name: Check spatial UI contracts and synchronized authoring guides
         run: |
           node scripts/sync-agent-skills.mjs --check

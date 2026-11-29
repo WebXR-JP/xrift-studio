@@ -2463,6 +2463,12 @@ async function renderModelThumbnail(object: Object3D): Promise<ThumbnailResult> 
     preview.remove(object);
     if (originalParent) originalParent.add(object);
     renderer.dispose();
+    // dispose() frees what the renderer allocated but keeps its WebGL context
+    // until the garbage collector runs. The browser allows 16 live contexts
+    // and takes the oldest one away when a 17th starts, and the oldest is the
+    // Scene View: after a dozen Model imports in a row (a row of 3D sets) it
+    // went blank. Give the thumbnail's context back now.
+    renderer.forceContextLoss();
   }
 }
 

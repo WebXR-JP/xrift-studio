@@ -26,14 +26,22 @@ const foliage = vm.runInNewContext(
   { PROVENANCE: foliageSource.match(/const PROVENANCE =\s*"([^"]+)"/)[1] },
 );
 const foliageModelIds = new Set(foliage.map((entry) => entry.modelId));
+// The house of 「私の住みたい家」 is built and baked by that world's own tools,
+// and listed in a file of its own too.
+const houseSource = read('src/lib/visual-editor/house-recipe-models.ts');
+const house = vm.runInNewContext(
+  houseSource.match(/HOUSE_RECIPE_MODELS[^=]*= (\[[\s\S]*?\n\]);/)[1],
+  { PROVENANCE: houseSource.match(/const PROVENANCE =\s*"([^"]+)"/)[1] },
+);
+const houseModelIds = new Set(house.map((entry) => entry.modelId));
 const definitions = vm.runInNewContext(
   catalog.match(/BUILTIN_RECIPE_MODELS[^=]*= (\[[\s\S]*?\n\]);/)[1],
-  { CATALOG_SAMPLE_MODELS: samples, FOLIAGE_RECIPE_MODELS: foliage },
+  { CATALOG_SAMPLE_MODELS: samples, FOLIAGE_RECIPE_MODELS: foliage, HOUSE_RECIPE_MODELS: house },
 );
 // Catalog samples ride along in the catalog for material-showcase recipes; the
 // pinned 32-file manifest only covers the recipe-owned models.
 const recipeDefinitions = definitions.filter(
-  (entry) => !sampleModelIds.has(entry.modelId) && !foliageModelIds.has(entry.modelId),
+  (entry) => !sampleModelIds.has(entry.modelId) && !foliageModelIds.has(entry.modelId) && !houseModelIds.has(entry.modelId),
 );
 const recipes = read('src/lib/visual-editor/scene-recipe-catalog.ts');
 
@@ -91,6 +99,51 @@ test('the tree GLBs match pinned metadata and content-derived asset IDs', () => 
     // Nothing in the file says on which machine it was made.
     assert.doesNotMatch(json, /[A-Za-z]:[\\/]|\/Users\/|\/home\//, definition.fileName);
   }
+});
+
+test('the house GLBs match pinned metadata, stay self-contained and say nothing about the machine', () => {
+  assert.equal(house.length, 32);
+  assert.equal(houseModelIds.size, house.length);
+  const files = fs.readdirSync(path.join(root, 'public/visual-editor/house/v1')).filter((name) => name.endsWith('.glb'));
+  assert.deepEqual([...files].sort(), Array.from(house, (d) => d.fileName).sort(), 'every bundled house GLB is listed, and nothing else');
+  for (const definition of house) {
+    assert.equal(definition.publicPath, `/visual-editor/house/v1/${definition.fileName}`);
+    const buffer = fs.readFileSync(path.join(root, 'public', definition.publicPath));
+    const hash = createHash('sha256').update(buffer).digest('hex');
+    assert.equal(hash, definition.sha256, definition.fileName);
+    assert.equal(buffer.length, definition.byteLength, definition.fileName);
+    assert.equal(definition.assetId, `model-${path.basename(definition.fileName, '.glb')}-${hash.slice(0, 12)}`);
+    assert.ok(buffer.length < 1_000_000, `${definition.fileName} exceeds 1 MB`);
+    const json = buffer.subarray(20, 20 + buffer.readUInt32LE(12)).toString('utf8');
+    const gltf = JSON.parse(json);
+    // Ordinary PBR the editor, Play and published worlds all read: Draco shapes,
+    // WebP pictures, glowing bulbs. No external file, no shader of its own.
+    for (const extension of gltf.extensionsUsed ?? []) {
+      assert.ok(['KHR_draco_mesh_compression', 'EXT_texture_webp', 'KHR_materials_emissive_strength'].includes(extension), `${definition.fileName} uses ${extension}`);
+    }
+    assert.ok(gltf.extensionsUsed.includes('KHR_draco_mesh_compression'), `${definition.fileName} is not Draco`);
+    assert.ok((gltf.buffers ?? []).every((b) => b.uri === undefined), `${definition.fileName} refers to an outside file`);
+    assert.ok((gltf.images ?? []).every((image) => image.bufferView !== undefined), `${definition.fileName} refers to an outside picture`);
+    const positions = gltf.meshes.flatMap((mesh) => mesh.primitives.map((primitive) => gltf.accessors[primitive.attributes.POSITION]));
+    let longest = 0;
+    for (const axis of [0, 1, 2]) {
+      const min = Math.min(...positions.map((accessor) => accessor.min[axis]));
+      const max = Math.max(...positions.map((accessor) => accessor.max[axis]));
+      assert.equal(definition.bounds.min[axis], min, `${definition.fileName} bounds`);
+      assert.equal(definition.bounds.max[axis], max, `${definition.fileName} bounds`);
+      longest = Math.max(longest, max - min);
+    }
+    assert.ok(Math.abs(definition.approxRadius - longest / 2) < 1e-3, `${definition.fileName} radius`);
+    assert.doesNotMatch(json, /[A-Za-z]:[\\/]|\/Users\/|\/home\//, definition.fileName);
+  }
+});
+
+test('every house model has exactly one 3D set, in one shelf group', () => {
+  const source = read('src/lib/visual-editor/scene-recipe-house.ts');
+  const keys = [...source.matchAll(/^  house\(\n    "([a-z-]+)",/gm)].map((match) => match[1]);
+  const camel = (key) => `house${key.split('-').map((word) => word[0].toUpperCase() + word.slice(1)).join('')}`;
+  assert.deepEqual(keys.map(camel).sort(), [...houseModelIds].sort());
+  assert.match(source, /const GROUP = "私の住みたい家";/);
 });
 
 test('every literal recipe model reference exists in the updated catalog', () => {

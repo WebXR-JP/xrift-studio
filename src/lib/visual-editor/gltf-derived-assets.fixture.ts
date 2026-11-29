@@ -30,6 +30,7 @@ function assertModelAssetIdSegmentsStayUnique(): void {
 /** Filesystem-free assertions for embedded glTF Material/Texture expansion. */
 export async function runGltfDerivedAssetFixtureAssertions(): Promise<void> {
   assertModelAssetIdSegmentsStayUnique();
+  await assertExtensionImagesReachTheirMaterials();
   const jpeg = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 4, 0, 0, 0xff, 0xc2, 0, 8, 8, 4, 0, 8, 0, 1]);
   const size = readImageDimensions(jpeg, "jpeg")?.dimensions;
   assert(size?.width === 2048 && size.height === 1024, "Embedded progressive JPEG dimensions were lost");
@@ -410,6 +411,92 @@ export async function runGltfDerivedAssetFixtureAssertions(): Promise<void> {
     ),
     "Volume without Transmission did not emit a dependency warning",
   );
+}
+
+/**
+ * A WebP picture is not a core glTF image, so a texture names it inside
+ * EXT_texture_webp and has no `source` of its own (or a PNG/JPEG fallback
+ * there). Reading only `source` imported the picture but bound no Material to
+ * it: the model drew in its bare factors, a white metal for an ORM picture.
+ */
+async function assertExtensionImagesReachTheirMaterials(): Promise<void> {
+  const webp = webpFixture();
+  const png = pngFixture();
+  const binary = new Uint8Array(webp.byteLength + png.byteLength);
+  binary.set(webp, 0);
+  binary.set(png, webp.byteLength);
+  const json: GltfJson = {
+    asset: { version: "2.0" },
+    extensionsUsed: ["EXT_texture_webp"],
+    extensionsRequired: ["EXT_texture_webp"],
+    buffers: [{ byteLength: binary.byteLength }],
+    bufferViews: [
+      { buffer: 0, byteOffset: 0, byteLength: webp.byteLength },
+      { buffer: 0, byteOffset: webp.byteLength, byteLength: png.byteLength },
+    ],
+    images: [
+      { name: "shelf-orm", mimeType: "image/webp", bufferView: 0 },
+      { name: "fallback", mimeType: "image/png", bufferView: 1 },
+    ],
+    textures: [
+      // WebP only: the picture is named by the extension alone.
+      { name: "orm", extensions: { EXT_texture_webp: { source: 0 } } },
+      // A PNG fallback in `source` keeps being what is imported.
+      { name: "with fallback", source: 1, extensions: { EXT_texture_webp: { source: 0 } } },
+    ],
+    materials: [
+      {
+        name: "Baked",
+        pbrMetallicRoughness: {
+          metallicFactor: 1,
+          roughnessFactor: 1,
+          baseColorTexture: { index: 1 },
+          metallicRoughnessTexture: { index: 0 },
+        },
+        occlusionTexture: { index: 0 },
+      },
+    ],
+  };
+  const expanded = await expandGltfAssets({
+    json,
+    modelBytes: glbBinaryFixture(binary),
+    sourceFormat: "glb",
+    modelAssetId: "model-baked-sourcehash",
+    modelSourceHash: "b".repeat(64),
+    materialSlots: [{ slot: "material-0", name: "Baked", sourceMaterialIndex: 0 }],
+    materialFolderId: "folder-baked-materials",
+    textureFolderId: "folder-baked-textures",
+    hashBytes: fixtureHash,
+  });
+  assert(
+    !expanded.warnings.some((warning) => warning.code === "gltf-texture-source-missing"),
+    `A WebP-only texture was reported without a picture: ${JSON.stringify(expanded.warnings)}`,
+  );
+  const material = expanded.materialAssets[0];
+  const orm = material?.properties.pbrMetallicRoughness.metallicRoughnessTexture?.textureAssetId;
+  const ormAsset = expanded.textureAssets.find((texture) => texture.id === orm);
+  assert(ormAsset?.importMetadata?.sourceFormat === "webp", "The metallic-roughness texture lost its WebP picture");
+  assert(material?.properties.occlusionTexture?.textureAssetId === orm, "The occlusion texture lost its WebP picture");
+  const base = expanded.textureAssets.find(
+    (texture) => texture.id === material?.properties.pbrMetallicRoughness.baseColorTexture?.textureAssetId,
+  );
+  assert(base?.importMetadata?.sourceFormat === "png", "A texture with a PNG fallback must keep importing the PNG");
+}
+
+/**
+ * The 30 bytes of a 1 x 1 extended WebP header (VP8X) with its alpha flag set:
+ * enough to be read as one. The flag also keeps its fixtureHash apart from the
+ * PNG's (without it both bytes sum to the same value).
+ */
+function webpFixture(): Uint8Array {
+  const bytes = new Uint8Array(30);
+  const view = new DataView(bytes.buffer);
+  bytes.set([0x52, 0x49, 0x46, 0x46], 0);
+  view.setUint32(4, 22, true);
+  bytes.set([0x57, 0x45, 0x42, 0x50, 0x56, 0x50, 0x38, 0x58], 8);
+  view.setUint32(16, 10, true);
+  bytes[20] = 0x10;
+  return bytes;
 }
 
 function pngFixture(): Uint8Array {
