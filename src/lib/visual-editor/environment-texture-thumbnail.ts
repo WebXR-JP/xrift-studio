@@ -135,5 +135,8 @@ function renderTextureToDataUrl(texture: Texture, flipY: boolean): string {
     material.dispose();
     texture.dispose();
     renderer.dispose();
+    // Release the context at once: a pile of thumbnail contexts waiting for the
+    // garbage collector makes the browser drop its oldest, the Scene View.
+    renderer.forceContextLoss();
   }
 }
