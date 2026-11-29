@@ -7,7 +7,9 @@ import { getCatalogMaterialProperties, useCatalogMaterial } from "./useCatalogMa
 import { getCatalogShaderMaterial, useCatalogShaderMaterials } from "./useCatalogShaderMaterials";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
+import { DRACOLoader } from "three/examples/jsm/loaders/DRACOLoader.js";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { resolveLocalVendorAssetPath } from "../../lib/visual-editor/vendor-assets";
 import { XriftScriptParticleEmitter } from "../../../packages/xrift-studio-runtime/src/script/particle";
 import { XriftTextPanel } from "../../../packages/xrift-studio-runtime/src/script/text-panel";
 import type { XriftTextPanelConfig } from "../../../packages/xrift-studio-runtime/src/text-panel-layout";
@@ -207,6 +209,18 @@ function RecipeTextVisual({
 }
 
 /**
+ * One Draco decoder for every card. A shelf of Draco-compressed models (the
+ * house of 「私の住みたい家」) would otherwise start a pool of decoder workers
+ * per card; the Scene View, the import and the published world each have
+ * their own, and all decode the same files.
+ */
+let catalogDracoLoader: DRACOLoader | null = null;
+function getCatalogDracoLoader(): DRACOLoader {
+  catalogDracoLoader ??= new DRACOLoader().setDecoderPath(resolveLocalVendorAssetPath("three-draco"));
+  return catalogDracoLoader;
+}
+
+/**
  * Loads a bundled recipe GLB straight from its public path. The card shows
  * placements before the current project has imported the Model Asset, so
  * this cannot go through project storage the way `ProjectModelVisual` does --
@@ -249,7 +263,7 @@ function RecipeModelVisual({ modelId, materialAssetId }: { modelId: string; mate
     let outlines: ReturnType<typeof attachMToonOutlines> | undefined;
     const originals = new Map<THREE.Mesh, THREE.Material | THREE.Material[]>();
     const finishLoad = trackAssetLoad();
-    const loader = new GLTFLoader();
+    const loader = new GLTFLoader().setDRACOLoader(getCatalogDracoLoader());
     loader.load(
       `${catalogPublicAssetUrl(definition.publicPath)}?v=${definition.sha256.slice(0, 12)}`,
       (gltf) => {

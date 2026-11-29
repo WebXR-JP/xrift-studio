@@ -172,6 +172,16 @@ XRift Studioが追加した依存ではありません。
 
 The six tree models in the same folder (`foliage-broadleaf.glb`, `foliage-garden-tree.glb`, `foliage-shrub.glb` and a lighter `-light` version of each) are project-original procedural meshes written by `scripts/generate-foliage-models.mjs`. They contain no pictures. `node scripts/generate-foliage-models.mjs --check` verifies that the bundled files are what the generator writes, and the same licence applies.
 
+## XRift Studio house models v1
+
+`public/visual-editor/house/v1/` contains 32 models of the house in the XRift world 「私の住みたい家」: the hut with its door and two stained glass windows, its furniture, lamps, kitchen things, breakfast and electronics, each one `house-*.glb`. Every shape is a project-original procedural mesh made by that world's own code (the same functions that build the world). Its pictures were baked from the world's shader into ordinary PBR pictures by the world's `tools/distribute`, from these sources:
+
+- The tiling textures the shader reads (stucco, oak boards, weathered wood, peeling paint, rock, bark) were generated with Codex image generation from text prompts and made seamless.
+- The room's picture atlas: the book spines, the three book covers, the stained glass and the rag rug were generated with Codex image generation from text prompts. The calendar photo, the polaroid and the laptop screen are renders of the world itself. The tiles, the notebook, the shopping list, the clock face and the labels of the stove, the toaster and the power station were drawn by the world's atlas script, with fonts installed in Windows. Book titles and publishers are fictional.
+- The stained glass windows carry the two stained glass pictures of the world unchanged, as see-through panes.
+
+The world shows its resident's real book once, face out on the shelf. Its cover is not in these files: the bookshelf model shows the fictional cover of 「川で釣れたのは長靴でした」 in its place. No photograph of a person, no avatar and no third-party model or picture is included. Copyright (c) 2026 XRift Studio contributors, MIT; see the adjacent `LICENSE.txt`. `scripts/recipe-models.test.mjs` checks each file's byte length, SHA-256 and bounds against `src/lib/visual-editor/house-recipe-models.ts`.
+
 ## XRift Studio transparent illustration pack v1
 
 `public/visual-editor/transparent-textures/v1/` contains 30 AI-generated transparent PNG illustrations. Generated with the built-in image_gen tool; individual prompts are preserved in `generation-prompts.json`. Rabbit is a transparent extraction of the project author's existing beginner-book illustration. The generated PNG bytes and alpha are distributed unchanged. Copyright (c) 2026 XRift Studio contributors, MIT; see the adjacent `LICENSE.txt`. The catalog records each PNG's dimensions, byte length and SHA-256.

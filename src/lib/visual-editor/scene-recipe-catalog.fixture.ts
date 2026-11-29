@@ -57,6 +57,7 @@ function placeParts(recipe: SceneRecipe): Map<string, SceneRecipePlacedPart> {
 
 /** Deterministic assertions for the 3D set catalog and its wired behaviours. */
 export function runSceneRecipeCatalogFixtureAssertions(): void {
+  runHouseRecipeAssertions();
   assert(catalogPublicAssetUrl("/visual-editor/test.png", "/") === "/visual-editor/test.png", "Catalog root URL");
   assert(catalogPublicAssetUrl("/visual-editor/test.png", "./") === "./visual-editor/test.png", "Catalog relative URL");
   assert(catalogPublicAssetUrl("/visual-editor/test.png", "/xrift-studio/") === "/xrift-studio/visual-editor/test.png", "Catalog subpath URL");
@@ -368,5 +369,36 @@ export function runSceneRecipeCatalogFixtureAssertions(): void {
       entry.byteLength > 44 && entry.durationSeconds > 0,
       `${entry.audioId} has no audio in it`,
     );
+  }
+}
+
+/**
+ * The house of 「私の住みたい家」 is one shelf group of plain models. What an
+ * author relies on when they furnish a room with it: every set lands standing
+ * on the ground (things that hang are lifted by their own depth), only the hut
+ * carries a Collider (so an avatar can walk in through its open door), and
+ * the lamps bring the light their bulb gives.
+ */
+function runHouseRecipeAssertions(): void {
+  const house = SCENE_RECIPES.filter((recipe) => recipe.id.startsWith("scene-recipe.house-"));
+  assert(house.length === 32, `The house ships 32 sets, found ${house.length}`);
+  for (const recipe of house) {
+    assert(recipe.group === "私の住みたい家", `${recipe.id} must sit in the house's shelf group`);
+    assert(getSceneRecipeShelf(recipe) === "models", `${recipe.id} belongs on the 3D set shelf`);
+    const models = recipe.parts.filter((part) => part.kind === "model");
+    assert(models.length === 1, `${recipe.id} places exactly one model`);
+    const [model] = models;
+    if (model?.kind !== "model") continue;
+    const bounds = getBuiltinRecipeModel(model.modelId)?.bounds;
+    assert(Boolean(bounds), `${recipe.id} references ${model.modelId}, which has no bounds`);
+    assert(Math.abs(model.position[1] + (bounds?.min[1] ?? 0)) < 0.002 || (bounds?.min[1] ?? 0) >= 0,
+      `${recipe.id} must land standing on the ground`);
+    const hut = recipe.id === "scene-recipe.house-hut";
+    assert((model.collider === "trimesh") === hut, `${recipe.id}: only the hut carries a Collider`);
+    assert(!hut || (recipe.projectKinds.length === 1 && recipe.projectKinds[0] === "world"), "The hut is a building for worlds");
+    const lights = recipe.parts.filter((part) => part.kind === "light");
+    const lit = ["scene-recipe.house-hut", "scene-recipe.house-pendant-lamp", "scene-recipe.house-desk-lamp"].includes(recipe.id);
+    assert(lit === (lights.length > 0), `${recipe.id}: lights belong to the lamps and the hut only`);
+    assert(lights.every((part) => part.kind === "light" && !part.light.castShadow), `${recipe.id}: bulb lights cast no shadow`);
   }
 }
