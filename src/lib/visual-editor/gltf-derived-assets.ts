@@ -273,6 +273,34 @@ async function resolveImageBytes(
   };
 }
 
+/**
+ * Extensions that let a texture draw a picture core glTF does not list
+ * (core glTF images are PNG or JPEG). Such a texture names its picture inside
+ * the extension, and its own `source` is either a PNG/JPEG fallback or absent.
+ */
+const IMAGE_FORMAT_EXTENSIONS = ["EXT_texture_webp", "EXT_texture_avif", "KHR_texture_basisu"] as const;
+
+/**
+ * The image a glTF texture draws.
+ *
+ * Reading only `source` left every WebP-only texture without a picture: the
+ * image itself was still imported, but no Material pointed at it, so the model
+ * drew in its plain factors (a white metal when its metalness lives in a
+ * picture). The core image wins when both are present, so a file that carries
+ * a fallback keeps importing exactly what it imported before.
+ */
+function textureImageIndex(texture: unknown): number | undefined {
+  const value = objectValue(texture);
+  const core = integerValue(value?.source);
+  if (core !== undefined) return core;
+  const extensions = objectValue(value?.extensions);
+  for (const name of IMAGE_FORMAT_EXTENSIONS) {
+    const index = integerValue(objectValue(extensions?.[name])?.source);
+    if (index !== undefined) return index;
+  }
+  return undefined;
+}
+
 function expandTextures(
   input: ExpandGltfAssetsInput,
   images: readonly EmbeddedImage[],
@@ -288,7 +316,7 @@ function expandTextures(
   const referencedImages = new Set<number>();
 
   for (const [textureIndex, texture] of (input.json.textures ?? []).entries()) {
-    const imageIndex = integerValue(texture.source);
+    const imageIndex = textureImageIndex(texture);
     const uri = imageIndex === undefined ? undefined : stringValue(input.json.images?.[imageIndex]?.uri);
     if (input.openBrush && uri && openBrushBuiltinTextureKey(uri)) continue;
     const image = imageIndex === undefined ? undefined : imageByIndex.get(imageIndex);
@@ -359,7 +387,7 @@ function expandOpenBrushTextures(
   const sharedByRecipe = new Map<string, TextureAsset>();
 
   for (const [textureIndex, texture] of (input.json.textures ?? []).entries()) {
-    const imageIndex = integerValue(texture.source);
+    const imageIndex = textureImageIndex(texture);
     const image = imageIndex === undefined ? undefined : input.json.images?.[imageIndex];
     const sourceUri = image ? stringValue(image.uri) : undefined;
     const builtinKey = sourceUri ? openBrushBuiltinTextureKey(sourceUri) : undefined;
@@ -488,7 +516,7 @@ function openBrushTextureBindings(
     const textureAssetId =
       textureIndex === undefined ? undefined : textureAssetIds.get(textureIndex);
     if (textureIndex === undefined || !textureAssetId) continue;
-    const sourceImageIndex = integerValue(json.textures?.[textureIndex]?.source);
+    const sourceImageIndex = textureImageIndex(json.textures?.[textureIndex]);
     const sourceUri =
       sourceImageIndex === undefined
         ? undefined
