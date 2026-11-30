@@ -3,7 +3,8 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const { pathToFileURL } = require("node:url");
-const ts = require(process.env.XRIFT_TYPESCRIPT_PATH || "typescript");
+// The project's own compiler is the native build, which has no transpile API to call from here.
+const ts = require(process.env.XRIFT_TYPESCRIPT_PATH || "typescript-test-api");
 const repo = path.resolve(__dirname, "..");
 
 (async () => {
@@ -95,5 +96,64 @@ const repo = path.resolve(__dirname, "..");
     assert(Math.abs(body.translation().y-0.91)<0.08, "character controller stands on surface");
     world.removeCharacterController(controller);
   });
-  console.log(JSON.stringify({status:"passed",engine:`Rapier ${R.version()} (bundled WASM)`,typescript:ts.version,cases,assertions},null,2));
+
+  // Float noise must not stop the engine.
+  //
+  // A floor of slats, each drawn with a front and a back face, so four
+  // triangles share one centre. Their height is zero in the model. A rotated
+  // transform chain leaves about 1e-32 there instead, and not the same value
+  // in its last bit from vertex to vertex. Rapier 0.19 divides by the spread of
+  // those centres and stops with "RuntimeError: unreachable" for the whole
+  // world, so the unbaked data is only ever given to an engine instance this
+  // test can afford to lose.
+  const bits = new Uint32Array(1), single = new Float32Array(bits.buffer);
+  const floatSteps = (value, steps) => { single[0] = value; bits[0] += steps; return single[0]; };
+  const noisySlats = (count) => {
+    const values = []; let vertex = 0;
+    const height = () => floatSteps(1.3293977e-32, [0, 1, 2, 0, 0, 2, 1, 1, 2, 0][vertex++ % 10]);
+    for (let slat = 0; slat < count; slat++) {
+      const [a, b, c, d] = [[slat, 0], [slat + 0.8, 0], [slat + 0.8, 0.8], [slat, 0.8]].map(([x, z]) => [x - count / 2, height(), z - 0.4]);
+      for (const triangle of [[a, c, b], [a, d, c], [a, b, c], [a, c, d]]) values.push(...triangle.flat());
+    }
+    return values;
+  };
+  const slats = noisySlats(40);
+  const hazardous = slats.filter((value, index) => index % 3 === 1 && value !== 0 && Math.abs(value) < 1e-30).length;
+  assert(hazardous === slats.length / 3, "the fixture carries transform noise on every height");
+  const spare = (await import(`${pathToFileURL(path.join(shell, candidates[0])).href}?spare`)).default;
+  await spare.init();
+  let engineStopsOnNoise = false;
+  try {
+    const world = new spare.World({ x: 0, y: -9.81, z: 0 });
+    world.createCollider(spare.ColliderDesc.trimesh(new Float32Array(slats), Uint32Array.from({ length: slats.length / 3 }, (_, i) => i)));
+    world.step();
+  } catch (error) {
+    engineStopsOnNoise = error instanceof WebAssembly.RuntimeError;
+    if (!engineStopsOnNoise) throw error;
+  }
+  // Known for the 0.19 line. A later engine that accepts the noise does not make the baked data wrong.
+  if (R.version().startsWith("0.19.")) assert(engineStopsOnNoise, "the unbaked noise is the input that stops Rapier 0.19");
+  const bakedSlats = bake(slats);
+  assert(bakedSlats !== null && bakedSlats.indices.length === slats.length / 3, "every slat triangle is kept");
+  assert(bakedSlats.vertices.every((value, index) => index % 3 !== 1 || Object.is(value, 0)), "noise on the floor plane is written as zero");
+  assert(bakedSlats.vertices[0] === -20 && bakedSlats.vertices[2] === Math.fround(-0.4), "real coordinates are not moved");
+  // react-three-rapier multiplies the vertices by the body's world scale; the same mesh has to register at any of them.
+  for (const worldScale of [0.0075, 0.5, 0.75, 1, 2, 100]) {
+    run(`transform-noise-floor-at-scale-${worldScale}`, (world) => {
+      const scaled = bakeXriftColliderGeometry({ count: slats.length / 3, getX: (i) => slats[i*3], getY: (i) => slats[i*3+1], getZ: (i) => slats[i*3+2] }, null, identity, false, worldScale);
+      floor(world, { vertices: Array.from(scaled.vertices, (value) => value * worldScale), indices: scaled.indices });
+      // Over the middle of one slat. Below half scale a slat is narrower than the capsule and cannot hold it.
+      const player = capsule(world, 0.4 * worldScale, 4, 0); step(world);
+      if (worldScale >= 0.5) assert(Math.abs(player.translation().y - 0.9) < 0.08, `capsule lands on the slats at scale ${worldScale}`);
+    });
+  }
+  // Three copies of one triangle a denormal step apart: the smallest input that stops the engine.
+  run("coincident-triangles-a-denormal-apart", (world) => {
+    const stacked = [0, 1, 2].flatMap((copy) => [-5, copy * 1e-40, -5, -5, copy * 1e-40, 5, 5, copy * 1e-40, -5]);
+    const baked = bake(stacked);
+    assert(baked.vertices.every((value, index) => index % 3 !== 1 || Object.is(value, 0)), "denormal heights are written as zero");
+    floor(world, baked); const player = capsule(world, -2, 4, -2); step(world);
+    assert(Math.abs(player.translation().y - 0.9) < 0.08, "capsule lands on the coincident triangles");
+  });
+  console.log(JSON.stringify({status:"passed",engine:`Rapier ${R.version()} (bundled WASM)`,engineStopsOnTransformNoise:engineStopsOnNoise,typescript:ts.version,cases,assertions},null,2));
 })().catch((error)=>{ console.error(error); process.exitCode=1; });

@@ -58,6 +58,16 @@ MToon・VRM の生成コードには、固定バージョンの `@pixiv/three-vr
 - `node scripts/prepare-readable-three-vrm.mjs --check` で原本の SHA-256 と生成物を照合する。
 - 依存を更新したときは、再生成と `node --test scripts/readable-three-vrm.test.mjs` に加え、隔離した生成物の実ビルド、公式 CLI 検査、編集画面との描画比較を行う。セキュリティ検査も通常のルールで実行する。
 
+### Mesh Collider の形状を Rapier へ渡す
+
+Mesh Collider の形状は `packages/xrift-studio-runtime/src/mesh-collider-geometry.ts` で作る。編集画面の Play、ブラウザ公開のランタイムシェル、デスクトップ公開の生成コードは、どれもこのソースを使う。
+
+- Rapier 0.19 は、中心の差が 0 ではなく約 4.7e-38 未満の三角形を 3 枚以上含む Trimesh を登録すると、`RuntimeError: unreachable` で停止する。停止すると、そのワールドの Collider だけでなく訪問者自身の体も含めて物理全体が動かなくなる。エラーを捕まえても復旧できないため、登録する形状の側で防ぐ。
+- この差は座標変換の丸め誤差から生まれる。モデル上で 0 の座標は、90° や 180° 回転した Transform を通ると 1e-32 程度の値になる。表と裏の面を持つ板のように中心が重なる三角形があれば条件がそろう。同じモデルでも Entity の回転やスケールによって起きたり起きなかったりするため、作者からは原因が見えない。
+- `bakeXriftColliderGeometry` は、メッシュの最大座標の 10 億分の 1 に満たない座標を 0 として書き出す。当たり判定として意味のある寸法は変えない。3 つの経路で同じ処理が動くので、公開時だけの補正にはならない。
+- Box や Ball の寸法、姿勢に数値でない値を持つ Collider は、登録できても数フレーム後に物理全体を停止させる。`collectXriftMeshColliderShapes` はそうした形状を登録せず、エラーとして報告する。
+- しきい値や判定を変えるとき、Rapier を更新するときは、同梱の Rapier で確かめる。`node scripts/test-mesh-collider-physics.cjs` は、補正前の入力が Rapier を停止させることと、補正後の形状に着地できることを検査する。`pnpm cli:test` からも実行される。
+
 ## Scene の更新と描画性能
 
 - Entity 単位の描画コンポーネントには `SceneDocument` 全体を渡さない。Scene View の Entity ツリーは `scene-entity-tree-store.ts` で Entity ごとに更新を購読し、全ノード共通の値だけをコンテキストから受け取る。ノードのプロパティには、親 Entity から決まる `entityId`、`inheritedRigidBody`、`ancestorEnabled` のみを渡す。
