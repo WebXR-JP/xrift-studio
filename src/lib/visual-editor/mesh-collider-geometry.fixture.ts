@@ -105,6 +105,14 @@ export function runMeshColliderGeometryFixtureAssertions() {
   turned.updateMatrixWorld(true);
   turned.matrixWorld.decompose(turned.position, turned.quaternion, turned.scale);
   flatAfter("after the pose is written back");
+  // The hull question is asked with the vertices react-three-rapier will
+  // register, so each shape carries the scale it multiplies them by.
+  const [turnedShape] = collectXriftMeshColliderShapes(turnedSource, turned);
+  assert(turnedShape!.scale.every((value) => Math.abs(value - 2) < 1e-9), "a shape carries its body's world scale");
+  turned.scale.set(-2, 3, 0.5);
+  const [mirroredShape] = collectXriftMeshColliderShapes(turnedSource, turned);
+  assert(mirroredShape!.scale.map((value) => Math.round(value * 1000) / 1000).join() === "-2,3,0.5", "a mirrored body's scale keeps its sign and each axis, as Object3D.getWorldScale reports it");
+  turned.scale.setScalar(2);
 
   // Text keeps its own bounds and reports a radius of -1 until it has been laid out.
   class SelfMeasuredGeometry extends BufferGeometry {

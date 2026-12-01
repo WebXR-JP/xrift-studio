@@ -10,6 +10,8 @@ export type XriftMeshColliderShape = {
   quaternion: [number, number, number, number];
   halfExtents: [number, number, number];
   radius: number;
+  /** What react-three-rapier multiplies the vertices by when it registers them: the world scale of the body. */
+  scale: [number, number, number];
 };
 
 /**
@@ -112,11 +114,12 @@ export function collectXriftMeshColliderShapes(root: Object3D, collisionSpace: O
   // react-three-rapier multiplies the registered vertices by the body's world
   // scale. The noise threshold has to hold after that multiplication too.
   const space = collisionSpace.matrixWorld.elements;
-  const bodyScale = Math.min(
-    Math.hypot(space[0]!, space[1]!, space[2]!),
+  const spaceScale: [number, number, number] = [
+    Math.hypot(space[0]!, space[1]!, space[2]!) * (collisionSpace.matrixWorld.determinant() < 0 ? -1 : 1),
     Math.hypot(space[4]!, space[5]!, space[6]!),
     Math.hypot(space[8]!, space[9]!, space[10]!),
-  );
+  ];
+  const bodyScale = Math.min(Math.abs(spaceScale[0]), spaceScale[1], spaceScale[2]);
   const result: XriftMeshColliderShape[] = [];
   let candidateCount = 0;
   const append = (mesh: Mesh, geometry: BufferGeometry, matrix: Matrix4, key: string, worldDeterminant: number) => {
@@ -145,6 +148,7 @@ export function collectXriftMeshColliderShapes(root: Object3D, collisionSpace: O
       halfExtents: [half.x * Math.abs(scale.x), half.y * Math.abs(scale.y), half.z * Math.abs(scale.z)],
       // A geometry that manages its own bounds can report a radius below zero until it has measured itself.
       radius: Math.max(0, (geometry.boundingSphere?.radius ?? 0) * Math.max(Math.abs(scale.x), Math.abs(scale.y), Math.abs(scale.z))),
+      scale: spaceScale,
     };
     // Rapier accepts a box, ball or pose that is not a number, and then stops
     // the whole world's physics step a few frames later.

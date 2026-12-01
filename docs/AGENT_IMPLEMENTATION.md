@@ -66,7 +66,11 @@ Mesh Collider の形状は `packages/xrift-studio-runtime/src/mesh-collider-geom
 - この差は座標変換の丸め誤差から生まれる。モデル上で 0 の座標は、90° や 180° 回転した Transform を通ると 1e-32 程度の値になる。表と裏の面を持つ板のように中心が重なる三角形があれば条件がそろう。同じモデルでも Entity の回転やスケールによって起きたり起きなかったりするため、作者からは原因が見えない。
 - `bakeXriftColliderGeometry` は、メッシュの最大座標の 10 億分の 1 に満たない座標を 0 として書き出す。当たり判定として意味のある寸法は変えない。3 つの経路で同じ処理が動くので、公開時だけの補正にはならない。
 - Box や Ball の寸法、姿勢に数値でない値を持つ Collider は、登録できても数フレーム後に物理全体を停止させる。`collectXriftMeshColliderShapes` はそうした形状を登録せず、エラーとして報告する。
-- しきい値や判定を変えるとき、Rapier を更新するときは、同梱の Rapier で確かめる。`node scripts/test-mesh-collider-physics.cjs` は、補正前の入力が Rapier を停止させることと、補正後の形状に着地できることを検査する。`pnpm cli:test` からも実行される。
+- Rapier は、1 本の線の上に並ぶ点から Convex Hull を作れない。react-three-rapier はこの失敗を effect の中の例外として投げ、公開したワールドには自前のエラー境界がないため、1 つの形状のためにワールド全体が表示されなくなる。`XriftCommittedMeshColliders` は登録の前に同じ頂点で Rapier へ確かめ、作れない形状は登録せずにエラーとして報告する。
+- 登録できなかった形状の代わりに、別の形状を入れない。Box で置き換えると、編集画面で作者が見た当たり判定と違うワールドになる。編集画面の Play はこのエラーで開始を止め、公開先ではその形状だけ当たり判定がなくなる。
+- 登録の途中で起きた想定外の例外は、形状ごとの境界 `XriftMeshColliderBoundary` でその形状だけにとどめる。Rapier の停止（`WebAssembly.RuntimeError`）は境界で止めず、上位へ渡す。止めると、読み込めたように見えて歩けないワールドが残る。
+- React Three Fiber は、境界で止めた例外もページ全体のエラーとして通知する。あらかじめ分かる失敗は、例外にせず登録前の確認で扱う。
+- しきい値や判定を変えるとき、Rapier を更新するときは、同梱の Rapier で確かめる。`node scripts/test-mesh-collider-physics.cjs` は、補正前の入力が Rapier を停止させることと、補正後の形状に着地できることを検査する。`pnpm cli:test` からも実行される。登録できない形状の扱いは `e2e/mesh-collider-refusal.spec.ts` で、実際の React と Rapier を使って確かめる。
 
 ## Scene の更新と描画性能
 

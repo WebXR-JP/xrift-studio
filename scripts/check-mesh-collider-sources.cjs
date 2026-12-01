@@ -2,7 +2,8 @@
 /** Syntax and integration-wiring checks. This does not replace full typecheck/E2E. */
 const fs = require("node:fs");
 const path = require("node:path");
-const ts = require(process.env.XRIFT_TYPESCRIPT_PATH || "typescript");
+// The project's own compiler is the native build, which has no transpile API to call from here.
+const ts = require(process.env.XRIFT_TYPESCRIPT_PATH || "typescript-test-api");
 const root = path.resolve(__dirname, "..");
 const files = [
   "packages/xrift-studio-runtime/src/mesh-collider-geometry.ts",
@@ -51,6 +52,10 @@ assert(viewport.indexOf("<SceneModelLoadCommit") > viewport.indexOf("<OfficialXr
 assert(viewport.includes("<XriftColliderLoadContext.Provider value={sceneModelLoads}>"), "actual colliders report to the same tracker as the models");
 assert(host.includes("world.getCollider(collider.handle)"), "ready requires live Rapier handles rather than a generated vertex array");
 assert(host.includes("forRevision === revision.current"), "stale collider effects cannot complete a newer generation");
+assert(host.includes("class XriftMeshColliderBoundary"), "one shape that cannot be registered must not unmount the published world");
+assert(host.includes("rapier.ColliderDesc.convexHull(points)?.shape.intoRaw()") && host.includes("if (refusedHulls.has(shape.key)) return null;"), "a hull Rapier cannot build is asked about first and never handed to react-three-rapier");
+assert(host.includes("if (isXriftEngineTrap(refused)) throw refused;"), "an engine trap is passed on, not hidden behind a world that looks loaded");
+assert(!/fallback/i.test(host), "a refused shape is left out, never replaced by another shape");
 assert(gate.includes("tracker.getErrors().length !== 0"), "a failed model/collider blocks startup");
 assert(provider.includes("paused={physicsPaused}"), "preparation pauses the simulation, not just gravity");
 assert(provider.includes("key={physicsSessionKey}") && viewport.includes("physicsSessionKey={editorMode}"), "Stop/Play must recreate the physics world");
@@ -59,7 +64,7 @@ assert(viewport.includes('physicsPaused={editorMode !== "play" || (worldPlayActi
 assert(viewport.includes("sourceNodeIndex, sourceKey, reportCollisionLoad"), "changing the shared node must reload collider geometry");
 assert(viewport.includes("loaded?.key === sourceKey"), "old collision geometry must not appear under a new node");
 assert(viewport.includes('const reportCollisionLoad = useSceneModelLoadReport({ status: "loading" })'), "collision models register as pending before passive loader effects");
-assert(viewport.includes('status: !component.enabled || primitive || terrain ? "ready" : "loading"'), "only already-synchronous visual sources begin ready");
+assert(viewport.includes('status: !component.enabled || primitive || terrain || extrude ? "ready" : "loading"'), "only already-synchronous visual sources begin ready");
 const runtimeScene = read("packages/xrift-studio-runtime/src/react-three-fiber/index.tsx");
 assert(runtimeScene.indexOf("const dynamicBodies = useMemo") < runtimeScene.indexOf("if (!result) return fallback"), "runtime load must not change React hook order");
 assert(!runtimeScene.includes("visual.scale.copy(scale);\n    source.visible = false;"), "runtime collection must not hide a loaded GLB during render");
@@ -75,10 +80,10 @@ const sources = ["mesh-collider-status.ts", "mesh-collider-geometry.ts", "mesh-c
 const include = new Function("meshColliderStatusSource", "meshColliderGeometrySource", "meshCollidersSource", `${generated}; return includeReactiveMeshColliders;`)(...sources);
 const context = { fiberImports: new Set(), reactValueImports: new Set(), reactTypeImports: new Set(), threeTypeImports: new Set(), rapierImports: new Set(), supportDeclarations: new Map() };
 include(context);
-for (const name of ["createContext", "useCallback", "useContext", "useEffect", "useLayoutEffect", "useRef", "useState"]) assert(context.reactValueImports.has(name), `generated JSX imports ${name}`);
+for (const name of ["Component", "createContext", "useCallback", "useContext", "useEffect", "useLayoutEffect", "useMemo", "useRef", "useState"]) assert(context.reactValueImports.has(name), `generated JSX imports ${name}`);
 assert(context.rapierImports.has("useRapier") && context.rapierImports.has("type RapierCollider"), "generated JSX imports its Rapier verifier and type");
 const support = context.supportDeclarations.get("mesh-colliders");
-assert(support.includes("type XriftColliderLoadState") && support.includes("function XriftCommittedMeshColliders"), "export embeds both readiness types and the live-shape verifier");
+assert(support.includes("type XriftColliderLoadState") && support.includes("function XriftCommittedMeshColliders") && support.includes("class XriftMeshColliderBoundary"), "export embeds the readiness types, the live-shape verifier and the refusal boundary");
 const output = ts.transpileModule(support, { fileName: "generated-colliders.tsx", reportDiagnostics: true, compilerOptions: { target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.ESNext, jsx: ts.JsxEmit.ReactJSX } });
 assert(!output.diagnostics?.some((d) => d.category === ts.DiagnosticCategory.Error), "generated support declarations parse as JSX/TypeScript");
 console.log(JSON.stringify({status:"passed",kind:"syntax-and-wiring-only",typescript:ts.version,files:files.length,assertions},null,2));
