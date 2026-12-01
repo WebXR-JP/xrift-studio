@@ -101,6 +101,7 @@ export function SceneRecipeCatalogPreview({
         <ambientLight intensity={0.22} />
       ) : (
         <>
+          {recipe.preview?.environment ? <StudioEnvironment /> : null}
           <ambientLight intensity={0.55} />
           <directionalLight position={[2.5, 4, 3]} intensity={1.2} />
         </>
@@ -109,12 +110,12 @@ export function SceneRecipeCatalogPreview({
           rather than as blocks floating in the dark. */}
       {recipe.preview?.ground === false ? null : (
         <mesh position={[0, 0, 0]} rotation={[-Math.PI / 2, 0, 0]}>
-          <planeGeometry args={[8, 8]} />
+          <planeGeometry args={[framing.groundSize, framing.groundSize]} />
           <meshStandardMaterial color="#1e293b" metalness={0} roughness={0.95} />
         </mesh>
       )}
       {live ? <OrbitControls target={[0, framing.lookAtY, 0]} enablePan={false}
-        minDistance={1.4} maxDistance={12} minPolarAngle={0.25} maxPolarAngle={Math.PI * 0.85} /> : null}
+        minDistance={1.4} maxDistance={framing.maxDistance} minPolarAngle={0.25} maxPolarAngle={Math.PI * 0.85} /> : null}
       {recipe.parts.map((part, index) => (
         <RecipePartVisual key={`${part.kind}-${index}`} part={part} />
       ))}
@@ -352,11 +353,15 @@ function PrimitiveGeometry({ creationId }: { creationId: string }) {
 function recipeFraming(recipe: SceneRecipe): {
   cameraPosition: [number, number, number];
   lookAtY: number;
+  /**
+   * Side of the card's ground plane. A building is wider than the 8 m that
+   * holds a campfire, and one that goes below the ground (a foundation, a
+   * basement) shows that buried part past the plane's edge.
+   */
+  groundSize: number;
+  /** How far the detail pane's camera may pull back: past where it starts. */
+  maxDistance: number;
 } {
-  if (recipe.preview) {
-    const [x, y, z] = recipe.preview.cameraPosition;
-    return { cameraPosition: [x, y, z], lookAtY: recipe.preview.lookAtY };
-  }
   let maxY = 0.6;
   let maxRadius = 0.6;
   for (const part of recipe.parts) {
@@ -388,12 +393,22 @@ function recipeFraming(recipe: SceneRecipe): {
     maxY = Math.max(maxY, y + half);
     maxRadius = Math.max(maxRadius, Math.hypot(x, z) + half);
   }
+  const groundSize = Math.max(8, maxRadius * 3);
+  if (recipe.preview) {
+    const [x, y, z] = recipe.preview.cameraPosition;
+    const lookAtY = recipe.preview.lookAtY;
+    return { cameraPosition: [x, y, z], lookAtY, groundSize, maxDistance: Math.max(12, Math.hypot(x, y - lookAtY, z) * 1.5) };
+  }
   // Enough distance to hold the taller of "how wide" and "how tall", with the
   // eye a little above the middle so the ground plane stays readable.
   const distance = Math.max(2.2, maxRadius * 2.4 + maxY * 0.9);
+  const cameraPosition: [number, number, number] = [distance * 0.55, maxY * 0.75 + 0.5, distance * 0.8];
+  const lookAtY = maxY * 0.45;
   return {
-    cameraPosition: [distance * 0.55, maxY * 0.75 + 0.5, distance * 0.8],
-    lookAtY: maxY * 0.45,
+    cameraPosition,
+    lookAtY,
+    groundSize,
+    maxDistance: Math.max(12, Math.hypot(cameraPosition[0], cameraPosition[1] - lookAtY, cameraPosition[2]) * 1.5),
   };
 }
 

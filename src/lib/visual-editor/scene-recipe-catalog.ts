@@ -1,6 +1,7 @@
 import { CUSTOM_VEHICLE_RECIPE, instantiateCustomVehicle } from "./scripting/custom-vehicle-recipe";
 import { EXTENDED_GIMMICK_RECIPES } from "./scene-recipe-gimmicks";
 import { HOUSE_RECIPES } from "./scene-recipe-house";
+import { SUNSET_WINDOW_RECIPES } from "./scene-recipe-sunset-window";
 import { EXTENDED_MATERIAL_RECIPES, enrichCatalogRecipe } from "./material-showcase-recipes";
 import {
   ensureBuiltinAudioAsset,
@@ -328,6 +329,12 @@ export type SceneRecipe = {
      * at the same height z-fight.
      */
     ground?: boolean;
+    /**
+     * Lights the card with the studio environment the material cards use.
+     * Bare metal shows what it reflects: a steel lattice under the card's two
+     * plain lights is a dark line on a dark card.
+     */
+    environment?: boolean;
   };
   parts: readonly SceneRecipePart[];
   /** Graphs wired to those parts, placed with them. */
@@ -2845,6 +2852,7 @@ export const SCENE_RECIPES: readonly SceneRecipe[] = [
   BENCH,
   TABLE_SET,
   ...HOUSE_RECIPES,
+  ...SUNSET_WINDOW_RECIPES,
   MAGIC_CIRCLE,
   WARP_PILLAR,
   SNOWMAN,
