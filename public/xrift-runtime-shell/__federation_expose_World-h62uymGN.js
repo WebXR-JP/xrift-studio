@@ -1,5 +1,5 @@
 import { importShared } from './__federation_fn_import-KOOfp08f.js';
-import { a as XriftWorld } from './index-BZAHUjOB.js';
+import { a as XriftWorld } from './index-SitZBR3L.js';
 
 const {jsx} = await importShared('react/jsx-runtime');
 const MANIFEST_URL = new URL("./xrift-runtime.json", import.meta.url).href;

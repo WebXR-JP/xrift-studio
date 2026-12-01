@@ -1,5 +1,5 @@
 import { bakeXriftColliderGeometry, collectXriftMeshColliderShapes, findXriftColliderBody, observeXriftColliderChildren } from "../../../packages/xrift-studio-runtime/src/mesh-collider-geometry.js";
-import { Group, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, PlaneGeometry, type Object3D } from "three";
+import { Box3, BufferGeometry, Float32BufferAttribute, Group, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, PlaneGeometry, Sphere, Vector3, type Object3D } from "three";
 
 /** Pure buffer/accessor and child-event contract tests; not a renderer simulation. */
 export function runMeshColliderGeometryFixtureAssertions() {
@@ -34,6 +34,24 @@ export function runMeshColliderGeometryFixtureAssertions() {
   const big = bakeXriftColliderGeometry(position(many), index([0,65_536,65_537]), identity)!;
   assert(big.indices[2] === 65_537, "large glTF vertex indices are not truncated to Uint16");
 
+  // A coordinate that is zero in the model leaves a rotated transform chain as
+  // about 1e-32. Rapier 0.19 stops the whole world on three triangles whose
+  // centres differ by that little, so the noise is written as the zero it is.
+  const noisy = bakeXriftColliderGeometry(position([0,1.3e-32,0, 0,-1.1e-32,2, 2,1.2e-32,0]), null, identity)!;
+  assert([1, 4, 7].every((at) => Object.is(noisy.vertices[at], 0)), "transform noise on a flat mesh is written as positive zero");
+  assert([...noisy.vertices].join() === xyz.join(), "transform noise is removed without moving real coordinates");
+  const tilted = bakeXriftColliderGeometry(position(xyz), null, [1,1.2e-16,0,0, 0,1,0,0, 0,-1.1e-16,1,0, 0,0,0,1])!;
+  assert([...tilted.vertices].join() === xyz.join(), "rounding error in the transform does not tilt a flat mesh");
+  const detailed = bakeXriftColliderGeometry(position([0,0,0, 0,1e-6,2, 2,0,0]), null, identity)!;
+  assert(detailed.vertices[4] === Math.fround(1e-6), "a micrometre of real height on a metre-sized mesh is kept");
+  const distant = bakeXriftColliderGeometry(position(xyz), null, [1,0,0,0, 0,1,0,0, 0,0,1,0, 1000,1e-7,-1000,1])!;
+  assert(distant.vertices[1] === 0 && distant.vertices[0] === 1000, "an offset below the float resolution of the mesh's own coordinates is written as zero");
+  assert(bakeXriftColliderGeometry(position([0,0,0, 0,0,1e-20, 1e-20,0,0]), null, identity, false, 1e-6) === null, "a mesh its body would shrink below what Rapier can separate makes no shape");
+  assert(bakeXriftColliderGeometry(position([0,0,0, 0,0,1e-20, 1e-20,0,0]), null, identity) !== null, "the same mesh on an unscaled body is still a shape");
+  for (const scale of [0, -1, NaN, Infinity]) {
+    assert([...bakeXriftColliderGeometry(position(xyz), null, identity, false, scale)!.vertices].join() === xyz.join(), `an unusable body scale (${scale}) is read as 1`);
+  }
+
   // A terrain's grass is a render-only InstancedMesh inside the ground Mesh.
   // Without its exclusion marker the collector makes one Rapier collider for
   // every blade, even though the ground needs just one trimesh.
@@ -57,6 +75,69 @@ export function runMeshColliderGeometryFixtureAssertions() {
   bladeGeometry.dispose();
   (ground.material as MeshBasicMaterial).dispose();
   (grass.material as MeshBasicMaterial).dispose();
+
+  // The placement that stopped a published world: a quad drawn with a front
+  // and a back face, on a body turned half a circle the way the rotate gizmo
+  // writes it. sin(π) is 1.2e-16 in floating point, and the product of two
+  // such factors lands on the quad's flat coordinate.
+  const turned = new Group();
+  turned.userData.xriftRigidBodyBoundary = true;
+  turned.position.set(11.519485966697257, 0.01651567275495136, -8.76330241519636);
+  turned.rotation.set(-Math.PI, 1.2246467991473532e-16, -Math.PI);
+  turned.scale.setScalar(1.9999999999999998);
+  const turnedSource = new Group();
+  turned.add(turnedSource);
+  const slatGeometry = new BufferGeometry();
+  slatGeometry.setAttribute("position", new Float32BufferAttribute([-1,0,-1, 1,0,-1, 1,0,1, -1,0,1], 3));
+  slatGeometry.setIndex([0,1,2, 0,2,3, 0,2,1, 0,3,2]);
+  const slat = new Mesh(slatGeometry, new MeshBasicMaterial());
+  turnedSource.add(slat);
+  const flatAfter = (label: string) => {
+    const [shape] = collectXriftMeshColliderShapes(turnedSource, turned);
+    const heights = [...shape!.geometry.vertices].filter((_, at) => at % 3 === 1);
+    assert(heights.every((height) => Object.is(height, 0)), `${label}: the flat coordinate reaches Rapier as exact zero`);
+    assert([...shape!.geometry.vertices].every((value) => value === 0 || Math.abs(Math.abs(value) - 1) < 1e-6), `${label}: the quad keeps its corners`);
+    assert(shape!.geometry.indices.length === 12, `${label}: both faces are kept`);
+  };
+  flatAfter("as placed");
+  // react-three-rapier writes the body's pose back from the physics world each
+  // frame; the next registration reads that rounded pose.
+  turned.updateMatrixWorld(true);
+  turned.matrixWorld.decompose(turned.position, turned.quaternion, turned.scale);
+  flatAfter("after the pose is written back");
+  // The hull question is asked with the vertices react-three-rapier will
+  // register, so each shape carries the scale it multiplies them by.
+  const [turnedShape] = collectXriftMeshColliderShapes(turnedSource, turned);
+  assert(turnedShape!.scale.every((value) => Math.abs(value - 2) < 1e-9), "a shape carries its body's world scale");
+  turned.scale.set(-2, 3, 0.5);
+  const [mirroredShape] = collectXriftMeshColliderShapes(turnedSource, turned);
+  assert(mirroredShape!.scale.map((value) => Math.round(value * 1000) / 1000).join() === "-2,3,0.5", "a mirrored body's scale keeps its sign and each axis, as Object3D.getWorldScale reports it");
+  turned.scale.setScalar(2);
+
+  // Text keeps its own bounds and reports a radius of -1 until it has been laid out.
+  class SelfMeasuredGeometry extends BufferGeometry {
+    override computeBoundingBox() {}
+    override computeBoundingSphere() {}
+  }
+  const unmeasured = new SelfMeasuredGeometry();
+  unmeasured.setAttribute("position", new Float32BufferAttribute(xyz, 3));
+  unmeasured.boundingBox = new Box3();
+  unmeasured.boundingSphere = new Sphere();
+  const unmeasuredRoot = new Group();
+  unmeasuredRoot.add(new Mesh(unmeasured, new MeshBasicMaterial()));
+  const [unmeasuredShape] = collectXriftMeshColliderShapes(unmeasuredRoot);
+  assert(unmeasuredShape!.radius === 0 && unmeasuredShape!.halfExtents.join() === "0,0,0", "bounds that are not measured yet give a ball and box of no size, not a negative one");
+  // A box, ball or pose that is not a number is accepted by Rapier and stops
+  // the world's physics step a few frames later.
+  class BrokenBoundsGeometry extends BufferGeometry {
+    override computeBoundingBox() { this.boundingBox = new Box3(new Vector3(NaN, 0, 0), new Vector3(1, 1, 1)); }
+  }
+  const broken = new BrokenBoundsGeometry();
+  broken.setAttribute("position", new Float32BufferAttribute(xyz, 3));
+  const brokenRoot = new Group();
+  brokenRoot.add(new Mesh(broken, new MeshBasicMaterial()));
+  rejects(() => collectXriftMeshColliderShapes(brokenRoot), "reject a shape whose bounds are not numbers");
+  for (const geometry of [slatGeometry, unmeasured, broken]) geometry.dispose();
 
   // Deliberately only the Object3D event protocol is represented here. No fake
   // physics or WebGL is used to claim an end-to-end result.
