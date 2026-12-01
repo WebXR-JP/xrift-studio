@@ -36,14 +36,26 @@ const house = vm.runInNewContext(
   { PROVENANCE: houseSource.match(/const PROVENANCE =\s*"([^"]+)"/)[1] },
 );
 const houseModelIds = new Set(house.map((entry) => entry.modelId));
+// The scenery of 「終わらない夕方の窓辺」 likewise: built by that world's own
+// tools, which also write its list.
+const sunsetWindowSource = read('src/lib/visual-editor/sunset-window-recipe-models.ts');
+const sunsetWindow = vm.runInNewContext(
+  sunsetWindowSource.match(/SUNSET_WINDOW_RECIPE_MODELS[^=]*= (\[[\s\S]*?\n\]);/)[1],
+  { PROVENANCE: sunsetWindowSource.match(/const PROVENANCE =\s*"([^"]+)"/)[1] },
+);
+const sunsetWindowModelIds = new Set(sunsetWindow.map((entry) => entry.modelId));
 const definitions = vm.runInNewContext(
   catalog.match(/BUILTIN_RECIPE_MODELS[^=]*= (\[[\s\S]*?\n\]);/)[1],
-  { CATALOG_SAMPLE_MODELS: samples, FOLIAGE_RECIPE_MODELS: foliage, HOUSE_RECIPE_MODELS: house },
+  { CATALOG_SAMPLE_MODELS: samples, FOLIAGE_RECIPE_MODELS: foliage, HOUSE_RECIPE_MODELS: house, SUNSET_WINDOW_RECIPE_MODELS: sunsetWindow },
 );
 // Catalog samples ride along in the catalog for material-showcase recipes; the
 // pinned 32-file manifest only covers the recipe-owned models.
 const recipeDefinitions = definitions.filter(
-  (entry) => !sampleModelIds.has(entry.modelId) && !foliageModelIds.has(entry.modelId) && !houseModelIds.has(entry.modelId),
+  (entry) =>
+    !sampleModelIds.has(entry.modelId) &&
+    !foliageModelIds.has(entry.modelId) &&
+    !houseModelIds.has(entry.modelId) &&
+    !sunsetWindowModelIds.has(entry.modelId),
 );
 const recipes = read('src/lib/visual-editor/scene-recipe-catalog.ts');
 
@@ -146,6 +158,78 @@ test('every house model has exactly one 3D set, in one shelf group', () => {
   const camel = (key) => `house${key.split('-').map((word) => word[0].toUpperCase() + word.slice(1)).join('')}`;
   assert.deepEqual(keys.map(camel).sort(), [...houseModelIds].sort());
   assert.match(source, /const GROUP = "私の住みたい家";/);
+});
+
+test('the 終わらない夕方の窓辺 GLBs match pinned metadata, stay self-contained and say nothing about the machine', () => {
+  assert.equal(sunsetWindow.length, 18);
+  assert.equal(sunsetWindowModelIds.size, sunsetWindow.length);
+  const folder = 'public/visual-editor/sunset-window/v1';
+  const files = fs.readdirSync(path.join(root, folder)).filter((name) => name.endsWith('.glb'));
+  assert.deepEqual([...files].sort(), Array.from(sunsetWindow, (d) => d.fileName).sort(), 'every bundled GLB is listed, and nothing else');
+  // A tiling picture several models wear is the very same bytes in each, so a
+  // project that imports several of them keeps one Texture.
+  const pictures = new Map();
+  for (const definition of sunsetWindow) {
+    assert.equal(definition.publicPath, `/visual-editor/sunset-window/v1/${definition.fileName}`);
+    const buffer = fs.readFileSync(path.join(root, 'public', definition.publicPath));
+    const hash = createHash('sha256').update(buffer).digest('hex');
+    assert.equal(hash, definition.sha256, definition.fileName);
+    assert.equal(buffer.length, definition.byteLength, definition.fileName);
+    assert.equal(definition.assetId, `model-${path.basename(definition.fileName, '.glb')}-${hash.slice(0, 12)}`);
+    assert.ok(buffer.length < 1_000_000, `${definition.fileName} exceeds 1 MB`);
+    const jsonLength = buffer.readUInt32LE(12);
+    const json = buffer.subarray(20, 20 + jsonLength).toString('utf8');
+    const gltf = JSON.parse(json);
+    // Ordinary PBR the editor, Play and published worlds all read: Draco shapes,
+    // WebP pictures, a glowing lamp. No external file, no shader of its own.
+    for (const extension of gltf.extensionsUsed ?? []) {
+      assert.ok(['KHR_draco_mesh_compression', 'EXT_texture_webp', 'KHR_materials_emissive_strength'].includes(extension), `${definition.fileName} uses ${extension}`);
+    }
+    assert.ok(gltf.extensionsUsed.includes('KHR_draco_mesh_compression'), `${definition.fileName} is not Draco`);
+    assert.ok((gltf.buffers ?? []).every((b) => b.uri === undefined), `${definition.fileName} refers to an outside file`);
+    assert.ok((gltf.images ?? []).every((image) => image.bufferView !== undefined), `${definition.fileName} refers to an outside picture`);
+    // No vertex colours and no second UV set: the look is the materials alone,
+    // and Studio's light bake is free to write its own UV2.
+    for (const primitive of gltf.meshes.flatMap((mesh) => mesh.primitives)) {
+      const draco = primitive.extensions?.KHR_draco_mesh_compression?.attributes ?? {};
+      for (const semantic of [...Object.keys(primitive.attributes), ...Object.keys(draco)]) {
+        assert.ok(['POSITION', 'NORMAL', 'TEXCOORD_0'].includes(semantic), `${definition.fileName} carries ${semantic}`);
+      }
+    }
+    const positions = gltf.meshes.flatMap((mesh) => mesh.primitives.map((primitive) => gltf.accessors[primitive.attributes.POSITION]));
+    let longest = 0;
+    for (const axis of [0, 1, 2]) {
+      const min = Math.min(...positions.map((accessor) => accessor.min[axis]));
+      const max = Math.max(...positions.map((accessor) => accessor.max[axis]));
+      assert.equal(definition.bounds.min[axis], min, `${definition.fileName} bounds`);
+      assert.equal(definition.bounds.max[axis], max, `${definition.fileName} bounds`);
+      longest = Math.max(longest, max - min);
+    }
+    assert.ok(Math.abs(definition.approxRadius - longest / 2) < 1e-3, `${definition.fileName} radius`);
+    assert.doesNotMatch(json, /[A-Za-z]:[\\/]|\/Users\/|\/home\//, definition.fileName);
+    const binary = buffer.subarray(20 + jsonLength + 8);
+    for (const image of gltf.images ?? []) {
+      const view = gltf.bufferViews[image.bufferView];
+      const bytes = binary.subarray(view.byteOffset ?? 0, (view.byteOffset ?? 0) + view.byteLength);
+      const digest = createHash('sha256').update(bytes).digest('hex');
+      const known = pictures.get(image.name);
+      // 「コンクリート」 comes in two sizes: the collapsed buildings keep the
+      // world's own, small things a half-size one.
+      if (known) assert.ok(known.has(digest) || known.size < 2, `${definition.fileName}: a third version of ${image.name}`);
+      pictures.set(image.name, (known ?? new Set()).add(digest));
+    }
+  }
+  for (const name of ['板の木目', '板の木目（凹凸）', '風化した板', '風化した板（凹凸）', 'はがれた塗装', 'はがれた塗装（凹凸）']) {
+    assert.equal(pictures.get(name)?.size, 1, `${name} must be one picture in every model that wears it`);
+  }
+});
+
+test('every 終わらない夕方の窓辺 model has its own 3D set, in one shelf group', () => {
+  const source = read('src/lib/visual-editor/scene-recipe-sunset-window.ts');
+  const keys = [...source.matchAll(/^  sunsetWindow\(\n    "([a-z-]+)",/gm)].map((match) => match[1]);
+  const camel = (key) => `sunsetWindow${key.split('-').map((word) => word[0].toUpperCase() + word.slice(1)).join('')}`;
+  assert.deepEqual(keys.map(camel).sort(), [...sunsetWindowModelIds].sort());
+  assert.match(source, /const GROUP = "終わらない夕方の窓辺";/);
 });
 
 test('every literal recipe model reference exists in the updated catalog', () => {

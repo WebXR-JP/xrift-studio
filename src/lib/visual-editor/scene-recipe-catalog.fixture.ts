@@ -58,6 +58,7 @@ function placeParts(recipe: SceneRecipe): Map<string, SceneRecipePlacedPart> {
 /** Deterministic assertions for the 3D set catalog and its wired behaviours. */
 export function runSceneRecipeCatalogFixtureAssertions(): void {
   runHouseRecipeAssertions();
+  runSunsetWindowRecipeAssertions();
   assert(catalogPublicAssetUrl("/visual-editor/test.png", "/") === "/visual-editor/test.png", "Catalog root URL");
   assert(catalogPublicAssetUrl("/visual-editor/test.png", "./") === "./visual-editor/test.png", "Catalog relative URL");
   assert(catalogPublicAssetUrl("/visual-editor/test.png", "/xrift-studio/") === "/xrift-studio/visual-editor/test.png", "Catalog subpath URL");
@@ -400,5 +401,42 @@ function runHouseRecipeAssertions(): void {
     const lit = ["scene-recipe.house-hut", "scene-recipe.house-pendant-lamp", "scene-recipe.house-desk-lamp"].includes(recipe.id);
     assert(lit === (lights.length > 0), `${recipe.id}: lights belong to the lamps and the hut only`);
     assert(lights.every((part) => part.kind === "light" && !part.light.castShadow), `${recipe.id}: bulb lights cast no shadow`);
+  }
+}
+
+/**
+ * The scenery of 「終わらない夕方の窓辺」 is one shelf group of plain models.
+ * What an author relies on when they dress a place with it: every set lands
+ * with its model on the ground and nothing dug out of it (a foundation or a
+ * lowest floor that stood under water stays below the ground), only what an
+ * avatar stands inside carries a Collider, the town's big pieces are for
+ * worlds, and a light comes only with the street lamp and with the hut, whose
+ * room would land pitch dark without one.
+ */
+function runSunsetWindowRecipeAssertions(): void {
+  const prefix = "scene-recipe.sunset-window-";
+  const sets = SCENE_RECIPES.filter((recipe) => recipe.id.startsWith(prefix));
+  assert(sets.length === 18, `終わらない夕方の窓辺 ships 18 sets, found ${sets.length}`);
+  const solid = ["hut", "ruin-large", "ruin-small"];
+  const worldOnly = [...solid, "pylon", "pylon-broken", "power-lines", "far-housing", "far-tower", "far-chimney", "far-water-tower", "far-billboard"];
+  for (const recipe of sets) {
+    const key = recipe.id.slice(prefix.length);
+    assert(recipe.group === "終わらない夕方の窓辺", `${recipe.id} must sit in its world's shelf group`);
+    assert(getSceneRecipeShelf(recipe) === "models", `${recipe.id} belongs on the 3D set shelf`);
+    const models = recipe.parts.filter((part) => part.kind === "model");
+    // The power lines come with the two pylons they hang between; every other set is one model.
+    assert(models.length === (key === "power-lines" ? 3 : 1), `${recipe.id} places ${models.length} models`);
+    const [model] = models;
+    if (model?.kind !== "model") continue;
+    const bounds = getBuiltinRecipeModel(model.modelId)?.bounds;
+    assert(Boolean(bounds), `${recipe.id} references ${model.modelId}, which has no bounds`);
+    // Only the window, whose origin is the middle of its opening, is lifted.
+    const lift = key === "wood-window" ? -(bounds?.min[1] ?? 0) : 0;
+    assert(Math.abs(model.position[1] - lift) < 0.002, `${recipe.id} must land with its ground at the ground`);
+    assert((model.collider === "trimesh") === solid.includes(key), `${recipe.id}: only the hut and the collapsed buildings carry a Collider`);
+    assert((recipe.projectKinds.length === 1 && recipe.projectKinds[0] === "world") === worldOnly.includes(key), `${recipe.id}: wrong project kinds`);
+    const lights = recipe.parts.filter((part) => part.kind === "light");
+    assert((key === "street-lamp" || key === "hut" ? 1 : 0) === lights.length, `${recipe.id}: one light for the street lamp and one for the hut's room, none elsewhere`);
+    assert(lights.every((part) => part.kind === "light" && !part.light.castShadow), `${recipe.id}: its light casts no shadow`);
   }
 }

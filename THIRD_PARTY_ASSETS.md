@@ -182,6 +182,15 @@ The six tree models in the same folder (`foliage-broadleaf.glb`, `foliage-garden
 
 The world shows its resident's real book once, face out on the shelf. Its cover is not in these files: the bookshelf model shows the fictional cover of 「川で釣れたのは長靴でした」 in its place. No photograph of a person, no avatar and no third-party model or picture is included. Copyright (c) 2026 XRift Studio contributors, MIT; see the adjacent `LICENSE.txt`. `scripts/recipe-models.test.mjs` checks each file's byte length, SHA-256 and bounds against `src/lib/visual-editor/house-recipe-models.ts`.
 
+## XRift Studio sunset window models v1
+
+`public/visual-editor/sunset-window/v1/` contains 18 models of the XRift world 「終わらない夕方の窓辺」: the small wooden hut with its window, an armchair, a round side table, the window on its own, a street lamp, a bus stop sign, a bench, a railway track, a power pylon, a broken pylon, a span of power lines, two collapsed buildings and five far buildings, each one `sunset-window-*.glb`. Every shape is a project-original procedural mesh made by that world's own code (the same functions that build the world). The world's `tools/distribute` writes them out with the world's materials as ordinary PBR materials, and keeps the world's pictures as they are:
+
+- The tiling textures (oak boards, weathered wood, peeling paint, stucco) are the ones made for the world 「私の住みたい家」: generated with Codex image generation from text prompts and made seamless. Their normal maps were derived from them by that world's own script.
+- The bus stop's sign and timetable were drawn by the world's own code on a canvas, with fonts installed in Windows. The stop's name is made up, and no company's name or mark is drawn.
+
+No photograph, no avatar and no third-party model or picture is included. Copyright (c) 2026 XRift Studio contributors, MIT; see the adjacent `LICENSE.txt`. `scripts/recipe-models.test.mjs` checks each file's byte length, SHA-256 and bounds against `src/lib/visual-editor/sunset-window-recipe-models.ts`.
+
 ## XRift Studio transparent illustration pack v1
 
 `public/visual-editor/transparent-textures/v1/` contains 30 AI-generated transparent PNG illustrations. Generated with the built-in image_gen tool; individual prompts are preserved in `generation-prompts.json`. Rabbit is a transparent extraction of the project author's existing beginner-book illustration. The generated PNG bytes and alpha are distributed unchanged. Copyright (c) 2026 XRift Studio contributors, MIT; see the adjacent `LICENSE.txt`. The catalog records each PNG's dimensions, byte length and SHA-256.
