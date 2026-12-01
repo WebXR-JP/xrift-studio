@@ -328,6 +328,12 @@ export type SceneRecipe = {
      * at the same height z-fight.
      */
     ground?: boolean;
+    /**
+     * Lights the card with the studio environment the material cards use.
+     * Bare metal shows what it reflects: a steel lattice under the card's two
+     * plain lights is a dark line on a dark card.
+     */
+    environment?: boolean;
   };
   parts: readonly SceneRecipePart[];
   /** Graphs wired to those parts, placed with them. */
