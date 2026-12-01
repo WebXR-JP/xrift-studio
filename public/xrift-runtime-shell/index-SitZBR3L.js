@@ -6,13 +6,38 @@ import { KTX2Loader } from './__federation_shared_three/addons/loaders/KTX2Loade
 import { R as Reflector } from './Reflector-DOOLmtJT.js';
 import { T as Text, p as preloadFont } from './troika-three-text.esm-IN3pr1sn.js';
 
+/**
+ * Coordinates this far below the mesh's own size are float noise, not shape.
+ *
+ * A vertex that lies exactly on a plane through the origin leaves a rotated
+ * transform chain as something like 1e-32 instead of 0: sin(π) is 1.2e-16 in
+ * floating point, and two such factors multiply. Rapier builds a tree over the
+ * triangle centres and divides by their spread. A spread that is not zero but
+ * below about 4.7e-38 overflows there, and the engine stops with
+ * "RuntimeError: unreachable" — for every Collider in the world, the visitor's
+ * own body included. Three triangles that share one centre are enough, which
+ * is any quad modelled with a front and a back face.
+ *
+ * Writing the noise as the zero it stands for leaves every spread either
+ * exactly zero or far above that range, so the same mesh registers the same
+ * way whatever its Entity's rotation or scale.
+ */
+const XRIFT_COLLIDER_NOISE_RATIO = 1e-9;
+/**
+ * No coordinate may reach Rapier closer to zero than this without being zero.
+ * Two different 32-bit floats of at least this size are at least 1e-31 apart.
+ */
+const XRIFT_COLLIDER_SMALLEST_COORDINATE = 1e-24;
 /** Read accessors, not .array: imported glTF can have interleaved attributes. */
-function bakeXriftColliderGeometry(position, index, matrix, flipWinding = false) {
+function bakeXriftColliderGeometry(position, index, matrix, flipWinding = false, 
+/** The smallest scale applied to these vertices after this, by the body they are registered on. */
+laterScale = 1) {
     if (position.count < 3)
         return null;
     if (matrix.length !== 16 || !matrix.every(Number.isFinite))
         throw new Error("衝突判定のTransformが不正です");
     const vertices = new Float32Array(position.count * 3);
+    let extent = 0;
     for (let i = 0; i < position.count; i += 1) {
         const x = position.getX(i), y = position.getY(i), z = position.getZ(i);
         const offset = i * 3;
@@ -22,6 +47,13 @@ function bakeXriftColliderGeometry(position, index, matrix, flipWinding = false)
         if (!Number.isFinite(vertices[offset]) || !Number.isFinite(vertices[offset + 1]) || !Number.isFinite(vertices[offset + 2])) {
             throw new Error("衝突判定のメッシュに不正な頂点があります");
         }
+        extent = Math.max(extent, Math.abs(vertices[offset]), Math.abs(vertices[offset + 1]), Math.abs(vertices[offset + 2]));
+    }
+    const scale = Number.isFinite(laterScale) && laterScale > 0 ? laterScale : 1;
+    const noise = Math.max(extent * XRIFT_COLLIDER_NOISE_RATIO, XRIFT_COLLIDER_SMALLEST_COORDINATE / scale);
+    for (let i = 0; i < vertices.length; i += 1) {
+        if (Math.abs(vertices[i]) < noise)
+            vertices[i] = 0;
     }
     const count = index?.count ?? position.count;
     if (count % 3 !== 0)
@@ -69,6 +101,15 @@ function collectXriftMeshColliderShapes(root, collisionSpace = root) {
         throw new Error("衝突判定のScaleに0が含まれています");
     collisionSpace.updateWorldMatrix(true, false);
     const inverse = collisionSpace.matrixWorld.clone().invert();
+    // react-three-rapier multiplies the registered vertices by the body's world
+    // scale. The noise threshold has to hold after that multiplication too.
+    const space = collisionSpace.matrixWorld.elements;
+    const spaceScale = [
+        Math.hypot(space[0], space[1], space[2]) * (collisionSpace.matrixWorld.determinant() < 0 ? -1 : 1),
+        Math.hypot(space[4], space[5], space[6]),
+        Math.hypot(space[8], space[9], space[10]),
+    ];
+    const bodyScale = Math.min(Math.abs(spaceScale[0]), spaceScale[1], spaceScale[2]);
     const result = [];
     let candidateCount = 0;
     const append = (mesh, geometry, matrix, key, worldDeterminant) => {
@@ -76,7 +117,7 @@ function collectXriftMeshColliderShapes(root, collisionSpace = root) {
         const position = geometry.getAttribute("position");
         if (!position)
             return;
-        const baked = bakeXriftColliderGeometry(position, geometry.getIndex(), matrix.elements, worldDeterminant < 0);
+        const baked = bakeXriftColliderGeometry(position, geometry.getIndex(), matrix.elements, worldDeterminant < 0, bodyScale);
         if (!baked)
             return;
         // Bounding primitives retain the mesh's own orientation, unlike an AABB of
@@ -92,14 +133,22 @@ function collectXriftMeshColliderShapes(root, collisionSpace = root) {
         if (box)
             box.getCenter(center).applyMatrix4(matrix);
         const ballCenter = geometry.boundingSphere?.center.clone().applyMatrix4(matrix) ?? center;
-        result.push({
+        const shape = {
             key, geometry: baked,
             position: [center.x, center.y, center.z],
             ballPosition: [ballCenter.x, ballCenter.y, ballCenter.z],
             quaternion: [rotation.x, rotation.y, rotation.z, rotation.w],
             halfExtents: [half.x * Math.abs(scale.x), half.y * Math.abs(scale.y), half.z * Math.abs(scale.z)],
-            radius: (geometry.boundingSphere?.radius ?? 0) * Math.max(Math.abs(scale.x), Math.abs(scale.y), Math.abs(scale.z)),
-        });
+            // A geometry that manages its own bounds can report a radius below zero until it has measured itself.
+            radius: Math.max(0, (geometry.boundingSphere?.radius ?? 0) * Math.max(Math.abs(scale.x), Math.abs(scale.y), Math.abs(scale.z))),
+            scale: spaceScale,
+        };
+        // Rapier accepts a box, ball or pose that is not a number, and then stops
+        // the whole world's physics step a few frames later.
+        if (![...shape.position, ...shape.ballPosition, ...shape.quaternion, ...shape.halfExtents, shape.radius].every(Number.isFinite)) {
+            throw new Error("衝突判定のTransformが不正です");
+        }
+        result.push(shape);
     };
     const visit = (object) => {
         if (skipsXriftColliderObject(object, root))
@@ -161,16 +210,82 @@ const {Fragment:_Fragment$2,jsx:_jsx$7,jsxs:_jsxs$3} = await importShared('react
 
 const {createPortal: createPortal$1} = await importShared('@react-three/fiber');
 
-const {createContext,useCallback,useContext,useEffect: useEffect$a,useLayoutEffect: useLayoutEffect$4,useRef: useRef$a,useState: useState$1} = await importShared('react');
+const {Component,createContext,useCallback,useContext,useEffect: useEffect$a,useLayoutEffect: useLayoutEffect$4,useMemo: useMemo$9,useRef: useRef$a,useState: useState$1} = await importShared('react');
 
 const {BallCollider,ConvexHullCollider,CuboidCollider: CuboidCollider$1,TrimeshCollider,useRapier} = await importShared('@react-three/rapier');
 const XriftColliderLoadContext = createContext(null);
+/** After a trap Rapier cannot be called again. A shape it only refuses leaves it as it was. */
+function isXriftEngineTrap(error) {
+    return typeof WebAssembly !== "undefined" && error instanceof WebAssembly.RuntimeError;
+}
+/**
+ * One shape that cannot be registered must not take the world it stands in with it.
+ *
+ * react-three-rapier registers a shape from an effect and throws there when
+ * Rapier does not accept it. A published world has no boundary of its own
+ * below XRift's, so the visitor lost the whole world to one prop's Collider.
+ * The shape is left out and reported. Nothing is registered in its place: a
+ * box where the author asked for a hull would be a different world from the
+ * one in the editor.
+ *
+ * A trap is not a refusal. Passing it on shows the failure instead of a world
+ * that looks loaded and cannot be walked.
+ */
+class XriftMeshColliderBoundary extends Component {
+    constructor() {
+        super(...arguments);
+        this.state = { refused: undefined };
+        this.reported = false;
+    }
+    static getDerivedStateFromError(error) {
+        return { refused: error ?? new Error("Mesh Collider") };
+    }
+    componentDidCatch(error) {
+        // react-three-rapier retries the registration from each of its effects, so the same error arrives several times.
+        if (this.reported || isXriftEngineTrap(error))
+            return;
+        this.reported = true;
+        this.props.onRefused(error);
+    }
+    render() {
+        const { refused } = this.state;
+        if (refused === undefined)
+            return this.props.children;
+        if (isXriftEngineTrap(refused))
+            throw refused;
+        return null;
+    }
+}
+const XRIFT_HULL_REFUSED = "Convex Hull（凸包）を作れないメッシュがあります。線のように細いメッシュにはBox Colliderを使ってください";
 /** Child effects have created the actual Rapier shapes before this reports ready. */
 function XriftCommittedMeshColliders({ projection, type, surface, report }) {
-    const { world } = useRapier();
+    const { world, rapier } = useRapier();
     const handles = useRef$a(new Map());
+    // Rapier cannot build a convex hull from points that lie along a line. It is
+    // asked here, with the vertices react-three-rapier will hand it, because the
+    // answer otherwise arrives as an error thrown from an effect, and React Three
+    // Fiber reports even a caught error to the page as an unhandled one.
+    const refusedHulls = useMemo$9(() => {
+        const refused = new Set();
+        if (type !== "hull")
+            return refused;
+        for (const shape of projection.shapes) {
+            const points = Float32Array.from(shape.geometry.vertices, (value, at) => value * shape.scale[at % 3]);
+            const hull = rapier.ColliderDesc.convexHull(points)?.shape.intoRaw();
+            if (hull)
+                hull.free();
+            else
+                refused.add(shape.key);
+        }
+        return refused;
+    }, [projection, rapier, type]);
     // The verifier is keyed by generation; old handles cannot satisfy a new load.
     useEffect$a(() => {
+        if (refusedHulls.size > 0) {
+            report(projection.revision, { status: "error", message: XRIFT_HULL_REFUSED });
+            console.error("Mesh Colliderを物理空間に登録できませんでした:", XRIFT_HULL_REFUSED);
+            return;
+        }
         const valid = projection.shapes.every((shape) => {
             const collider = handles.current.get(shape.key);
             return collider !== undefined && world.getCollider(collider.handle) != null;
@@ -178,8 +293,16 @@ function XriftCommittedMeshColliders({ projection, type, surface, report }) {
         report(projection.revision, valid
             ? { status: "ready" }
             : { status: "error", message: "Mesh Colliderを物理空間に登録できませんでした" });
-    }, [projection, report, world]);
+    }, [projection, refusedHulls, report, world]);
+    // For what the question above did not foresee. It arrives after the verifier has found the handle missing, and says why.
+    const refuse = useCallback((error) => {
+        const reason = error instanceof Error ? error.message : String(error);
+        report(projection.revision, { status: "error", message: `Mesh Colliderを物理空間に登録できませんでした: ${reason}` });
+        console.error("Mesh Colliderを物理空間に登録できませんでした:", error);
+    }, [projection.revision, report]);
     return _jsx$7(_Fragment$2, { children: projection.shapes.map((shape) => {
+            if (refusedHulls.has(shape.key))
+                return null;
             const key = `${projection.revision}:${type}:${shape.key}`;
             const ref = (collider) => {
                 if (collider)
@@ -187,13 +310,10 @@ function XriftCommittedMeshColliders({ projection, type, surface, report }) {
                 else
                     handles.current.delete(shape.key);
             };
-            if (type === "cuboid")
-                return _jsx$7(CuboidCollider$1, { ref: ref, args: shape.halfExtents, position: shape.position, quaternion: shape.quaternion, ...surface }, key);
-            if (type === "ball")
-                return _jsx$7(BallCollider, { ref: ref, args: [shape.radius], position: shape.ballPosition, ...surface }, key);
-            if (type === "hull")
-                return _jsx$7(ConvexHullCollider, { ref: ref, args: [shape.geometry.vertices], ...surface }, key);
-            return _jsx$7(TrimeshCollider, { ref: ref, args: [shape.geometry.vertices, shape.geometry.indices], ...surface }, key);
+            return (_jsx$7(XriftMeshColliderBoundary, { onRefused: refuse, children: type === "cuboid" ? _jsx$7(CuboidCollider$1, { ref: ref, args: shape.halfExtents, position: shape.position, quaternion: shape.quaternion, ...surface })
+                    : type === "ball" ? _jsx$7(BallCollider, { ref: ref, args: [shape.radius], position: shape.ballPosition, ...surface })
+                        : type === "hull" ? _jsx$7(ConvexHullCollider, { ref: ref, args: [shape.geometry.vertices], ...surface })
+                            : _jsx$7(TrimeshCollider, { ref: ref, args: [shape.geometry.vertices, shape.geometry.indices], ...surface }) }, key));
         }) });
 }
 /** Follow late model loads without remounting their scripts or rigid bodies. */
