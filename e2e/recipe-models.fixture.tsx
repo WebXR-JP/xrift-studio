@@ -1,10 +1,12 @@
 import { createRoot, type Root } from "react-dom/client";
 import * as THREE from "three";
+import { DRACOLoader } from "three/examples/jsm/loaders/DRACOLoader.js";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { BUILTIN_RECIPE_MODELS } from "../src/lib/visual-editor/builtin-recipe-models";
 import { SCENE_RECIPES } from "../src/lib/visual-editor/scene-recipe-catalog";
 import { SceneRecipeCatalogPreview } from "../src/components/visual-editor/SceneRecipeCatalogPreview";
 import { disposeCatalogModel } from "../src/components/visual-editor/dispose-catalog-model";
+import { resolveLocalVendorAssetPath } from "../src/lib/visual-editor/vendor-assets";
 
 let root: Root | undefined;
 let host: HTMLDivElement | undefined;
@@ -73,10 +75,13 @@ export async function renderModels() {
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   const camera = new THREE.PerspectiveCamera(45, 4 / 3, 0.01, 1000);
+  // The house and the sunset window models are Draco shapes. The app's own
+  // decoder reads them, the one the shelf's cards use.
+  const draco = new DRACOLoader().setDecoderPath(resolveLocalVendorAssetPath("three-draco"));
   let rendered = 0;
   try {
     for (const definition of BUILTIN_RECIPE_MODELS) {
-      const gltf = await new GLTFLoader().loadAsync(definition.publicPath);
+      const gltf = await new GLTFLoader().setDRACOLoader(draco).loadAsync(definition.publicPath);
       const scene = new THREE.Scene();
       scene.add(gltf.scene, new THREE.HemisphereLight(0xffffff, 0x555555, 2));
       const light = new THREE.DirectionalLight(0xffffff, 3); light.position.set(5, 8, 6); scene.add(light);
@@ -95,6 +100,6 @@ export async function renderModels() {
         rendered++;
       } finally { disposeCatalogModel(gltf.scene); renderer.renderLists.dispose(); }
     }
-  } finally { renderer.dispose(); renderer.forceContextLoss(); }
+  } finally { draco.dispose(); renderer.dispose(); renderer.forceContextLoss(); }
   return { rendered, expected: BUILTIN_RECIPE_MODELS.length, ...resourceCounts() };
 }

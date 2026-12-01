@@ -12,7 +12,9 @@ import { disposeCatalogModel } from '../src/components/visual-editor/dispose-cat
 import { FOLIAGE_MODELS } from './generate-foliage-models.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const read = (p) => fs.readFileSync(path.join(root, p), 'utf8');
+// Line endings are normalised: a Windows checkout has CRLF in its working tree,
+// and the patterns below read these sources line by line.
+const read = (p) => fs.readFileSync(path.join(root, p), 'utf8').replace(/\r\n/g, '\n');
 const manifest = JSON.parse(read('docs/asset-refresh/manifest.json'));
 const catalog = read('src/lib/visual-editor/builtin-recipe-models.ts');
 const sampleSource = read('src/lib/visual-editor/catalog-sample-models.ts');
