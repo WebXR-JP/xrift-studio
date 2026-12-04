@@ -92,6 +92,13 @@ test("New item keeps its grab origin when the child mesh is edited", async ({ pa
   const tree = page.getByRole("tree", { name: "シーンのEntity階層" });
   await expect(tree.getByRole("treeitem")).toHaveCount(2);
   await expect(tree.getByRole("treeitem", { selected: true })).toContainText("アイテム");
+  const castShadow = page.getByRole("checkbox", { name: "影を落とす", exact: true });
+  const receiveShadow = page.getByRole("checkbox", { name: "影を受ける", exact: true });
+  await expect(castShadow).not.toBeChecked();
+  await expect(receiveShadow).not.toBeChecked();
+  await receiveShadow.check();
+  await expect(castShadow).not.toBeChecked();
+  await expect(receiveShadow).toBeChecked();
   for (const axis of ["X", "Y", "Z"]) {
     await expect(page.getByRole("spinbutton", { name: `位置 ${axis}`, exact: true })).toHaveValue("0");
   }

@@ -461,11 +461,15 @@ function createItemEntities(): SceneEntity[] {
       enabled: true,
       components: [
         createTransformComponent("component-item-object-transform"),
-        createPrototypePrimitiveMesh(
-          "component-item-object-mesh",
-          BUILTIN_PRIMITIVE_CREATION_IDS.box,
-          BUILTIN_ASSET_IDS.material.violet,
-        ),
+        {
+          ...createPrototypePrimitiveMesh(
+            "component-item-object-mesh",
+            BUILTIN_PRIMITIVE_CREATION_IDS.box,
+            BUILTIN_ASSET_IDS.material.violet,
+          ),
+          castShadow: false,
+          receiveShadow: false,
+        },
         createBoxColliderComponent("component-item-object-collider", {
           fitMode: "auto",
         }),

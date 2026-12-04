@@ -422,7 +422,7 @@
       "description": "Hierarchy、シーン、Inspector、Assetsの使い方と、Entityの編集や視点移動の操作を説明します。",
       "group": "start",
       "file": "editor-basics.md",
-      "keywords": "画面 視点 カメラ Inspector Hierarchy Assets Components 選択 F シーン設定 歯車 アイテム 原点 Grab Grabbable 掴む 持ち手 Fog 霧 風",
+      "keywords": "画面 視点 カメラ Inspector Hierarchy Assets Components 選択 F シーン設定 歯車 アイテム 原点 Grab Grabbable 掴む 持ち手 Fog 霧 風 影を落とす 影を受ける",
       "reviewedVersion": "1.0.22",
       "reviewedOn": "2026-12-04",
       "related": [

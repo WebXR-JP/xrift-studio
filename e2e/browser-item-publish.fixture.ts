@@ -80,7 +80,8 @@ export async function renderPublishedItem(base: string) {
     renderer.readRenderTargetPixels(target, 0, 0, 96, 96, values); return [...values];
   };
   const report = { actual: pixels(scene), expected: pixels(control), shader: (surface.material as import("three").ShaderMaterial).fragmentShader,
-    position: surface.getWorldPosition(new T.Vector3()).toArray() };
+    position: surface.getWorldPosition(new T.Vector3()).toArray(),
+    castShadow: surface.castShadow, receiveShadow: surface.receiveShadow };
   grabs.grab(grabId, camera.position);
   const heldPosition = { x: 1, y: 2, z: 3 };
   grabs.getEntry(grabId)!.setHeldPose(heldPosition, new T.Quaternion(), 1);
