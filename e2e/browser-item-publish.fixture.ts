@@ -5,6 +5,8 @@ import { createDefaultCustomShader } from "../src/lib/visual-editor/custom-shade
 import { createScriptComponent } from "../src/lib/visual-editor/scene-document";
 import { SCRIPT_ASSET_CONTRACT_VERSION } from "../src/lib/visual-editor/asset-manifest";
 import * as rendering from "./vrm-mtoon-render.fixture";
+import { GRABBABLE_USER_DATA_KEY } from "@xrift/world-components";
+import { createDevGrabStore } from "@xrift/world-components/dist/components/DevEnvironment/components/GrabSystem/store";
 
 /** Independent IndexedDB project using the same persistence codec as the editor. */
 export async function seedBrowserItem(mode: "shader" | "script") {
@@ -40,21 +42,32 @@ export async function renderPublishedItem(base: string) {
   const scene = new T.Scene(); scene.background = new T.Color(0, 0, 0);
   const camera = new T.OrthographicCamera(-0.7, 0.7, 0.7, -0.7, 0.1, 10);
   Object.assign(camera, { manual: true });
-  camera.position.set(0, 0.75, 3); camera.lookAt(0, 0.75, 0); camera.updateMatrixWorld(true);
+  camera.position.set(0, 0, 3); camera.lookAt(0, 0, 0); camera.updateMatrixWorld(true);
   const root = m.createRoot(document.createElement("canvas"));
   await root.configure({ gl: renderer, scene, camera, frameloop: "never", flat: true, linear: true,
     size: { width: 96, height: 96, top: 0, left: 0 }, events: undefined });
-  root.render(m.React.createElement(m.XRiftProvider, { baseUrl: base, children: m.React.createElement(Item) }));
+  const grabs = createDevGrabStore();
+  root.render(m.React.createElement(m.XRiftProvider, {
+    baseUrl: base, grabbableImplementation: grabs.contextValue, children: m.React.createElement(Item),
+  }));
   let surface: import("three").Mesh | undefined;
   for (let attempt = 0; attempt < 120; attempt++) {
     scene.traverse(object => {
       const mesh = object as import("three").Mesh;
       if (mesh.isMesh && (mesh.material as import("three").ShaderMaterial)?.isShaderMaterial) surface = mesh;
     });
-    if (surface) break;
+    if (registeredGrabId()) break;
     await new Promise(resolve => setTimeout(resolve, 50));
   }
   if (!surface) throw new Error("Built Item shell did not render the authored ShaderMaterial");
+  function registeredGrabId() {
+    for (let node: import("three").Object3D | null = surface ?? null; node; node = node.parent) {
+      const id = node.userData[GRABBABLE_USER_DATA_KEY];
+      if (typeof id === "string" && grabs.getEntry(id)) return id;
+    }
+  }
+  const grabId = registeredGrabId();
+  if (!grabId) throw new Error("The published mesh must be a child of a registered Grabbable");
   const source = await new m.XriftThreeLoader({ assetBaseUrl: base }).parse(manifest);
   const control = new T.Scene(); control.add(source.root);
   for (const sample of [scene, control]) {
@@ -67,7 +80,14 @@ export async function renderPublishedItem(base: string) {
     renderer.readRenderTargetPixels(target, 0, 0, 96, 96, values); return [...values];
   };
   const report = { actual: pixels(scene), expected: pixels(control), shader: (surface.material as import("three").ShaderMaterial).fragmentShader,
-    position: surface.getWorldPosition(new T.Vector3()).toArray() };
+    position: surface.getWorldPosition(new T.Vector3()).toArray(),
+    castShadow: surface.castShadow, receiveShadow: surface.receiveShadow };
+  grabs.grab(grabId, camera.position);
+  const heldPosition = { x: 1, y: 2, z: 3 };
+  grabs.getEntry(grabId)!.setHeldPose(heldPosition, new T.Quaternion(), 1);
+  grabs.updateHeldPosition(heldPosition);
+  const heldMeshPosition = surface.getWorldPosition(new T.Vector3()).toArray();
+  grabs.release();
   root.unmount(); m.disposeXriftLoadResult(source); target.dispose(); renderer.dispose();
-  return report;
+  return { ...report, heldMeshPosition };
 }

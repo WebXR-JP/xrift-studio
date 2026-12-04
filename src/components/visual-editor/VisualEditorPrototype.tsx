@@ -48,6 +48,7 @@ import {
 import {
   ASSET_IMPORT_ACCEPT,
   BUILTIN_ASSET_IDS,
+  starterItemModelId,
   addDefaultDocumentAsset,
   applyExternalStoreInstall,
   applyExternalStoreInstallAndAnalyzeModel,
@@ -1094,19 +1095,18 @@ export function VisualEditorPrototype({
     () => preparePrototypeProject(projectKind, projectName, providedInitialBundle),
     [projectKind, projectName, providedInitialBundle],
   );
-  const createInitialSnapshot = useCallback(
-    (): EditorSessionSnapshot => ({
+  const initialSnapshot = useMemo((): EditorSessionSnapshot => {
+    const modelId = starterItemModelId(initialBundle);
+    const entityId = modelId ?? initialBundle.scene.rootEntityIds[0];
+    return {
       bundle: initialBundle,
-      entitySelectionIds: initialBundle.scene.rootEntityIds.slice(0, 1),
-      sceneSelection: initialBundle.scene.rootEntityIds[0]
-        ? { kind: "entity", id: initialBundle.scene.rootEntityIds[0] }
-        : null,
-      assetSelection: firstAssetId(initialBundle),
-    }),
-    [initialBundle],
-  );
+      entitySelectionIds: entityId ? [entityId] : [],
+      sceneSelection: entityId ? { kind: "entity", id: entityId } : null,
+      assetSelection: modelId ? null : firstAssetId(initialBundle),
+    };
+  }, [initialBundle]);
   const [history, setRenderedHistory] = useState(() =>
-    createEditorHistory(createInitialSnapshot(), 80),
+    createEditorHistory(initialSnapshot, 80),
   );
   const bundle = history.present.bundle;
   const bundleRef = useRef(bundle);
@@ -2355,7 +2355,7 @@ export function VisualEditorPrototype({
   }, []);
 
   useEffect(() => {
-    setHistory(createEditorHistory(createInitialSnapshot(), 80));
+    setHistory(createEditorHistory(initialSnapshot, 80));
     setSaveStatus(onSave ? (projectPath ? "saved" : "dirty") : "unavailable");
     lastSavedBundleRef.current = projectPath || !onSave ? initialBundle : null;
     lastSavedPathRef.current = projectPath;
@@ -2377,8 +2377,8 @@ export function VisualEditorPrototype({
     setModelOptimizationFeedback(null);
     setTextureBatchFeedback({ phase: "idle" });
     setActiveAssetFolderId(null);
-    setSelectedEntityIds(initialBundle.scene.rootEntityIds[0] ? [initialBundle.scene.rootEntityIds[0]] : []);
-    setSelectedAssetIds(firstAssetId(initialBundle) ? [firstAssetId(initialBundle)!] : []);
+    setSelectedEntityIds(initialSnapshot.entitySelectionIds ?? []);
+    setSelectedAssetIds(initialSnapshot.assetSelection ? [initialSnapshot.assetSelection] : []);
     setFrameSelectionRequest(0);
     setExitFocusRequest((current) => current + 1);
     setFocusedEntity(null);

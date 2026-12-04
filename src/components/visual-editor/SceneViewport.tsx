@@ -522,7 +522,8 @@ function SceneModelVisual(
 }
 
 const SCENE_VIEW_ENTITY_ORIGIN_HIT_RADIUS_PX = 18;
-const EDIT_CAMERA_TARGET: [number, number, number] = [0, 0.7, 0];
+const WORLD_CAMERA_TARGET: Vec3 = [0, 0.7, 0];
+const ITEM_CAMERA_TARGET: Vec3 = [0, 0, 0];
 const EDITOR_SELECTION_COLOR = "#7c3aed";
 const MUTED_GIZMO_COLOR = new Color("#64748b");
 const gizmoMaterialDefaults = new WeakMap<TransformGizmoMaterial, { color: Color; opacity: number }>();
@@ -3816,7 +3817,8 @@ function CameraControls({
   const controlsRef = useRef<ElementRef<typeof OrbitControls>>(null!);
   const previousMode = useRef<EditorMode>(editorMode);
   const savedEditPosition = useRef(new Vector3(7, 5, 7));
-  const savedEditTarget = useRef(new Vector3(...EDIT_CAMERA_TARGET));
+  const initialTarget = projectKind === "item" ? ITEM_CAMERA_TARGET : WORLD_CAMERA_TARGET;
+  const savedEditTarget = useRef(new Vector3(...initialTarget));
   const focusSnapshotRef = useRef<EditCameraSnapshot | null>(null);
   const focusedEntityIdRef = useRef<string | null>(null);
   const handledFrameRequestRef = useRef(frameSelectionRequest);
@@ -4182,7 +4184,7 @@ function CameraControls({
       ref={controlsRef}
       makeDefault
       enabled={enabled}
-      target={EDIT_CAMERA_TARGET}
+      target={initialTarget}
       minDistance={2}
       maxDistance={Math.max(30, camera.far * 0.8)}
       maxPolarAngle={Math.PI / 2 - 0.03}

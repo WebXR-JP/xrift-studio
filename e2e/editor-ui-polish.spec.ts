@@ -87,6 +87,36 @@ for (const width of [1280, 1600]) {
   });
 }
 
+test("New item keeps its grab origin when the child mesh is edited", async ({ page }) => {
+  await openVisualProject(page, "item", "item-origin");
+  const tree = page.getByRole("tree", { name: "シーンのEntity階層" });
+  await expect(tree.getByRole("treeitem")).toHaveCount(2);
+  await expect(tree.getByRole("treeitem", { selected: true })).toContainText("アイテム");
+  const castShadow = page.getByRole("checkbox", { name: "影を落とす", exact: true });
+  const receiveShadow = page.getByRole("checkbox", { name: "影を受ける", exact: true });
+  await expect(castShadow).not.toBeChecked();
+  await expect(receiveShadow).not.toBeChecked();
+  await receiveShadow.check();
+  await expect(castShadow).not.toBeChecked();
+  await expect(receiveShadow).toBeChecked();
+  for (const axis of ["X", "Y", "Z"]) {
+    await expect(page.getByRole("spinbutton", { name: `位置 ${axis}`, exact: true })).toHaveValue("0");
+  }
+  const x = page.getByRole("spinbutton", { name: "位置 X", exact: true });
+  await x.fill("0.25");
+  await x.blur();
+  await tree.getByText("Grab", { exact: true }).click();
+  await expect(x).toHaveValue("0");
+  await tree.getByRole("button", { name: "Grabを折りたたむ" }).click();
+  await expect(tree.getByRole("treeitem")).toHaveCount(1);
+  await tree.getByRole("button", { name: "Grabを展開" }).click();
+  await tree.getByText("アイテム", { exact: true }).click();
+  await expect(x).toHaveValue("0.25");
+  await page.getByRole("button", { name: "Play", exact: true }).click();
+  await page.getByRole("button", { name: "Stop", exact: true }).click();
+  await expect(tree.getByRole("treeitem")).toHaveCount(2);
+});
+
 test("Creation remains discoverable without a Hierarchy header action", async ({ page }) => {
   await page.setViewportSize({ width: 1600, height: 1000 });
   await openVisualProject(page, "world", "create-from-header");
@@ -126,6 +156,18 @@ test("Scale starts independent, including negative scale; linking remains opt-in
 });
 
 for (const kind of ["world", "item"] as const) {
+  test(`${kind}: Fog and global wind start with project-specific defaults`, async ({ page }) => {
+    await openVisualProject(page, kind, `environment-${kind}`);
+    await page.getByRole("button", { name: "シーン設定を開く", exact: true }).click();
+    for (const name of ["Fogを有効にする", "風を有効にする"]) {
+      const toggle = page.getByRole("checkbox", { name, exact: true });
+      await expect(toggle).toBeVisible();
+      await expect(toggle).toBeChecked({ checked: kind === "world" });
+      await toggle.setChecked(kind === "item");
+      await expect(toggle).toBeChecked({ checked: kind === "item" });
+    }
+  });
+
   test(`${kind}: project display default and user choice survive ordinary edits`, async ({ page }) => {
     const frameErrors: string[] = [];
     page.on("pageerror", error => frameErrors.push(error.message));
