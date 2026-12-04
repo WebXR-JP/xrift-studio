@@ -5418,7 +5418,7 @@ export function SceneViewport({
   const playGrabStore = useWorldPlayGrabStore();
   const [playSeatStore] = useState(createWorldPlaySeatStore);
   const playUsers = useWorldPlayUsers();
-  const playTeleport = useWorldPlayTeleport();
+  const playTeleport = useWorldPlayTeleport(editorMode === "play");
   const [dragOverKind, setDragOverKind] = useState<
     SceneViewportDragIntent["kind"] | null
   >(null);
@@ -7393,7 +7393,7 @@ export function SceneViewport({
                 : [0, 0, 0]
             }
             grabbableImplementation={playGrabStore.contextValue}
-            teleportImplementation={playTeleport.implementation}
+            teleportImplementation={playTeleport.contextValue}
             usersImplementation={playUsers.implementation}
             seatImplementation={playSeatStore.contextValue}
           >
@@ -7476,7 +7476,7 @@ export function SceneViewport({
                   grabStore={playGrabStore}
                   seatStore={playSeatStore}
                   movementRef={playUsers.movementRef}
-                  teleportMoverRef={playTeleport.moverRef}
+                  teleportStore={playTeleport}
                   onLockRefused={handlePlayLockRefused}
                 />
               ) : null}

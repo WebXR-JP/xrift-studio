@@ -14,7 +14,7 @@ const cache = path.join(workspace, "node_modules/.cache/xrift-studio/classic-mto
 const completedPath = path.join(cache, "completed.json");
 const defaultCliVersion = "0.25.0";
 const templateRepository = "WebXR-JP/xrift-world-template";
-const defaultTemplateCommit = "e8b22b78a51cf83748a2019c80e2b639bb137dff";
+const defaultTemplateCommit = "a968f2482c0c6ad9a7eda14b2d0915ad765c1dce";
 const sha = bytes => createHash("sha256").update(bytes).digest("hex");
 const log = message => console.log(`[classic-mtoon-export] ${message}`);
 const load = relative => import(pathToFileURL(path.resolve(workspace, relative)).href);

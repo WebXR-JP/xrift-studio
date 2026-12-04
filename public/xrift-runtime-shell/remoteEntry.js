@@ -3,11 +3,11 @@ const exportSet = /* @__PURE__ */ new Set(["Module", "__esModule", "default", "_
 let moduleMap = {
   "./Item": () => {
     dynamicLoadingCss([], false, "./Item");
-    return __federation_import("./__federation_expose_Item-DiFe0gwB.js").then((module) => Object.keys(module).every((item) => exportSet.has(item)) ? () => module.default : () => module);
+    return __federation_import("./__federation_expose_Item-BXrWAd1v.js").then((module) => Object.keys(module).every((item) => exportSet.has(item)) ? () => module.default : () => module);
   },
   "./World": () => {
     dynamicLoadingCss([], false, "./World");
-    return __federation_import("./__federation_expose_World-h62uymGN.js").then((module) => Object.keys(module).every((item) => exportSet.has(item)) ? () => module.default : () => module);
+    return __federation_import("./__federation_expose_World-hQF_JFRB.js").then((module) => Object.keys(module).every((item) => exportSet.has(item)) ? () => module.default : () => module);
   }
 };
 const seen = {};
@@ -45,7 +45,7 @@ const dynamicLoadingCss = (cssFilePaths, dontAppendStylesToHead, exposeItemName)
       href = cssPath;
     }
     if (dontAppendStylesToHead) {
-      const key = "css__xrift_xrift_studio_runtime_shell__" + exposeItemName;
+      const key = "css__xrift_world_template__" + exposeItemName;
       window[key] = window[key] || [];
       window[key].push(href);
       return;

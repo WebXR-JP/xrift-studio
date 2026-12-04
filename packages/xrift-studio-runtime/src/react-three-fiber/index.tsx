@@ -26,6 +26,7 @@ import {
   Grabbable,
   Item,
   LiveVideoPlayer,
+  Mirror,
   Portal,
   ScreenShareDisplay,
   Seat,
@@ -38,6 +39,7 @@ import {
   type EntryLogBoardProps,
   type GrabbableProps,
   type ItemProps,
+  type MirrorProps,
   type InteractableProps,
   type PortalProps,
   type ScreenShareDisplayProps,
@@ -148,7 +150,7 @@ function XriftRuntimeScene({
   installPositionalAudioCleanup();
   const renderer = useThree((state) => state.gl);
   const loader = useMemo(
-    () => new XriftThreeLoader({ assetBaseUrl, renderer }),
+    () => new XriftThreeLoader({ assetBaseUrl, renderer, deferMirrorRendering: true }),
     [assetBaseUrl, renderer],
   );
   const [result, setResult] = useState<XriftLoadResult | null>(null);
@@ -560,7 +562,7 @@ function collectRuntimeOfficialComponentTargets(
   result.root.traverse((object) => {
     if (object.userData.xriftRuntimeSkybox === true) targets.skyboxes.push(object);
     if (object.userData.xriftRuntimeBillboardY === true) targets.billboards.push(object);
-    if (object.userData.xriftRuntimeMirror) targets.mirrors.push(object);
+    if (object.userData.xriftMirrorProps) targets.mirrors.push(object);
   });
   return targets;
 }
@@ -617,7 +619,7 @@ function XriftRuntimeOfficialComponentAdapters({
 }: {
   result: XriftLoadResult;
 }) {
-  const { camera, gl } = useThree();
+  const camera = useThree((state) => state.camera);
   const targets = useMemo(
     () => collectRuntimeOfficialComponentTargets(result),
     [result],
@@ -630,7 +632,6 @@ function XriftRuntimeOfficialComponentAdapters({
   const parentScale = useMemo(() => new Vector3(), []);
   const parentQuaternion = useMemo(() => new Quaternion(), []);
   const parentEuler = useMemo(() => new Euler(), []);
-  const mirrorWorldPosition = useMemo(() => new Vector3(), []);
 
   useFrame(() => {
     for (const skybox of targets.skyboxes) {
@@ -674,47 +675,14 @@ function XriftRuntimeOfficialComponentAdapters({
       }
     }
 
-    for (const mirrorGroup of targets.mirrors) {
-      const reflector = mirrorGroup.userData.xriftRuntimeMirror as
-        | {
-            visible: boolean;
-            getReflectionCamera?: (activeCamera: typeof camera) => {
-              layers: { enableAll: () => void };
-            };
-          }
-        | undefined;
-      const fallback = mirrorGroup.userData.xriftRuntimeMirrorFallback as
-        | { visible: boolean }
-        | undefined;
-      if (!reflector || !fallback) continue;
-      mirrorGroup.userData.xriftRuntimeMirrorAdvanceFrame?.();
-      mirrorGroup.getWorldPosition(mirrorWorldPosition);
-      const distance = cameraWorldPosition.distanceTo(mirrorWorldPosition);
-      const lodDistance =
-        typeof mirrorGroup.userData.xriftRuntimeMirrorLodDistance === "number"
-          ? mirrorGroup.userData.xriftRuntimeMirrorLodDistance
-          : 10;
-      const currentlyUsingReflector = mirrorGroup.userData.xriftRuntimeMirrorActive !== false;
-      const shouldUseReflector = currentlyUsingReflector
-        ? distance <= lodDistance
-        : distance <= lodDistance * 0.8;
-      if (shouldUseReflector !== currentlyUsingReflector) {
-        mirrorGroup.userData.xriftRuntimeMirrorActive = shouldUseReflector;
-        reflector.visible = shouldUseReflector;
-        fallback.visible = !shouldUseReflector;
-      }
-      if (reflector.visible) {
-        reflector.getReflectionCamera?.(camera)?.layers.enableAll();
-        if (gl.xr.isPresenting) {
-          for (const eyeCamera of gl.xr.getCamera().cameras) {
-            reflector.getReflectionCamera?.(eyeCamera as typeof camera)?.layers.enableAll();
-          }
-        }
-      }
-    }
   });
   return (
     <>
+      {targets.mirrors.map((anchor) => (
+        <Fragment key={anchor.uuid}>
+          {createPortal(<Mirror {...(anchor.userData.xriftMirrorProps as MirrorProps)} />, anchor)}
+        </Fragment>
+      ))}
       {targets.wrappers.map((target) => (
         <Fragment key={target.key}>
           {createPortal(
