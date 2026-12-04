@@ -303,7 +303,7 @@ export const STARTER_ITEM_TEMPLATES = [
   {
     id: "basic-item",
     name: "Basic Item",
-    description: "原点、プレビュー基準点、編集可能なマテリアルを持つ最小アイテム",
+    description: "原点に立方体が1つあります。形やマテリアルは後から変更できます。",
     bundledAssetIds: [],
   },
 ] as const satisfies readonly StarterItemTemplateDefinition[];

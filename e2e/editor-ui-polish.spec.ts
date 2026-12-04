@@ -87,6 +87,19 @@ for (const width of [1280, 1600]) {
   });
 }
 
+test("New item opens with one editable cube at the origin and enters Play", async ({ page }) => {
+  await openVisualProject(page, "item", "item-origin");
+  const tree = page.getByRole("tree", { name: "シーンのEntity階層" });
+  await expect(tree.getByRole("treeitem")).toHaveCount(1);
+  await tree.getByText("アイテム", { exact: true }).click();
+  for (const axis of ["X", "Y", "Z"]) {
+    await expect(page.getByRole("spinbutton", { name: `位置 ${axis}`, exact: true })).toHaveValue("0");
+  }
+  await page.getByRole("button", { name: "Play", exact: true }).click();
+  await page.getByRole("button", { name: "Stop", exact: true }).click();
+  await expect(tree.getByRole("treeitem")).toHaveCount(1);
+});
+
 test("Creation remains discoverable without a Hierarchy header action", async ({ page }) => {
   await page.setViewportSize({ width: 1600, height: 1000 });
   await openVisualProject(page, "world", "create-from-header");

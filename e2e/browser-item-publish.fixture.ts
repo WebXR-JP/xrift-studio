@@ -40,7 +40,7 @@ export async function renderPublishedItem(base: string) {
   const scene = new T.Scene(); scene.background = new T.Color(0, 0, 0);
   const camera = new T.OrthographicCamera(-0.7, 0.7, 0.7, -0.7, 0.1, 10);
   Object.assign(camera, { manual: true });
-  camera.position.set(0, 0.75, 3); camera.lookAt(0, 0.75, 0); camera.updateMatrixWorld(true);
+  camera.position.set(0, 0, 3); camera.lookAt(0, 0, 0); camera.updateMatrixWorld(true);
   const root = m.createRoot(document.createElement("canvas"));
   await root.configure({ gl: renderer, scene, camera, frameloop: "never", flat: true, linear: true,
     size: { width: 96, height: 96, top: 0, left: 0 }, events: undefined });

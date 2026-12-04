@@ -434,10 +434,7 @@ function createItemEntities(): SceneEntity[] {
       children: [],
       enabled: true,
       components: [
-        createTransformComponent(
-          "component-item-object-transform",
-          [0, 0.75, 0],
-        ),
+        createTransformComponent("component-item-object-transform"),
         createPrototypePrimitiveMesh(
           "component-item-object-mesh",
           BUILTIN_PRIMITIVE_CREATION_IDS.box,
@@ -446,25 +443,6 @@ function createItemEntities(): SceneEntity[] {
         createBoxColliderComponent("component-item-object-collider", {
           fitMode: "auto",
         }),
-      ],
-    },
-    {
-      id: "entity-item-preview-spawn",
-      name: "プレビュー基準点",
-      parentId: null,
-      children: [],
-      enabled: true,
-      components: [
-        createTransformComponent(
-          "component-item-preview-spawn-transform",
-          [0, 0, 0],
-        ),
-        {
-          id: "component-item-preview-spawn",
-          type: "spawn-point",
-          enabled: true,
-          target: "item-preview",
-        },
       ],
     },
   ];
