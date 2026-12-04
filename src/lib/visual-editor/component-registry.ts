@@ -988,8 +988,8 @@ function createRequiredAuthoringDefaults(
       result[fieldDefinition.name] = `${componentName}-${suffix || "component"}`;
     } else if (fieldDefinition.kind === "grabbable-transform") {
       result[fieldDefinition.name] = {
-        position: [0, 0, 0],
-        rotation: [0, 0, 0],
+        position: { x: 0, y: 0, z: 0 },
+        rotation: { x: 0, y: 0, z: 0 },
         scale: 1,
       };
     }

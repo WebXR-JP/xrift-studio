@@ -492,7 +492,7 @@ function VectorInput({
   size: 2 | 3;
   value: number[];
   disabled: boolean;
-  onChange: (value: JsonValue) => void;
+  onChange: (value: number[]) => void;
 }) {
   return (
     <div className={`grid ${size === 2 ? "grid-cols-2" : "grid-cols-3"} gap-1.5`}>
@@ -522,14 +522,14 @@ function NestedVector({
   onChange,
 }: {
   label: string;
-  value: number[];
+  value: { x: number; y: number; z: number };
   disabled: boolean;
   onChange: (value: JsonValue) => void;
 }) {
   return (
     <div className="grid grid-cols-[58px_minmax(0,1fr)] items-center gap-2">
       <span className="text-xs text-slate-500">{label}</span>
-      <VectorInput size={3} value={value} disabled={disabled} onChange={onChange} />
+      <VectorInput size={3} value={[value.x, value.y, value.z]} disabled={disabled} onChange={([x, y, z]) => onChange({ x, y, z })} />
     </div>
   );
 }
@@ -628,15 +628,17 @@ function asNumberVector(value: JsonValue | undefined, size: 2 | 3): number[] {
   return Array.from({ length: size }, () => 0);
 }
 
-function asTransform(value: JsonValue | undefined): {
-  position: number[];
-  rotation: number[];
-  scale: number;
-} {
+function asTransformVector(value: JsonValue | undefined) {
+  const axes = isJsonObject(value) ? [value.x, value.y, value.z] : value;
+  const [x, y, z] = asNumberVector(axes, 3);
+  return { x, y, z };
+}
+
+function asTransform(value: JsonValue | undefined) {
   const record = isJsonObject(value) ? value : {};
   return {
-    position: asNumberVector(record.position, 3),
-    rotation: asNumberVector(record.rotation, 3),
+    position: asTransformVector(record.position),
+    rotation: asTransformVector(record.rotation),
     scale: typeof record.scale === "number" && Number.isFinite(record.scale) ? record.scale : 1,
   };
 }

@@ -101,6 +101,7 @@ export const sceneDocumentCodec: VisualDocumentCodec<SceneDocument> = {
     const migrated = migrateLegacyInteractionTriggerAssetReferences(
       migrateLegacyScenePostprocessing(parsedJson.value),
     );
+    migrateGrabbableVectors(migrated);
     const issues = validateSceneDocument(migrated);
     const parsed: ParseDocumentResult<SceneDocument> = issues.length > 0
       ? { ok: false, issues }
@@ -175,9 +176,31 @@ function migrateLegacyScenePostprocessing(value: unknown): unknown {
   };
 }
 
+// Called only on freshly decoded documents, before they enter editor state.
+function migrateGrabbableVectors(document: unknown): void {
+  if (!isRecord(document) || !isRecord(document.entities)) return;
+  for (const entity of Object.values(document.entities)) {
+    if (!isRecord(entity) || !Array.isArray(entity.components)) continue;
+    for (const component of entity.components) {
+      if (!isRecord(component) || component.type !== "xrift-component" || component.schemaId !== "xrift.grabbable") continue;
+      if (!isRecord(component.properties)) continue;
+      const transform = component.properties.transform;
+      if (!isRecord(transform)) continue;
+      for (const key of ["position", "rotation"]) {
+        const vector = transform[key];
+        if (Array.isArray(vector) && vector.length === 3 &&
+            vector.every((axis): axis is number => typeof axis === "number" && Number.isFinite(axis))) {
+          const [x, y, z] = vector;
+          transform[key] = { x, y, z };
+        }
+      }
+    }
+  }
+}
+
 export const prefabDocumentCodec: VisualDocumentCodec<PrefabDocument> = {
   serialize: stableSerializeJson,
-  parse: (json) => parseTypedDocument(json, validatePrefabDocument),
+  parse: (json) => parseTypedDocument(json, validatePrefabDocument, migrateGrabbableVectors),
 };
 
 export const visualProjectDocumentCodec: VisualDocumentCodec<VisualProjectDocument> = {
@@ -1927,9 +1950,11 @@ export function isCompilationStale(
 function parseTypedDocument<Document>(
   json: string,
   validate: (value: unknown) => DocumentValidationIssue[],
+  migrate?: (value: unknown) => void,
 ): ParseDocumentResult<Document> {
   const parsed = parseJson(json);
   if (!parsed.ok) return parsed;
+  migrate?.(parsed.value);
   const issues = validate(parsed.value);
   return issues.length > 0
     ? { ok: false, issues }
