@@ -11,6 +11,7 @@ import {
   getBuiltinPrimitiveCreation,
 } from "./creation-catalog";
 import { BUILTIN_ASSET_IDS } from "./builtin-asset-ids";
+import { createXriftComponent, XRIFT_COMPONENT_SCHEMA_IDS } from "./component-registry";
 import {
   createGlowMaterialAsset,
   DEFAULT_GLOW_MATERIAL_PRESET,
@@ -425,12 +426,37 @@ function createWorldEntities(): SceneEntity[] {
   return [floor, object, sun, spawn];
 }
 
+const ITEM_GRAB_ID = "entity-item-grab";
+const ITEM_MODEL_ID = "entity-item-object";
+
+export function starterItemModelId({ project, scene }: PrototypeVisualProject): string | undefined {
+  const root = scene.rootEntityIds[0];
+  if (
+    project.projectKind === "item" &&
+    root === ITEM_GRAB_ID &&
+    scene.entities[ITEM_MODEL_ID]?.parentId === root
+  ) {
+    return ITEM_MODEL_ID;
+  }
+  return undefined;
+}
+
 function createItemEntities(): SceneEntity[] {
+  const grabbable = createXriftComponent(XRIFT_COMPONENT_SCHEMA_IDS.grabbable);
+  if (!grabbable) throw new Error("Grabbable is missing from the XRift component registry");
   return [
     {
-      id: "entity-item-object",
-      name: "アイテム",
+      id: ITEM_GRAB_ID,
+      name: "Grab",
       parentId: null,
+      children: [ITEM_MODEL_ID],
+      enabled: true,
+      components: [createTransformComponent("component-item-grab-transform"), grabbable],
+    },
+    {
+      id: ITEM_MODEL_ID,
+      name: "アイテム",
+      parentId: ITEM_GRAB_ID,
       children: [],
       enabled: true,
       components: [
@@ -484,7 +510,7 @@ export function createPrototypeProject(
           vegetation: { ...DEFAULT_SCENE_SETTINGS.vegetation, enabled: false },
         }
       : DEFAULT_SCENE_SETTINGS,
-    rootEntityIds: entities.map((entity) => entity.id),
+    rootEntityIds: entities.filter((entity) => entity.parentId === null).map((entity) => entity.id),
     entities: toEntityRecord(entities),
   };
 

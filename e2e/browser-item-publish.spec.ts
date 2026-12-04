@@ -166,6 +166,7 @@ test("ブラウザから送信した実際のItemシェルは元のGLSLと位置
   });
   expect(report.shader).toContain("vec4(0.9, 0.12, 0.03, 1.0)");
   expect(report.position).toEqual([0, 0, 0]);
+  expect(report.heldMeshPosition).toEqual([1, 2, 3]);
   expect(report.actual).toEqual(report.expected);
   expect(report.actual.filter((value: number, index: number) => index % 4 === 0 && value > 200).length).toBeGreaterThan(1000);
 });

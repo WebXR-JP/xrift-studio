@@ -87,17 +87,27 @@ for (const width of [1280, 1600]) {
   });
 }
 
-test("New item opens with one editable cube at the origin and enters Play", async ({ page }) => {
+test("New item keeps its grab origin when the child mesh is edited", async ({ page }) => {
   await openVisualProject(page, "item", "item-origin");
   const tree = page.getByRole("tree", { name: "シーンのEntity階層" });
-  await expect(tree.getByRole("treeitem")).toHaveCount(1);
-  await tree.getByText("アイテム", { exact: true }).click();
+  await expect(tree.getByRole("treeitem")).toHaveCount(2);
+  await expect(tree.getByRole("treeitem", { selected: true })).toContainText("アイテム");
   for (const axis of ["X", "Y", "Z"]) {
     await expect(page.getByRole("spinbutton", { name: `位置 ${axis}`, exact: true })).toHaveValue("0");
   }
+  const x = page.getByRole("spinbutton", { name: "位置 X", exact: true });
+  await x.fill("0.25");
+  await x.blur();
+  await tree.getByText("Grab", { exact: true }).click();
+  await expect(x).toHaveValue("0");
+  await tree.getByRole("button", { name: "Grabを折りたたむ" }).click();
+  await expect(tree.getByRole("treeitem")).toHaveCount(1);
+  await tree.getByRole("button", { name: "Grabを展開" }).click();
+  await tree.getByText("アイテム", { exact: true }).click();
+  await expect(x).toHaveValue("0.25");
   await page.getByRole("button", { name: "Play", exact: true }).click();
   await page.getByRole("button", { name: "Stop", exact: true }).click();
-  await expect(tree.getByRole("treeitem")).toHaveCount(1);
+  await expect(tree.getByRole("treeitem")).toHaveCount(2);
 });
 
 test("Creation remains discoverable without a Hierarchy header action", async ({ page }) => {
