@@ -1,6 +1,6 @@
 cask "xrift-studio" do
-  version "1.0.20"
-  sha256 "b06f6a664fcc0042be7dc9bff141f4ba77e98cad8777299b62ba42f844e162d8"
+  version "1.0.22"
+  sha256 "a7cf2edd46eef7601ba4c898c5e431871948359a3baf5a315c915349af470682"
 
   url "https://github.com/WebXR-JP/xrift-studio/releases/download/v#{version}/XRift.Studio_#{version}_darwin_universal_release.dmg"
   name "XRift Studio"
