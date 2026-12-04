@@ -3861,7 +3861,6 @@ export function runVisualCompilerFixtureAssertions(
       rotation: [0, 0, 0],
       size: [4, 2],
       textureResolution: 256,
-      reflectionInterval: 3,
       lodDistance: 12,
     },
   });
@@ -3985,8 +3984,8 @@ export function runVisualCompilerFixtureAssertions(
     "Seat wrapper was not generated",
   );
   assert(
-    interactiveSource.includes("reflectionInterval={3}"),
-    "Authored Mirror reflection interval was lost from Classic output",
+    interactiveSource.includes("lodDistance={12}"),
+    "Authored Mirror distance cutoff was lost from Classic output",
   );
   assert(
     interactiveSource.includes("Video180Sphere"),
@@ -4016,10 +4015,10 @@ export function runVisualCompilerFixtureAssertions(
     officialRuntimeManifest.scenes?.[interactiveScene.sceneId]?.entities?.[
       interactiveEntity.id
     ]?.components?.some(
-      (component: { id: string; properties?: { reflectionInterval?: number } }) =>
-        component.id === mirror.id && component.properties?.reflectionInterval === 3,
+      (component: { id: string; properties?: { lodDistance?: number } }) =>
+        component.id === mirror.id && component.properties?.lodDistance === 12,
     ),
-    "Authored Mirror reflection interval was lost from runtime output",
+    "Authored Mirror distance cutoff was lost from runtime output",
   );
   assert(
     officialRuntimeResult.canStage &&

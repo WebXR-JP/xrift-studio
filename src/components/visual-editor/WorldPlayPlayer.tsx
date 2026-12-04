@@ -1,7 +1,7 @@
 import type { WorldPlaySeatStore } from "./world-play-seat-store";
 import { PointerLockControls } from "@react-three/drei";
 import { useThree } from "@react-three/fiber";
-import { useRapier, type RapierRigidBody } from "@react-three/rapier";
+import { XR, createXRStore } from "@react-three/xr";
 import {
   useEffect,
   useLayoutEffect,
@@ -11,11 +11,9 @@ import {
   useSyncExternalStore,
   type RefObject,
 } from "react";
-import { Euler } from "three";
+import { Euler, type Group } from "three";
 import type {
   PlayerMovement,
-  TeleportContextValue,
-  TeleportDestination,
   UsersContextValue,
 } from "@xrift/world-components";
 
@@ -45,13 +43,12 @@ import {
 } from "@xrift/world-components/dist/components/DevEnvironment/components/GrabSystem/store";
 import { PhysicsPlayer } from "@xrift/world-components/dist/components/DevEnvironment/components/PhysicsPlayer";
 import {
-  CAMERA_Y_OFFSET,
   MOVE_SPEED,
   RESPAWN_Y_THRESHOLD,
 } from "@xrift/world-components/dist/components/DevEnvironment/constants";
 
 import type { Vec3 } from "../../lib/visual-editor/scene-document";
-import { resolveWorldPlayCapsuleSpawn } from "./world-play-spawn";
+import { createDevTeleportStore, type DevTeleportStore } from "@xrift/world-components/dist/components/DevEnvironment/components/DevTeleport/store";
 
 /** The aim reticle a player sees in a published world. */
 export const WorldPlayCrosshair = Crosshair;
@@ -196,115 +193,9 @@ export function useWorldPlayUsers(): WorldPlayUsers {
   return { implementation, movementRef };
 }
 
-/** Moves the running player. Returns false when there is no player to move. */
-export type WorldPlayTeleportMover = (
-  destination: TeleportDestination,
-) => boolean;
-
-export type WorldPlayTeleport = {
-  implementation: TeleportContextValue;
-  moverRef: RefObject<WorldPlayTeleportMover | null>;
-};
-
-/**
- * A real `useTeleport()`, instead of the package's `console.log` placeholder.
- *
- * The implementation is created above the player because `XRiftProvider` sits
- * above it, and filled in by the player while it runs. Outside Play there is
- * nobody to move, and a teleport that quietly does nothing is the honest
- * answer: Edit has no player standing anywhere.
- *
- * **Teleport moves the player, and leaves the SpawnPoint alone.** Falling out
- * of the world still returns to the Scene's SpawnPoint rather than to wherever
- * the last teleport put someone, so a teleport into a pit is recoverable
- * instead of a loop.
- */
-export function useWorldPlayTeleport(): WorldPlayTeleport {
-  const moverRef = useRef<WorldPlayTeleportMover | null>(null);
-  const implementation = useMemo<TeleportContextValue>(
-    () => ({
-      teleport: (destination) => {
-        moverRef.current?.(destination);
-      },
-    }),
-    [],
-  );
-  return { implementation, moverRef };
-}
-
-/**
- * Finds the running player's RigidBody and teleports it.
- *
- * `PhysicsPlayer` keeps its body to itself, so the player is identified the
- * way it identifies itself every frame: while walking, the camera sits
- * `CAMERA_Y_OFFSET` above the capsule centre; while seated, movementRef
- * reports the feet beneath that centre.
- *
- * The alternative - routing teleport through `setSpawnPoint`, which the player
- * does watch - was rejected because it would also move where a fall respawns.
- */
-function WorldPlayTeleportBinding({
-  moverRef,
-  seatStore,
-  movementRef,
-}: {
-  moverRef: RefObject<WorldPlayTeleportMover | null>;
-  seatStore: WorldPlaySeatStore;
-  movementRef: RefObject<PlayerMovement>;
-}) {
-  const { world } = useRapier();
-  const camera = useThree((state) => state.camera);
-
-  useEffect(() => {
-    const findPlayerBody = (): RapierRigidBody | null => {
-      // Seated eyes have a forward offset and no longer sit above the capsule.
-      // PhysicsPlayer reports seated feet through movementRef.
-      const feet = seatStore.getEntry() ? movementRef.current.position : null;
-      const [x, y, z] = feet
-        ? resolveWorldPlayCapsuleSpawn([feet.x, feet.y, feet.z])
-        : [camera.position.x, camera.position.y - CAMERA_Y_OFFSET, camera.position.z];
-      let nearest: RapierRigidBody | null = null;
-      // Tight enough that no other body can be mistaken for the capsule the
-      // camera is riding, loose enough to survive a frame of physics drift.
-      let nearestDistance = 0.05;
-      world.forEachRigidBody((body) => {
-        if (!body.isDynamic()) return;
-        const translation = body.translation();
-        const distance = Math.hypot(
-          translation.x - x,
-          translation.y - y,
-          translation.z - z,
-        );
-        if (distance < nearestDistance) {
-          nearestDistance = distance;
-          nearest = body;
-        }
-      });
-      return nearest as RapierRigidBody | null;
-    };
-
-    moverRef.current = (destination) => {
-      const body = findPlayerBody();
-      seatStore.leave();
-      if (!body) return false;
-      // The destination names the floor, the way a SpawnPoint does, so it is
-      // lifted onto the capsule's centre by the same rule.
-      const [cx, cy, cz] = resolveWorldPlayCapsuleSpawn(destination.position);
-      body.setTranslation({ x: cx, y: cy, z: cz }, true);
-      // Carrying the fall speed through would drop the player straight out of
-      // the place they were just put.
-      body.setLinvel({ x: 0, y: 0, z: 0 }, true);
-      if (typeof destination.yaw === "number") {
-        camera.rotation.set(0, (destination.yaw * Math.PI) / 180, 0, "YXZ");
-      }
-      return true;
-    };
-    return () => {
-      moverRef.current = null;
-    };
-  }, [camera, movementRef, moverRef, seatStore, world]);
-
-  return null;
+/** Discard pending destinations when leaving or re-entering Play. */
+export function useWorldPlayTeleport(playing: boolean): DevTeleportStore {
+  return useMemo(createDevTeleportStore, [playing]);
 }
 
 /**
@@ -321,7 +212,7 @@ export function WorldPlayPlayer({
   grabStore,
   seatStore,
   movementRef,
-  teleportMoverRef,
+  teleportStore,
   onLockRefused,
 }: {
   /** Capsule centre, already lifted off the floor the SpawnPoint marks. */
@@ -332,12 +223,22 @@ export function WorldPlayPlayer({
   grabStore: DevGrabStore;
   seatStore: WorldPlaySeatStore;
   movementRef: RefObject<PlayerMovement>;
-  teleportMoverRef: RefObject<WorldPlayTeleportMover | null>;
+  teleportStore: DevTeleportStore;
   /** Called when the browser turns the pointer lock down, so Play can say so. */
   onLockRefused?: (reason: WorldPlayLockFailure) => void;
 }) {
   const camera = useThree((state) => state.camera);
   const surface = useThree((state) => state.gl.domElement);
+  // Studio's touch controls already feed the player's keyboard input.
+  const touchInputRef = useRef({ moveX: 0, moveY: 0, jump: false });
+  const vrInputRef = useRef({ moveX: 0, moveY: 0, jump: false });
+  const xrOriginRef = useRef<Group>(null);
+  const [xrStore, setXrStore] = useState<ReturnType<typeof createXRStore> | null>(null);
+  useLayoutEffect(() => {
+    const store = createXRStore({ emulate: false, offerSession: false, enterGrantedSession: false });
+    setXrStore(store);
+    return () => store.destroy();
+  }, []);
   const aimedRef = useRef(false);
   const onLockRefusedRef = useRef(onLockRefused);
   onLockRefusedRef.current = onLockRefused;
@@ -545,8 +446,9 @@ export function WorldPlayPlayer({
     [],
   );
 
+  if (!xrStore) return null;
   return (
-    <>
+    <XR store={xrStore}>
       <PointerLockControls
         domElement={surface}
         selector={NO_AUTO_LOCK_SELECTOR}
@@ -558,9 +460,12 @@ export function WorldPlayPlayer({
         allowInfiniteJump={allowInfiniteJump}
         movementRef={movementRef}
         seatStore={seatStore}
+        teleportStore={teleportStore}
+        vrInputRef={vrInputRef}
+        touchInputRef={touchInputRef}
+        xrOriginRef={xrOriginRef}
       />
-      <GrabSystem store={grabStore} />
-      <WorldPlayTeleportBinding moverRef={teleportMoverRef} seatStore={seatStore} movementRef={movementRef} />
-    </>
+      <GrabSystem store={grabStore} canAim={() => document.pointerLockElement === surface} />
+    </XR>
   );
 }

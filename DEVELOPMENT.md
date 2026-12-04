@@ -88,7 +88,7 @@ node scripts/prepare-classic-mtoon-exports.cjs --cli "/installed/path/@xrift/cli
 pnpm e2e:test e2e/classic-mtoon-export.spec.ts --workers=1
 ```
 
-準備処理では GitHub から公式テンプレートを取得します。既定では CLI バージョン `0.25.0`、`world-template` のコミット `e8b22b78a51cf83748a2019c80e2b639bb137dff` に固定しています。バージョンを上げるときは `--cli-version` と `--template-commit`（40 桁のコミット SHA）を明示してください。
+準備処理では GitHub から公式テンプレートを取得します。既定では CLI バージョン `0.25.0`、`world-template` のコミット `a968f2482c0c6ad9a7eda14b2d0915ad765c1dce` に固定しています。バージョンを上げるときは `--cli-version` と `--template-commit`（40 桁のコミット SHA）を明示してください。
 
 [準備スクリプト](./scripts/prepare-classic-mtoon-exports.cjs) はテスト用の合成 VRM 0/1 と PNG 10 点を使い、`node_modules/.cache/xrift-studio/classic-mtoon-export/` 配下に独立した Classic プロジェクトを作成します。変換・書き出し後に素材 12 点、生成コード、manifest、来歴情報を検証し、すべて通過したときだけ `completed.json` を出力します（依存インストール・ビルド・認証・公開は行いません）。強制終了で `prepare.lock` だけが残った場合は、プロセスが終了していることを確認した上でそのファイルのみ削除してください。
 
@@ -154,13 +154,15 @@ src-tauri/                 Rust バックエンド（Tauri v2）
 
 CLI はアプリ専用の Node.js から公式の `dist/index.js` を直接呼び出します。ログインシェルによる `PATH` やホームディレクトリの書き換えを避けるため `sh -c` を経由します。セットアップと更新は同時実行できないよう排他制御し、完了表示の前に `--version` で起動できることを確認しています。
 
-CLI 0.26.0 に合わせて Studio の SDK は **0.2.0** を維持します。ワールド公開時は、ビルド成果物の `<Item itemId>` と `xrift.json` の `world.items` を CLI が照合します。SDK 経由の公開でも `xrift.json` にある Item ID を公開オプションへ引き継ぎ、プロジェクトルートで実行してタイトルと除外設定を渡します。`check world --build` / `check item --build` ではビルドが走らないため、種類を自動判定する **`check --build`** を使っています。コンパイラや公開用ランタイムシェルの生成では、想定構成に合う公式テンプレートを明示指定します。
+Studio は公式ワールドテンプレートと同じ SDK **0.2.1** を使います。ワールド公開時は、ビルド成果物の `<Item itemId>` と `xrift.json` の `world.items` を CLI が照合します。SDK 経由の公開でも `xrift.json` にある Item ID を公開オプションへ引き継ぎ、プロジェクトルートで実行してタイトルと除外設定を渡します。`check world --build` / `check item --build` ではビルドが走らないため、種類を自動判定する **`check --build`** を使っています。コンパイラや公開用ランタイムシェルの生成では、想定構成に合う公式テンプレートを明示指定します。
 
-Item 配置には `@xrift/world-components` **0.64.0** の公式 `Item` を使います（2026-11-12 に [components のソース](https://github.com/WebXR-JP/xrift-world-components/tree/bb5bd1c66cb1565bd039c7328d7b8ef3b4cd03c5)、2026-10-13 に [world-template のソース](https://github.com/WebXR-JP/xrift-world-template/tree/e8b22b78a51cf83748a2019c80e2b639bb137dff) を確認済み）。配置ごとの固定 `placementId`、`world.items` 宣言、`remoteEntry.js` の `./Item` 公開、公式の共有依存ラベルを維持し、生成する Vite 設定には SDK 0.2.0 の `xriftDev()` を含めます。Studio の編集・Play 用ローダーはネイティブ側で認証を処理して配信 URL のみを返し、公開先のワールドでは XRift 本体の `ItemLoader` を使います。
+Item 配置には `@xrift/world-components` **0.74.0** の公式 `Item` を使います（2026-12-04 に [components のソース](https://github.com/WebXR-JP/xrift-world-components/tree/1d3fa87c9f3dcf708589ef89be57dc34c0b521b2) と [world-template のソース](https://github.com/WebXR-JP/xrift-world-template/tree/a968f2482c0c6ad9a7eda14b2d0915ad765c1dce) を確認済み）。配置ごとの固定 `placementId`、`world.items` 宣言、`remoteEntry.js` の `./Item` 公開、公式の共有依存ラベルを維持し、生成する Vite 設定には SDK 0.2.1 の `xriftDev()` を含めます。Studio の編集・Play 用ローダーはネイティブ側で認証を処理して配信 URL のみを返し、公開先のワールドでは XRift 本体の `ItemLoader` を使います。
+
+Classic プロジェクトでは、`npm run dev:vr` で公式テンプレートの HTTPS プレビューを起動できます。`npm run build` は公開用のワールドやアイテムを生成します。開発専用の VR エミュレーターは公開物に含めず、`npm run preview` を実行したときにプレビュー用のファイルを別に生成します。
 
 公式 Components を更新するときは、エディター・Play・コンパイラ・公開用ランタイムシェル・runtime パッケージのバージョンをすべてそろえ、`scripts/check-world-components-alignment.mjs` と `pnpm runtime:shell:check` で整合を確認してください。
 
-- Components 0.55.0 の `Mirror` は `reflectionInterval` に対応しており、既定では 2 フレームに 1 回反射を更新します（毎フレーム更新したい場合は `1` を指定）。
+- `Mirror` は画面に映る大きさに応じて反射の解像度を調整します。`lodDistance` を指定すると、その距離を超えたときにも擬似ミラーに切り替わります。旧版の `reflectionInterval` は 0.74.0 の公式 API から削除されました。
 - `EntryLogBoard` の `formatTimestamp` は 0.54.0 以降、epoch ミリ秒の数値を受け取ります。自作の表示処理で `Date` のメソッドを使っている場合は、先に `new Date(timestampMs)` へ変換してください。旧形式の文字列で共有されている入退室履歴は公式側で表示対象外となるため、このアップデートで過去履歴が復元されることはありません。
 
 ## リリース手順

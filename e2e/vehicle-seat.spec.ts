@@ -258,7 +258,7 @@ test("official seated player releases drive input on blur and teleports out of t
 });
 
 
-test("Classic exports and generated scripts stay aligned with world-components 0.53", async ({ page }) => {
+test("Classic exports and generated scripts stay aligned with the installed world-components", async ({ page }) => {
   await page.goto("/e2e.html?scenario=ready");
   await page.evaluate(async () => {
     const runtimeUrl = "/src/lib/visual-editor/compiler/runtime-packages.fixture.ts";

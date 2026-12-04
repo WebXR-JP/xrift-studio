@@ -25,15 +25,15 @@ export const COMPILER_UIKIT_PACKAGE_SPECS = [
  * (scripts/check-world-components-alignment.mjs).
  */
 export const COMPILER_WORLD_COMPONENTS_PACKAGE_SPEC =
-  "@xrift/world-components@0.64.0";
-export const COMPILER_SDK_PACKAGE_SPEC = "@xrift/sdk@0.2.0";
+  "@xrift/world-components@0.74.0";
+export const COMPILER_SDK_PACKAGE_SPEC = "@xrift/sdk@0.2.1";
 
 // Resolve both packages in the same install, including for reused staging
 // projects. A ^19 range can select 19.3, outside the template R3F peer range.
 // Keep these exact versions aligned with the editor's installed React pair.
 export const COMPILER_REACT_PACKAGE_SPECS = [
-  "react@19.2.8",
-  "react-dom@19.2.8",
+  "react@19.2.9",
+  "react-dom@19.2.9",
 ] as const;
 
 /** Pinned alongside the runtime so emitted materials use Studio's shader. */

@@ -40,17 +40,12 @@ export function runXriftComponentRegistryFixtureAssertions(): void {
 
   const mirror = requiredComponent(XRIFT_COMPONENT_SCHEMA_IDS.mirror);
   const compiledMirror = compileXriftComponent(mirror, "world", FIXTURE_SOURCE);
-  assert(
-    compiledMirror.mode === "leaf" &&
-      compiledMirror.jsx?.includes("reflectionInterval={2}") === true,
-    "Mirror must emit the official default reflection update interval",
-  );
-  const legacyMirror = { ...mirror, properties: { ...mirror.properties } };
-  delete legacyMirror.properties.reflectionInterval;
-  assert(
-    compileXriftComponent(legacyMirror, "world", FIXTURE_SOURCE).mode === "leaf",
-    "Existing Mirrors without reflectionInterval must still compile",
-  );
+  assert(compiledMirror.mode === "leaf" && !compiledMirror.jsx?.includes("lodDistance="),
+    "New Mirrors use the official screen-size LOD");
+  const legacyMirror = { ...mirror, properties: { ...mirror.properties, reflectionInterval: 3, lodDistance: 10 } };
+  const legacyOutput = compileXriftComponent(legacyMirror, "world", FIXTURE_SOURCE);
+  assert(legacyOutput.mode === "leaf" && legacyOutput.jsx?.includes("lodDistance={10}") &&
+    !legacyOutput.jsx.includes("reflectionInterval="), "Existing Mirrors retain their distance cutoff and compile with 0.74.0");
 
   const videoScreen = requiredComponent(XRIFT_COMPONENT_SCHEMA_IDS.videoScreen, {
     id: "fixture-video-screen",

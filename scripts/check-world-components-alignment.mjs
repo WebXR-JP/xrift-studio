@@ -99,6 +99,7 @@ const PLAY_PLAYER_MODULES = [
   "components/DevEnvironment/constants",
   "components/DevEnvironment/components/PhysicsPlayer",
   "components/DevEnvironment/components/DevSeat/store",
+  "components/DevEnvironment/components/DevTeleport/store",
   "components/DevEnvironment/components/Crosshair",
   "components/DevEnvironment/components/GrabSystem/index",
   "components/DevEnvironment/components/GrabSystem/store",

@@ -5,7 +5,8 @@ export function generatePublicationViteConfig(kind: VisualProjectKind): string {
   const component = kind === "world" ? "World" : "Item";
   return `import react from '@vitejs/plugin-react'
 import path from 'node:path'
-import { defineConfig } from 'vite'
+import { createRequire } from 'node:module'
+import { build, defineConfig } from 'vite'
 import dts from 'vite-plugin-dts'
 import federation from '@originjs/vite-plugin-federation'
 import { xriftDev } from '@xrift/sdk/vite'
@@ -17,12 +18,36 @@ import { xriftDev } from '@xrift/sdk/vite'
 const flatChunkFileName = (chunk: { name: string }) =>
   chunk.name.replace(/^__federation_shared_/, 'xrift-studio-shared-').replace(/[\\\\/]/g, '_') + '-[hash].js'
 
-export default defineConfig({
+// vite preview serves the template's standalone page. Build its development
+// environment on demand, outside the dist directory uploaded to XRift.
+const previewMode = 'xrift-local-preview'
+const previewDirectory = 'node_modules/.cache/xrift-local-preview'
+
+export default defineConfig(({ command, mode, isPreview }) => ({
   // Modules and Vite's preload requests must stay under this publication URL.
   base: './',
   plugins: [
     react(),
+    // Older templates only install this plugin when they provide dev:vr.
+    mode === 'https' ? createRequire(import.meta.url)('@vitejs/plugin-basic-ssl')() : null,
     xriftDev(),
+    mode !== previewMode && {
+      name: 'xrift-world-runtime-exports',
+      apply: 'build',
+      enforce: 'pre',
+      transform(source, id) {
+        if (!id.endsWith('/@xrift/world-components/dist/index.js')) return
+        // Federation bundles even unused exports in its shared fallback.
+        // DevEnvironment and its local Item loader are only for the dev server.
+        return source.replace(/^export [^\\n]* from ['"]\\.\\/components\\/DevEnvironment(?:\\/[^'"]*)?['"];?\\s*$/gm, '')
+      },
+    },
+    {
+      name: 'xrift-local-preview',
+      async configurePreviewServer({ config }) {
+        await build({ root: config.root, configFile: config.configFile, mode: previewMode })
+      },
+    },
     dts({ insertTypesEntry: true }),
     federation({
       name: 'xrift_studio_project',
@@ -47,11 +72,14 @@ export default defineConfig({
     }),
   ],
   build: {
+    outDir: isPreview || mode === previewMode ? previewDirectory : 'dist',
     target: 'esnext',
     minify: false,
     cssCodeSplit: false,
     assetsDir: '',
     rollupOptions: {
+      // The HTML entry starts DevEnvironment. XRift loads the federated module.
+      input: path.resolve(__dirname, command === 'build' && mode !== previewMode ? 'src/index.tsx' : 'index.html'),
       output: {
         entryFileNames: flatChunkFileName,
         chunkFileNames: flatChunkFileName,
@@ -60,6 +88,6 @@ export default defineConfig({
   },
   resolve: { alias: { '~': path.resolve(__dirname, './src') } },
   define: { global: 'globalThis' },
-})
+}))
 `;
 }

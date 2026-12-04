@@ -98,7 +98,6 @@ export const BUILTIN_PREFAB_RECIPES: readonly BuiltinPrefabRecipe[] = [
       size: [3, 2],
       color: 16777215,
       textureResolution: 1024,
-      lodDistance: 10,
     },
     editablePropertyNames: [],
     defaultTransform: {
