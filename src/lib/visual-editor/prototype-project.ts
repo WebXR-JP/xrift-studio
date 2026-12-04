@@ -499,7 +499,13 @@ export function createPrototypeProject(
     schemaVersion: SCENE_DOCUMENT_SCHEMA_VERSION,
     sceneId,
     name: "メインシーン",
-    settings: DEFAULT_SCENE_SETTINGS,
+    settings: projectKind === "item"
+      ? {
+          ...DEFAULT_SCENE_SETTINGS,
+          fog: { ...DEFAULT_SCENE_SETTINGS.fog, enabled: false },
+          vegetation: { ...DEFAULT_SCENE_SETTINGS.vegetation, enabled: false },
+        }
+      : DEFAULT_SCENE_SETTINGS,
     rootEntityIds: entities.map((entity) => entity.id),
     entities: toEntityRecord(entities),
   };

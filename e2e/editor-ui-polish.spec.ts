@@ -126,6 +126,18 @@ test("Scale starts independent, including negative scale; linking remains opt-in
 });
 
 for (const kind of ["world", "item"] as const) {
+  test(`${kind}: Fog and global wind start with project-specific defaults`, async ({ page }) => {
+    await openVisualProject(page, kind, `environment-${kind}`);
+    await page.getByRole("button", { name: "シーン設定を開く", exact: true }).click();
+    for (const name of ["Fogを有効にする", "風を有効にする"]) {
+      const toggle = page.getByRole("checkbox", { name, exact: true });
+      await expect(toggle).toBeVisible();
+      await expect(toggle).toBeChecked({ checked: kind === "world" });
+      await toggle.setChecked(kind === "item");
+      await expect(toggle).toBeChecked({ checked: kind === "item" });
+    }
+  });
+
   test(`${kind}: project display default and user choice survive ordinary edits`, async ({ page }) => {
     const frameErrors: string[] = [];
     page.on("pageerror", error => frameErrors.push(error.message));
