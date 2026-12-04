@@ -111,6 +111,8 @@ export type XriftThreeLoaderOptions = {
   assetBaseUrl?: string;
   manager?: LoadingManager;
   renderer?: WebGLRenderer;
+  /** The R3F adapter mounts the official Mirror on this scene node. */
+  deferMirrorRendering?: boolean;
   ktx2TranscoderPath?: string;
   dracoDecoderPath?: string;
 };
@@ -806,6 +808,12 @@ export class XriftThreeLoader {
         return createRuntimeSkyboxComponent(component);
       }
       if (component.schemaId === "xrift.mirror") {
+        if (this.options.deferMirrorRendering) {
+          const anchor = new Group();
+          anchor.userData.xriftStudioComponentId = component.id;
+          anchor.userData.xriftMirrorProps = component.properties;
+          return anchor;
+        }
         return createRuntimeMirrorComponent(component);
       }
       if (component.schemaId === "xrift.billboard-y") {

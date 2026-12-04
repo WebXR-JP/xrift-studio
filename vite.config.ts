@@ -59,7 +59,7 @@ export default defineConfig(async ({ mode }) => ({
   build: { rolldownOptions: { output: { keepNames: true } } },
   // Editor and workspace runtime must use the same provider contexts/classes,
   // including when pnpm resolves an optional UIKit peer from another location.
-  resolve: { dedupe: ["react", "react-dom", "three", "@react-three/fiber", "@react-three/drei", "@react-three/rapier", "@react-three/uikit", "@pmndrs/uikit", "@xrift/world-components"] },
+  resolve: { dedupe: ["react", "react-dom", "three", "@react-three/fiber", "@react-three/drei", "@react-three/rapier", "@react-three/xr", "@react-three/uikit", "@pmndrs/uikit", "@xrift/world-components"] },
   // 2. tauri expects a fixed port, fail if that port is not available
   server: {
     port: 1420,

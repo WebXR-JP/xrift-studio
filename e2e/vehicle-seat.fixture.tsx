@@ -41,8 +41,8 @@ function Fixture({ vehicle, seat }: { vehicle: TemplateModule; seat: TemplateMod
   const [store] = useState(createWorldPlaySeatStore);
   const grabs = useWorldPlayGrabStore();
   const users = useWorldPlayUsers();
-  const teleport = useWorldPlayTeleport();
   const [playing, setPlaying] = useState(true);
+  const teleport = useWorldPlayTeleport(playing);
   const [aim, setAim] = useState(0);
   const [chairAim, setChairAim] = useState(0);
   const [aimHit, setAimHit] = useState(false);
@@ -75,7 +75,7 @@ function Fixture({ vehicle, seat }: { vehicle: TemplateModule; seat: TemplateMod
     <button onClick={() => setChairAim(value => value + 1)}>Aim at chair</button>
     <button onClick={() => store.contextValue.sit("seat-passenger-seat")}>Sit passenger</button>
     <button onClick={() => setPlaying(false)}>Stop</button>
-    <button onClick={() => teleport.implementation.teleport({ position: [8, 0, 8], yaw: 0 })}>Teleport</button>
+    <button onClick={() => teleport.contextValue.teleport({ position: [8, 0, 8], yaw: 0 })}>Teleport</button>
     <output data-testid="player-position" />
     <output data-testid="wheel-rotation">0</output><output data-testid="smoke-visible">false</output>
     <output data-testid="ready">{ready ? "ready" : "loading"}</output>
@@ -107,7 +107,7 @@ function Fixture({ vehicle, seat }: { vehicle: TemplateModule; seat: TemplateMod
                   </group>
                   <group position={[2, 0.5, 1]}><XriftScriptHost script={seat.default} render={seat.Render} entityId="chair-fixture" entityName="Seat" componentId="chair-script" order={3} properties={{ instanceId: "seat", driver: false }}><Model kind="seat" /></XriftScriptHost></group>
                 </XriftScriptRoot>
-                <WorldPlayPlayer spawnPosition={[0, 0.8, 3]} spawnYaw={0} allowInfiniteJump={false} grabStore={grabs} seatStore={store} movementRef={users.movementRef} teleportMoverRef={teleport.moverRef} />
+                <WorldPlayPlayer spawnPosition={[0, 0.8, 3]} spawnYaw={0} allowInfiniteJump={false} grabStore={grabs} seatStore={store} movementRef={users.movementRef} teleportStore={teleport} />
                 <Ready />
                 <AimDriver requested={aim} />
                 <AimChair requested={chairAim} />

@@ -46,7 +46,7 @@ JSONを直接編集する場合は、既存の`world`設定に次の項目を追
 
 ### 3. ローカルで確認する
 
-Itemに対応した`@xrift/world-components`と`@xrift/sdk` 0.2.0以降が必要です。現在のXRift Studioでは`@xrift/world-components` 0.64.0を使っています。古いコードプロジェクトでは依存パッケージを更新してください。
+Itemに対応した`@xrift/world-components`と`@xrift/sdk` 0.2.0以降が必要です。現在のXRift Studioでは`@xrift/world-components` 0.74.0を使っています。古いコードプロジェクトでは依存パッケージを更新してください。
 
 `vite.config.ts`の既存の`plugins`に、`xriftDev()`を追加します。
 

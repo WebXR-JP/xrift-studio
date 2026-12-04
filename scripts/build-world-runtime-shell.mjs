@@ -48,7 +48,7 @@ const RUNTIME_PACKAGE_DIR = path.join(repoRoot, "packages", "xrift-studio-runtim
  * src/lib/visual-editor/compiler/runtime-packages.ts — `pnpm cli:test` fails when they drift
  * (scripts/check-world-components-alignment.mjs).
  */
-const WORLD_COMPONENTS_SPEC = "@xrift/world-components@0.64.0";
+const WORLD_COMPONENTS_SPEC = "@xrift/world-components@0.74.0";
 const SHELL_ENTRY = "remoteEntry.js";
 const RUNTIME_CONTRACT_SOURCE = path.join(
   RUNTIME_PACKAGE_DIR,
@@ -65,6 +65,7 @@ const EXCLUDED_FROM_SHELL = new Set([
   "xrift-runtime.json",
   "thumbnail.png",
   "index.html",
+  ".vite/manifest.json",
 ]);
 
 /** The world-agnostic entry that replaces the template's sample world. */
@@ -248,11 +249,25 @@ async function main() {
     );
 
     process.stdout.write("5/6 シェルをビルドしています\n");
-    await run("npm", ["run", "build"], projectDir);
+    await run("npm", ["run", "build", "--", "--manifest"], projectDir);
 
     process.stdout.write("6/6 シェル成果物を書き出しています\n");
     const distDir = path.join(projectDir, "dist");
     const built = await collectFiles(distDir);
+    // Only remoteEntry and its exposed modules run in the host. The template's
+    // preview and federation fallbacks also produce standalone emulator rooms.
+    // Keep decoder/worker assets, including JS emitted as assets rather than chunks.
+    const viteManifest = JSON.parse(await fs.readFile(path.join(distDir, ".vite/manifest.json"), "utf8"));
+    const chunks = new Set(Object.values(viteManifest).filter(entry =>
+      entry.file.endsWith(".js") && (entry.isEntry || entry.isDynamicEntry || !entry.src)
+    ).map(entry => entry.file));
+    // Studio also loads the shell's standalone Rapier WASM for physics checks.
+    const shellEntries = new Set([
+      SHELL_ENTRY,
+      viteManifest["src/index.tsx"].file,
+      viteManifest["src/Item.tsx"].file,
+      viteManifest["node_modules/@dimforge/rapier3d-compat/rapier.mjs"].file,
+    ]);
     // Drop federation fallback packages that XRift's player supplies as
     // shared singletons. A few loader subpaths are imported directly by the
     // generated World chunk, so add those and their direct dependencies back.
@@ -262,7 +277,8 @@ async function main() {
     );
     const initialShellFiles = filterFiles(
       built.filter(
-        (file) => !EXCLUDED_FROM_SHELL.has(file) && !file.endsWith(".map"),
+        (file) => !EXCLUDED_FROM_SHELL.has(file) && !file.endsWith(".map") &&
+          (!chunks.has(file) || shellEntries.has(file)),
       ),
       [...DEFAULT_IGNORE_PATTERNS, ...(templateConfig.world?.ignore ?? [])],
     );

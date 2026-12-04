@@ -1,23 +1,20 @@
 {
-  "version": "ca3a7f67e916",
+  "version": "969976aa1acc",
   "runtimeContract": "2026-12-01-mesh-collider-registration-v1",
   "cliVersion": "0.26.0",
-  "worldComponentsVersion": "0.64.0",
+  "worldComponentsVersion": "0.74.0",
   "entry": "remoteEntry.js",
   "modules": [
     "./World",
     "./Item"
   ],
   "files": [
-    "BufferGeometryUtils-Lm-Ub1P1.js",
-    "GLTFLoader-DyTzLnQI.js",
-    "Reflector-DOOLmtJT.js",
-    "__federation_expose_Item-DiFe0gwB.js",
-    "__federation_expose_World-h62uymGN.js",
-    "__federation_fn_import-KOOfp08f.js",
-    "__federation_shared_three/addons/loaders/DRACOLoader.js-Ct_OpDe7.js",
-    "__federation_shared_three/addons/loaders/KTX2Loader.js-Cs5IY5h1.js",
-    "_commonjsHelpers-BqLXS_qQ.js",
+    "GLTFLoader-DYixZ5En.js",
+    "__federation_expose_Item-BXrWAd1v.js",
+    "__federation_expose_World-hQF_JFRB.js",
+    "__federation_fn_import-DoFQjxz0.js",
+    "__federation_shared_three/addons/loaders/DRACOLoader.js-QdchcLj6.js",
+    "__federation_shared_three/addons/loaders/KTX2Loader.js-dV-64M-I.js",
     "basis_transcoder-VXdx5NbI.wasm",
     "basis_transcoder-o4Hde_L7.js",
     "draco_decoder-C32yEggz.wasm",
@@ -25,117 +22,54 @@
     "draco_decoder-fzg4nYZr.js",
     "draco_wasm_wrapper-DxJM36Ib.js",
     "draco_wasm_wrapper-fZCQGLGb.js",
-    "index-BLQEpY8U.js",
-    "index-C2f4FEBb.js",
-    "index-CZFAL8r8.js",
-    "index-CxGO-1df.js",
-    "index-CyarrCUJ.js",
-    "index-D3ouKBRF.js",
-    "index-DB1oHa3H.js",
-    "index-DFK1Z5k2.js",
-    "index-SitZBR3L.js",
-    "inter-CWDahd6k.js",
-    "jsx-runtime-BAg69Pif.js",
-    "jsx-runtime-BuyO1Nk4.js",
-    "material-extension-2Z7t06tl.js",
-    "msdf-worker-D6HZN771.js",
+    "index-DpoDLuDw.js",
+    "material-extension-DmVo13iB.js",
     "preload-helper-Dea3Szod.js",
     "rapier-BEkZi1Ii.js",
-    "react-Wey6DTJc.js",
     "remoteEntry.js",
-    "troika-three-text.esm-IN3pr1sn.js",
-    "vanilla-BBcibl5N.js",
-    "vision_bundle-DJzU6HDp.js",
-    "with-selector-CFv1P6u2.js",
+    "troika-three-text.esm-DALX7ye4.js",
     "worker-_Lh8Vt-i.js"
   ],
   "dependencies": {
-    "BufferGeometryUtils-Lm-Ub1P1.js": [
-      "__federation_fn_import-KOOfp08f.js"
+    "GLTFLoader-DYixZ5En.js": [
+      "__federation_fn_import-DoFQjxz0.js"
     ],
-    "GLTFLoader-DyTzLnQI.js": [
-      "__federation_fn_import-KOOfp08f.js"
+    "__federation_expose_Item-BXrWAd1v.js": [
+      "__federation_fn_import-DoFQjxz0.js",
+      "index-DpoDLuDw.js"
     ],
-    "Reflector-DOOLmtJT.js": [
-      "__federation_fn_import-KOOfp08f.js"
+    "__federation_expose_World-hQF_JFRB.js": [
+      "__federation_fn_import-DoFQjxz0.js",
+      "index-DpoDLuDw.js"
     ],
-    "__federation_expose_Item-DiFe0gwB.js": [
-      "__federation_fn_import-KOOfp08f.js",
-      "index-SitZBR3L.js"
+    "__federation_fn_import-DoFQjxz0.js": [],
+    "__federation_shared_three/addons/loaders/DRACOLoader.js-QdchcLj6.js": [
+      "__federation_fn_import-DoFQjxz0.js"
     ],
-    "__federation_expose_World-h62uymGN.js": [
-      "__federation_fn_import-KOOfp08f.js",
-      "index-SitZBR3L.js"
+    "__federation_shared_three/addons/loaders/KTX2Loader.js-dV-64M-I.js": [
+      "__federation_fn_import-DoFQjxz0.js"
     ],
-    "__federation_fn_import-KOOfp08f.js": [],
-    "__federation_shared_three/addons/loaders/DRACOLoader.js-Ct_OpDe7.js": [
-      "__federation_fn_import-KOOfp08f.js"
-    ],
-    "__federation_shared_three/addons/loaders/KTX2Loader.js-Cs5IY5h1.js": [
-      "__federation_fn_import-KOOfp08f.js"
-    ],
-    "_commonjsHelpers-BqLXS_qQ.js": [],
     "basis_transcoder-o4Hde_L7.js": [],
     "draco_decoder-fzg4nYZr.js": [],
     "draco_wasm_wrapper-DxJM36Ib.js": [],
     "draco_wasm_wrapper-fZCQGLGb.js": [],
-    "index-BLQEpY8U.js": [
-      "__federation_expose_World-h62uymGN.js",
-      "__federation_fn_import-KOOfp08f.js"
-    ],
-    "index-C2f4FEBb.js": [
-      "__federation_fn_import-KOOfp08f.js",
-      "index-CxGO-1df.js",
-      "inter-CWDahd6k.js",
-      "msdf-worker-D6HZN771.js",
-      "preload-helper-Dea3Szod.js"
-    ],
-    "index-CZFAL8r8.js": [],
-    "index-CxGO-1df.js": [],
-    "index-CyarrCUJ.js": [
-      "_commonjsHelpers-BqLXS_qQ.js",
-      "index-CZFAL8r8.js"
-    ],
-    "index-D3ouKBRF.js": [
-      "index-CZFAL8r8.js"
-    ],
-    "index-DB1oHa3H.js": [],
-    "index-DFK1Z5k2.js": [],
-    "index-SitZBR3L.js": [
-      "GLTFLoader-DyTzLnQI.js",
-      "Reflector-DOOLmtJT.js",
-      "__federation_fn_import-KOOfp08f.js",
-      "__federation_shared_three/addons/loaders/DRACOLoader.js-Ct_OpDe7.js",
-      "__federation_shared_three/addons/loaders/KTX2Loader.js-Cs5IY5h1.js",
-      "material-extension-2Z7t06tl.js",
+    "index-DpoDLuDw.js": [
+      "GLTFLoader-DYixZ5En.js",
+      "__federation_fn_import-DoFQjxz0.js",
+      "__federation_shared_three/addons/loaders/DRACOLoader.js-QdchcLj6.js",
+      "__federation_shared_three/addons/loaders/KTX2Loader.js-dV-64M-I.js",
+      "material-extension-DmVo13iB.js",
       "preload-helper-Dea3Szod.js",
-      "troika-three-text.esm-IN3pr1sn.js"
+      "troika-three-text.esm-DALX7ye4.js"
     ],
-    "inter-CWDahd6k.js": [],
-    "jsx-runtime-BAg69Pif.js": [
-      "_commonjsHelpers-BqLXS_qQ.js",
-      "jsx-runtime-BuyO1Nk4.js"
+    "material-extension-DmVo13iB.js": [
+      "__federation_fn_import-DoFQjxz0.js"
     ],
-    "jsx-runtime-BuyO1Nk4.js": [],
-    "material-extension-2Z7t06tl.js": [
-      "__federation_fn_import-KOOfp08f.js"
-    ],
-    "msdf-worker-D6HZN771.js": [],
     "preload-helper-Dea3Szod.js": [],
     "rapier-BEkZi1Ii.js": [],
-    "react-Wey6DTJc.js": [
-      "__federation_fn_import-KOOfp08f.js",
-      "vanilla-BBcibl5N.js"
-    ],
     "remoteEntry.js": [],
-    "troika-three-text.esm-IN3pr1sn.js": [
-      "__federation_fn_import-KOOfp08f.js"
-    ],
-    "vanilla-BBcibl5N.js": [],
-    "vision_bundle-DJzU6HDp.js": [],
-    "with-selector-CFv1P6u2.js": [
-      "_commonjsHelpers-BqLXS_qQ.js",
-      "index-CZFAL8r8.js"
+    "troika-three-text.esm-DALX7ye4.js": [
+      "__federation_fn_import-DoFQjxz0.js"
     ],
     "worker-_Lh8Vt-i.js": []
   }
