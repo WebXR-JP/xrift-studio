@@ -42,12 +42,12 @@ export default function LandingPage() {
                 デスクトップ版をダウンロード
               </a>
               <a href={editorUrl} className="preview-button preview-button-light preview-button-large">
-                ブラウザ版を試す<span className="landing-beta-mark">β</span><ArrowRight size={17} aria-hidden="true" />
+                ブラウザ版を試す<ArrowRight size={17} aria-hidden="true" />
               </a>
             </div>
-            <p className="landing-caption">ブラウザ版βからもAPIキーを使ってワールドとアイテムを公開できます。スクリプトを含む作品はデスクトップ版から公開してください。</p>
+            <p className="landing-caption">ブラウザ版からもAPIキーを使ってワールドとアイテムを公開できます。スクリプトを含む作品はデスクトップ版から公開してください。</p>
             <figure className="landing-editor-figure">
-              <a href={editorUrl} aria-label="ブラウザ版βを試す" className="landing-screenshot-link">
+              <a href={editorUrl} aria-label="ブラウザ版を試す" className="landing-screenshot-link">
                 <img
                   src={assetUrl("visual-editor-screenshot.webp")}
                   alt="湖畔のワールドを開いたXRift Studio。Hierarchy、シーン、Assets、Inspectorで配置や質感を編集する画面"
@@ -55,7 +55,7 @@ export default function LandingPage() {
                   height={1400}
                   fetchPriority="high"
                 />
-                <span className="landing-screenshot-beta">ブラウザ版を試す <span className="landing-beta-mark">β</span></span>
+                <span className="landing-screenshot-cta">ブラウザ版を試す</span>
               </a>
               <figcaption>デスクトップ版の編集画面とPlay画面。タッチ端末ではパネルを切り替えて操作できます。</figcaption>
             </figure>
@@ -90,7 +90,7 @@ export default function LandingPage() {
             <div className="landing-section-heading">
               <p className="landing-eyebrow">XRift Studioを始める</p>
               <h2>パソコンでも、<br />タッチ端末でも編集できる。</h2>
-              <p>パソコン向けのデスクトップ版に加えて、パソコン・iPad・スマートフォンからすぐ開けるブラウザ版βを用意しています。</p>
+              <p>パソコン向けのデスクトップ版に加えて、パソコン・iPad・スマートフォンからすぐ開けるブラウザ版を用意しています。</p>
             </div>
             <div className="landing-platform-grid">
               <article className="landing-platform">
@@ -101,10 +101,10 @@ export default function LandingPage() {
               </article>
               <article className="landing-platform">
                 <Globe2 size={24} aria-hidden="true" />
-                <h3>ブラウザ版 <span className="landing-beta-mark">β</span></h3>
+                <h3>ブラウザ版</h3>
                 <p>インストール不要ですぐに編集を始められ、変更はご利用のブラウザに自動保存されます。APIキーを使った公開や、デスクトップ版へのプロジェクト引き継ぎにも対応しています。</p>
                 <div className="landing-platform-links">
-                  <a href={editorUrl} className="landing-text-link">ブラウザ版を試す<span className="landing-beta-mark">β</span><ArrowRight size={16} aria-hidden="true" /></a>
+                  <a href={editorUrl} className="landing-text-link">ブラウザ版を試す<ArrowRight size={16} aria-hidden="true" /></a>
                 </div>
               </article>
             </div>
