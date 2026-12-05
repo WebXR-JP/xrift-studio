@@ -188,13 +188,13 @@ export function DownloadSection() {
               <div className="mt-4">
                 <p className="text-sm font-bold leading-7 text-zinc-800">
                   {cta.platform === "mobile"
-                    ? "デスクトップ版はWindows・macOS・Linux向けです。この端末では、インストール不要のブラウザ版βをお試しください。"
+                    ? "デスクトップ版はWindows・macOS・Linux向けです。この端末では、インストール不要のブラウザ版をお試しください。"
                     : cta.platform === null
                       ? "環境を確認しています…"
                       : "お使いのOSに合うファイルを自動で判別できませんでした。下の一覧から選んでください。"}
                 </p>
                 <p className="mt-2 text-xs font-semibold text-zinc-500">
-                  <a href={editorUrl} className="landing-text-link">ブラウザ版を試す<span className="landing-beta-mark">β</span></a>
+                  <a href={editorUrl} className="landing-text-link">ブラウザ版を試す</a>
                 </p>
               </div>
             )}
