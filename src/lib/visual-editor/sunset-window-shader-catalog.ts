@@ -91,7 +91,7 @@ void main() {
   float longest = uDistance * 0.74 + 4.0;
   float period = max(uInterval, longest);
   float k = floor(uTime / period + 0.5);
-  // The first flock crosses at once and straight ahead, so a card or a fresh Play shows it.
+  // The first flock crosses straight ahead three seconds in, so a card, the detail preview and a fresh Play show it.
   float first = 1.0 - step(0.5, abs(k));
   float seed = k * 17.0 + 3.0;
 
@@ -116,7 +116,7 @@ void main() {
   float most = clamp(floor(uCount + 0.5), 1.0, 6.0);
   drawn = clamp(floor(drawn * most / 6.0 + 0.5), 1.0, most);
   float spare = (period - longest) * 0.4;
-  float centre = mix(k * period + (swHash(seed + 0.97) * 2.0 - 1.0) * spare, 2.0, first);
+  float centre = mix(k * period + (swHash(seed + 0.97) * 2.0 - 1.0) * spare, 3.0, first);
   float u = 0.5 + (uTime - centre) * speed / distance(start, end);
   if (_crow > drawn - 0.5 || u < 0.0 || u > 1.08) {
     vWorld = vec3(0.0);

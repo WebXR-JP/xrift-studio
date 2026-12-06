@@ -400,12 +400,12 @@ export const SUNSET_WINDOW_RECIPES: readonly SceneRecipe[] = [
     "カラスの群れ",
     "effect",
     "夕方の空を、ときどきカラスが1〜6羽で横切ります。羽ばたいては少し滑空し、遠いほど空の色にかすみます。1分半から2分に1回、窓の前の空を左から右へ、または右から左へ通ります。",
-    `${NOTE_WITH_HUT}群れは小屋の窓の前、40〜85m先の空を通ります。時間だけで動くシェーダーなので、スクリプトは要りません。来る間隔、羽数の上限、高さ、距離、かすみの色はマテリアルで変えられます。置いた直後は、すぐに1回目の群れが通ります。`,
+    `${NOTE_WITH_HUT}群れは小屋の窓の前、40〜85m先の空を通ります。時間だけで動くシェーダーなので、スクリプトは要りません。来る間隔、羽数の上限、高さ、距離、かすみの色はマテリアルで変えられます。群れは決まった間隔で来るので、置いてから最初の群れが通るまで2分ほどかかることがあります。`,
     [shaderModel("crows", "カラスの群れ", SUNSET_WINDOW_CROWS_MATERIAL_ASSET_ID)],
     {
       tags: ["カラス", "鳥", "空", "群れ", "crow", "bird"],
       worldOnly: true,
-      preview: { cameraPosition: [0, 12, 85], lookAtY: 9, ground: false, background: "#d9875d" },
+      preview: { cameraPosition: [0, 11, 115], lookAtY: 10.5, ground: false, background: "#d9875d" },
     },
   ),
   movingSet(
