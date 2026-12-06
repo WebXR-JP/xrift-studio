@@ -6173,13 +6173,13 @@ export function SceneViewport({
         return;
       }
     }
-    // While the mouse is captured by the player, the pointer coordinates stay
-    // frozen wherever the lock started, so every click would pick the same
-    // Entity. Aiming is the crosshair's job for as long as the lock holds.
-    if (playPointerLocked) return;
+    // A press in Play belongs to the world being played: it presses a button,
+    // takes a seat or turns the view, and never picks an Entity for the
+    // Inspector. The Hierarchy still selects while Play runs.
     if (
       isCanvasPointer &&
       event.button === 0 &&
+      editorMode === "edit" &&
       !touchNavigationActive &&
       !transformDraggingRef.current
     ) {
@@ -6331,13 +6331,20 @@ export function SceneViewport({
       ) {
         leftGesture.moved = true;
       }
-      if (!leftGesture.moved && !transformDraggingRef.current && !terrainEditing) {
+      // The mode is read again on release: a press that began in Edit and
+      // ends after Play started is still a press inside the world.
+      if (
+        editorMode === "edit" &&
+        !leftGesture.moved &&
+        !transformDraggingRef.current &&
+        !terrainEditing
+      ) {
         const pick = dropResolverRef.current?.(event.clientX, event.clientY, {
           includeEntityOriginFallback: true,
         });
         const fallbackEntityId =
           pick?.authoringEntityId ?? leftGesture.pressedEntityId;
-        if (lightBakePicking && editorMode === "edit") {
+        if (lightBakePicking) {
           // 対象を選んでいる間は、クリックしたMeshそのものを切り替える。
           // 親のグループを先に選ぶ通常の選び方は使わない。
           if (fallbackEntityId) onLightBakePick?.(fallbackEntityId);
@@ -6346,20 +6353,19 @@ export function SceneViewport({
         }
         // Clicking the selected Entity again drills into its subtree, so
         // content buried inside a large mesh stays reachable by clicks alone.
-        const entityId =
-          editorMode === "edit" && !leftGesture.additive
-            ? resolveSceneClickSelection(scene, selectedEntityId, {
-                rayEntityIds: pick?.rayEntityIds ?? [],
-                originEntityIds: pick?.originEntityIds ?? [],
-                fallbackEntityId,
-              })
-            : fallbackEntityId;
+        const entityId = !leftGesture.additive
+          ? resolveSceneClickSelection(scene, selectedEntityId, {
+              rayEntityIds: pick?.rayEntityIds ?? [],
+              originEntityIds: pick?.originEntityIds ?? [],
+              fallbackEntityId,
+            })
+          : fallbackEntityId;
         if (entityId) {
           onSelect(
             { kind: "entity", id: entityId },
             { additive: leftGesture.additive },
           );
-        } else if (editorMode === "edit") {
+        } else {
           onSelect(null, { additive: leftGesture.additive });
         }
       }
