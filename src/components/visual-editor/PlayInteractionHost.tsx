@@ -15,12 +15,6 @@ export const PLAY_CROSSHAIR_REACH = 3.5;
 
 const NDC_CENTRE = new Vector2(0, 0);
 
-export type PlayInteractionMode =
-  /** Item Play: the pointer is free, so the click position is the aim. */
-  | "pointer"
-  /** World Play: the pointer is locked, so the screen centre is the aim. */
-  | "crosshair";
-
 /**
  * The player's half of the official interaction contract, for Play.
  *
@@ -35,11 +29,9 @@ export type PlayInteractionMode =
  */
 export function PlayInteractionHost({
   active,
-  mode = "pointer",
   onAimChange,
 }: {
   active: boolean;
-  mode?: PlayInteractionMode;
   /** Reports whether the crosshair is currently on a reachable Interactable. */
   onAimChange?: (hit: boolean) => void;
 }) {
@@ -47,9 +39,7 @@ export function PlayInteractionHost({
   const camera = useThree((state) => state.camera);
   const scene = useThree((state) => state.scene);
   const domElement = useThree((state) => state.gl.domElement);
-  const pointerRaycasterRef = useRef(new Raycaster());
   const crosshairRaycasterRef = useRef(new Raycaster());
-  const pointerRef = useRef(new Vector2());
   const aimedRef = useRef<Object3D | null>(null);
   const aimHitRef = useRef(false);
   const onAimChangeRef = useRef(onAimChange);
@@ -84,11 +74,12 @@ export function PlayInteractionHost({
     (onInteract as (id: string) => void)(typeof id === "string" ? id : "");
   }, []);
 
-  // World Play aims from the screen centre because the pointer is locked, and
-  // it only considers the INTERACTABLE layer at the player's reach - the same
-  // two limits the official CenterRaycaster applies.
+  // Play aims from the screen centre because the pointer is locked, and it
+  // only considers the INTERACTABLE layer at the player's reach - the same two
+  // limits the official CenterRaycaster applies. An Item's Play aims the same
+  // way: it used to follow the free pointer, back when it had no player.
   useFrame(() => {
-    if (!active || mode !== "crosshair") return;
+    if (!active) return;
     const raycaster = crosshairRaycasterRef.current;
     raycaster.far = PLAY_CROSSHAIR_REACH;
     raycaster.layers.set(LAYERS.INTERACTABLE);
@@ -102,14 +93,14 @@ export function PlayInteractionHost({
   });
 
   useEffect(() => {
-    if (active && mode === "crosshair") return;
-    // Leaving Play, or leaving the pointer lock, must not leave the crosshair
-    // lit on a target the player can no longer see.
+    if (active) return;
+    // Leaving Play must not leave the crosshair lit on a target the player
+    // can no longer see.
     aimedRef.current = null;
     if (!aimHitRef.current) return;
     aimHitRef.current = false;
     onAimChangeRef.current?.(false);
-  }, [active, mode]);
+  }, [active]);
 
   // On `window`, not the canvas: while the pointer is locked the browser
   // retargets every mouse event at the locked element, so a listener on a
@@ -122,7 +113,7 @@ export function PlayInteractionHost({
   // after Escape, and tying interaction to the lock made that second look like
   // a broken world.
   useEffect(() => {
-    if (!active || mode !== "crosshair") return;
+    if (!active) return;
     const onPointerDown = (event: PointerEvent) => {
       // Touch/pen drags turn the camera. Only the explicit touch control may
       // activate the centred target, including on browsers synthesizing mouse
@@ -142,87 +133,7 @@ export function PlayInteractionHost({
       window.removeEventListener("pointerdown", onPointerDown);
       domElement.removeEventListener(WORLD_PLAY_TOUCH_INTERACT_EVENT, onTouchInteract);
     };
-  }, [active, domElement, interact, mode]);
-
-  useEffect(() => {
-    if (!active || mode !== "pointer") return;
-
-    const findInteractable = (event: PointerEvent): Object3D | null => {
-      const rect = domElement.getBoundingClientRect();
-      if (rect.width === 0 || rect.height === 0) return null;
-      pointerRef.current.set(
-        ((event.clientX - rect.left) / rect.width) * 2 - 1,
-        -((event.clientY - rect.top) / rect.height) * 2 + 1,
-      );
-      const raycaster = pointerRaycasterRef.current;
-      raycaster.setFromCamera(pointerRef.current, camera);
-      return resolveInteractable(raycaster);
-    };
-
-    // A click that ends an orbit drag is a camera move, not an interaction.
-    const activePointers = new Set<number>();
-    let pressedAt: { pointerId: number; x: number; y: number; dragged: boolean } | null = null;
-    const onPointerDown = (event: PointerEvent) => {
-      activePointers.add(event.pointerId);
-      pressedAt = event.button === 0 && activePointers.size === 1
-        ? { pointerId: event.pointerId, x: event.clientX, y: event.clientY, dragged: false }
-        : null;
-    };
-    const onPointerUp = (event: PointerEvent) => {
-      activePointers.delete(event.pointerId);
-      const origin = pressedAt;
-      if (origin && origin.pointerId !== event.pointerId) return;
-      pressedAt = null;
-      if (!origin || origin.dragged || event.button !== 0 || event.target !== domElement) return;
-      if (
-        Math.abs(event.clientX - origin.x) > 4 ||
-        Math.abs(event.clientY - origin.y) > 4
-      ) {
-        return;
-      }
-      const target = findInteractable(event);
-      if (target) interact(target);
-    };
-    const onPointerCancel = (event: PointerEvent) => {
-      activePointers.delete(event.pointerId);
-      if (pressedAt?.pointerId === event.pointerId) pressedAt = null;
-    };
-    const cancelPointers = () => {
-      activePointers.clear();
-      pressedAt = null;
-      domElement.style.cursor = "";
-    };
-
-    let lastMove = 0;
-    const onPointerMove = (event: PointerEvent) => {
-      if (pressedAt) {
-        if (pressedAt.pointerId === event.pointerId && (
-          Math.abs(event.clientX - pressedAt.x) > 4 ||
-          Math.abs(event.clientY - pressedAt.y) > 4
-        )) pressedAt.dragged = true;
-        return;
-      }
-      if (event.pointerType !== "mouse" || event.target !== domElement) return;
-      const now = event.timeStamp;
-      if (now - lastMove < 60) return;
-      lastMove = now;
-      domElement.style.cursor = findInteractable(event) ? "pointer" : "";
-    };
-
-    domElement.addEventListener("pointerdown", onPointerDown);
-    window.addEventListener("pointerup", onPointerUp);
-    window.addEventListener("pointercancel", onPointerCancel);
-    window.addEventListener("pointermove", onPointerMove);
-    window.addEventListener("blur", cancelPointers);
-    return () => {
-      domElement.removeEventListener("pointerdown", onPointerDown);
-      window.removeEventListener("pointerup", onPointerUp);
-      window.removeEventListener("pointercancel", onPointerCancel);
-      window.removeEventListener("pointermove", onPointerMove);
-      window.removeEventListener("blur", cancelPointers);
-      domElement.style.cursor = "";
-    };
-  }, [active, camera, domElement, interact, mode, resolveInteractable]);
+  }, [active, domElement, interact]);
 
   return null;
 }

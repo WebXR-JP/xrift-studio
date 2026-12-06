@@ -173,6 +173,7 @@ import {
   resolveSceneLighting,
   UNLIT_SCENE_LIGHTING,
   STILL_WIND,
+  DEFAULT_SCENE_SETTINGS,
   createTerrainMeshBuffers,
   terrainHeightRange,
   STUDIO_GUIDE_INTERACTION_DOOR_MODEL_ASSET_ID,
@@ -338,6 +339,12 @@ import {
 } from "./WorldPlayPlayer";
 import { WorldPlayPhysicsWarmup } from "./WorldPlayPhysicsWarmup";
 import { resolveWorldPlayCapsuleSpawn } from "./world-play-spawn";
+import {
+  ITEM_PLAY_SAMPLE_FIELD_SKY_COLOR,
+  ItemPlaySampleField,
+} from "./ItemPlaySampleField";
+import type { ItemPlaySampleFieldLayout } from "./item-play-sample-field";
+import { PlayControlsOverlay, type PlayStatusTone } from "./PlayControlsOverlay";
 import {
   SceneModelLoadTrackerContext,
   SceneModelLoadCommit,
@@ -4174,10 +4181,10 @@ function CameraControls({
     finish();
   }, [camera, cameraRequest, onCameraResult, threeScene]);
 
+  // Edit only. In Play the camera belongs to the player, in an Item's Play as
+  // much as in a World's.
   const enabled =
-    editorMode === "edit"
-      ? !transformDragging && !terrainEditing
-      : projectKind === "item";
+    editorMode === "edit" && !transformDragging && !terrainEditing;
 
   return (
     <OrbitControls
@@ -5706,12 +5713,46 @@ export function SceneViewport({
     () => resolveRuntimeSpawn(preview.scene),
     [preview.scene],
   );
-  const playCapsuleSpawn = useMemo(
-    () => resolveWorldPlayCapsuleSpawn(runtimeSpawn.position),
-    [runtimeSpawn.position],
+  /**
+   * Play runs a player in both kinds of project: a World from its SpawnPoint,
+   * an Item on the sample field the editor lays around it.
+   */
+  const playActive = editorMode === "play";
+  const itemPlayActive = playActive && projectKind === "item";
+  // A thumbnail or a review frame is a picture of the Item alone. The field
+  // steps out of it; its Colliders stay, so nothing falls while it is hidden.
+  const itemPlayFieldVisible =
+    itemPlayActive && !thumbnailCaptureActive && !reviewCaptureActive;
+  // Where the sample field put the player, kept with the session that measured
+  // it so a layout from the last Play never places the player in this one.
+  const [itemPlayField, setItemPlayField] = useState<{
+    tracker: typeof sceneModelLoads;
+    layout: ItemPlaySampleFieldLayout;
+  } | null>(null);
+  const handleItemPlayLayout = useCallback(
+    (layout: ItemPlaySampleFieldLayout) =>
+      setItemPlayField({ tracker: sceneModelLoads, layout }),
+    [sceneModelLoads],
   );
-  /** A World running its player, as opposed to an Item shown on its own. */
-  const worldPlayActive = editorMode === "play" && projectKind === "world";
+  const itemPlayLayout =
+    itemPlayField?.tracker === sceneModelLoads ? itemPlayField.layout : null;
+  // An Item has no SpawnPoint to publish, so its start is the field's; until
+  // the Item has been measured there is nowhere to stand yet.
+  const playSpawn = useMemo(() => {
+    if (projectKind !== "item") {
+      return { position: runtimeSpawn.position, yaw: runtimeSpawn.yaw, pitch: 0 };
+    }
+    return itemPlayLayout?.spawn ?? null;
+  }, [itemPlayLayout, projectKind, runtimeSpawn.position, runtimeSpawn.yaw]);
+  const playCapsuleSpawn = useMemo(
+    () => (playSpawn ? resolveWorldPlayCapsuleSpawn(playSpawn.position) : null),
+    [playSpawn],
+  );
+  // The sample field stands in for a world, so it runs on the physics a new
+  // XRift world starts with. An Item's own Scene settings are not published -
+  // gravity belongs to the world it is placed in.
+  const playPhysics =
+    projectKind === "item" ? DEFAULT_SCENE_SETTINGS.physics : sceneSettings.physics;
   const handlePlayLockRefused = useCallback(
     (reason: WorldPlayLockFailure) => setPlayLockRefused(reason),
     [],
@@ -5721,16 +5762,18 @@ export function SceneViewport({
   // Play ends, rather than sitting there after the thing it describes has
   // passed. A refusal the browser repeats is not transient, and says so.
   useEffect(() => {
-    if (playPointerLocked || !worldPlayActive) setPlayLockRefused(null);
-  }, [playPointerLocked, worldPlayActive]);
+    if (playPointerLocked || !playActive) setPlayLockRefused(null);
+  }, [playPointerLocked, playActive]);
   // Play starts once the Scene's models have arrived. Until then there is no
   // Collider under the spawn point, so a player mounted now falls through the
   // world and the ground closes over them.
   const playSceneReady = useWorldPlaySceneReady(
     sceneModelLoads,
-    worldPlayActive,
+    playActive,
   );
   const playRuntimeReady = playSceneReady && warmPhysicsTracker === sceneModelLoads;
+  /** The player is in the Scene: models loaded, Colliders indexed, a place to stand. */
+  const playPlayerReady = playRuntimeReady && playCapsuleSpawn !== null;
   const modelProxyVisible = useMemo(
     () => hasModelProxy(preview.scene, assets, projectPath),
     [assets, preview.scene, projectPath],
@@ -5949,13 +5992,13 @@ export function SceneViewport({
 
   useEffect(() => {
     pressedKeysRef.current.clear();
-    if (editorMode !== "play" || projectKind !== "world") return;
+    if (editorMode !== "play") return;
     const frame = window.requestAnimationFrame(() => viewportRef.current?.focus());
     return () => window.cancelAnimationFrame(frame);
-  }, [editorMode, projectKind]);
+  }, [editorMode]);
 
   const playInputActiveRef = useRef(false);
-  playInputActiveRef.current = editorMode === "play" && projectKind === "world";
+  playInputActiveRef.current = editorMode === "play";
 
   // Play's key state, for `ctx.input` in Scripts.
   //
@@ -6206,7 +6249,7 @@ export function SceneViewport({
       };
     }
     if (contextMenu) setContextMenu(null);
-    if (editorMode === "play" && projectKind === "world") {
+    if (editorMode === "play") {
       viewportRef.current?.focus();
     }
   };
@@ -6485,9 +6528,7 @@ export function SceneViewport({
 
   const openContextMenu = (event: MouseEvent<HTMLDivElement>) => {
     if (editorMode !== "edit") {
-      if (editorMode === "play" && projectKind === "world") {
-        event.preventDefault();
-      }
+      if (editorMode === "play") event.preventDefault();
       return;
     }
     const gesture = rightPointerGestureRef.current;
@@ -6540,14 +6581,48 @@ export function SceneViewport({
 
   const profileLabel =
     projectKind === "world" ? "World Play Mode" : "Item Play Mode";
-  const profileGuide =
-    projectKind === "world"
-      ? tablet
-        ? "方向ボタンで移動 · 画面をドラッグで視点 · ジャンプ / 操作ボタン"
-        : playPointerLocked
-        ? "WASD / 矢印キーで移動 · マウスで視点 · Space / Eでジャンプ（着席中はSpaceで降車） · Gで掴む · クリックでインタラクト · Escでマウス解放"
-        : "クリックして操作を開始 · ドラッグでも視点を動かせます"
-      : "ドラッグで視点を回し、アイテムを確認できます";
+  // Read out with the view's name. The same controls drive both kinds of
+  // project, so the guide no longer depends on which one is playing.
+  const profileGuide = tablet
+    ? "方向ボタンで移動 · 画面をドラッグで視点 · ジャンプ / 操作ボタン"
+    : playPointerLocked
+      ? "WASD / 矢印キーで移動 · マウスで視点 · Space / Eでジャンプ（着席中はSpaceで降車） · Gで掴む · クリックでインタラクト · Escでマウス固定を解除"
+      : "クリックして操作を開始 · ドラッグでも視点を動かせます";
+  // What Play is doing or waiting for, shown at the top of the view.
+  const playStatus: { tone: PlayStatusTone; text: string } = !playPlayerReady
+    ? playLoadErrors.length > 0
+      ? {
+          tone: "error",
+          text: `Playを開始できません: ${playLoadErrors[0]}。停止して対象の3DモデルとColliderを確認してください`,
+        }
+      : { tone: "loading", text: "3DモデルとColliderを準備中…" }
+    : tablet
+      ? { tone: "waiting", text: "中央の照準を対象に合わせて「操作」を押します" }
+      : playLockRefused === "unsupported"
+        ? { tone: "warning", text: "マウスを固定できません。ドラッグで視点を動かせます" }
+        : playLockRefused === "retry"
+          ? {
+              tone: "warning",
+              text: "マウスを固定できません。少し待ってクリックするか、ドラッグで視点を動かしてください",
+            }
+          : playPointerLocked
+            ? {
+                tone: "active",
+                text: "マウス固定中 · Escで解除するとHierarchyとInspectorを操作できます",
+              }
+            : {
+                tone: "waiting",
+                text: "クリックするとマウスを固定します · ドラッグでも視点を動かせます",
+              };
+  // What stays on screen for the whole session. The sample field is named
+  // because it is the one thing in an Item's Play the author did not make.
+  const playNotes =
+    projectKind === "item"
+      ? [
+          "サンプルフィールドはアップロードされません",
+          "編集データと分けた動作確認用のコピー",
+        ]
+      : ["編集データと分けた動作確認用のコピー"];
   const readyMaterialDropTarget =
     materialDropTarget?.status === "ready" ? materialDropTarget : null;
 
@@ -6593,7 +6668,11 @@ export function SceneViewport({
         // ギズモが残っていると、クリックが物を動かす操作になってしまう。
         !lightBakePicking,
       playing: editorMode === "play",
-      physicsEnabled: editorMode === "play" && projectKind === "world",
+      // An Item gets its Colliders and Rigid Bodies in Play too. The generated
+      // `Item.tsx` carries them into the physics of the world the Item is
+      // placed in, and the player on the sample field has to meet them. (The
+      // browser upload's shared shell mounts an Item without them today.)
+      physicsEnabled: editorMode === "play",
       transformMode,
       transformSpace,
       gizmo: activeGizmo,
@@ -6614,7 +6693,6 @@ export function SceneViewport({
       editorMode,
       handleTransformDraggingChange,
       onTransformCommit,
-      projectKind,
       projectPath,
       lightBakePicking,
       renderDisplayMode,
@@ -7208,9 +7286,7 @@ export function SceneViewport({
         tabIndex={
           // Terrain shortcuts need the viewport focusable in Edit too, or the
           // brush keys land on whatever the panel focused last.
-          (editorMode === "play" && projectKind === "world") || terrainEditing
-            ? 0
-            : -1
+          editorMode === "play" || terrainEditing ? 0 : -1
         }
         className="relative min-h-0 flex-1 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-violet-400"
         style={{ touchAction: "none" }}
@@ -7221,7 +7297,7 @@ export function SceneViewport({
         }
         // Scopes the pointer lock to the rendered view: without it a click on
         // the Hierarchy or the Inspector would swallow the mouse too.
-        {...(worldPlayActive
+        {...(playActive
           ? { [WORLD_PLAY_LOCK_SURFACE_ATTRIBUTE]: "" }
           : {})}
         onKeyDown={handleViewportKeyDown}
@@ -7287,8 +7363,12 @@ export function SceneViewport({
           <color
             attach="background"
             args={[
-              displayProfile.backgroundColor ??
-                sceneSettings.editor.backgroundColor,
+              // An Item's Play is seen from inside the sample field, whose sky
+              // this is. An Item that brings its own Skybox draws over it.
+              itemPlayFieldVisible
+                ? ITEM_PLAY_SAMPLE_FIELD_SKY_COLOR
+                : displayProfile.backgroundColor ??
+                  sceneSettings.editor.backgroundColor,
             ]}
           />
           {displayProfile.showFog && sceneSettings.fog.enabled ? (
@@ -7334,7 +7414,8 @@ export function SceneViewport({
             sceneDocument={preview.scene}
             settings={sceneSettings.vegetation}
           />
-          {sceneSettings.editor.gizmo.gridVisible && !cleanRender ? (
+          {/* The sample field draws its own floor grid, sized to the field. */}
+          {sceneSettings.editor.gizmo.gridVisible && !cleanRender && !itemPlayActive ? (
             <gridHelper
               args={[
                 sceneSettings.editor.gizmo.gridSize,
@@ -7387,7 +7468,7 @@ export function SceneViewport({
           <OfficialXriftPreviewProvider
             withPhysics
             physicsSessionKey={editorMode}
-            physicsPaused={editorMode !== "play" || (worldPlayActive && !playSceneReady)}
+            physicsPaused={!playActive || !playSceneReady}
             gravity={
               // Scene settings hold gravity as a positive magnitude, matching
               // xrift.json, so Play applies the same number the published
@@ -7396,8 +7477,8 @@ export function SceneViewport({
               // that come with them - have arrived. Turning gravity on over an
               // unloaded world drops every dynamic body through a floor that
               // does not exist yet.
-              worldPlayActive && playSceneReady
-                ? [0, -sceneSettings.physics.gravity, 0]
+              playActive && playSceneReady
+                ? [0, -playPhysics.gravity, 0]
                 : [0, 0, 0]
             }
             grabbableImplementation={playGrabStore.contextValue}
@@ -7405,20 +7486,21 @@ export function SceneViewport({
             usersImplementation={playUsers.implementation}
             seatImplementation={playSeatStore.contextValue}
           >
-            <WorldPlayPhysicsWarmup active={worldPlayActive && playSceneReady} onReady={handlePhysicsReady} />
-            {/* A World player aims from the crosshair, exactly as a published
-                world does; an Item has no player, so its Play keeps the free
-                pointer. */}
+            <WorldPlayPhysicsWarmup active={playActive && playSceneReady} onReady={handlePhysicsReady} />
+            {/* The player aims from the crosshair, exactly as in a published
+                world - in an Item's Play too, where the same player walks the
+                sample field. */}
             <PlayInteractionHost
-              active={editorMode === "play"}
-              mode={worldPlayActive ? "crosshair" : "pointer"}
+              active={playActive}
               onAimChange={setPlayAimHit}
             />
             {/* Publishes the running player so an Interactivity Graph can move
                 them. Inside the provider because it reads the teleport
                 implementation from it, and the published world mounts the same
-                component for the same reason. */}
-            <XriftPlayerRuntime enabled={worldPlayActive} />
+                component for the same reason. An Item mounts it as well: a
+                graph that teleports whoever pressed the Item used to find
+                nobody there and do nothing. */}
+            <XriftPlayerRuntime enabled={playActive} />
             {/* XRift's own instance state, so an action marked「同じ部屋の全員に反映する」
                 goes through the platform's synchronisation rather than a
                 Studio-only shortcut. One viewer in Play means the room is a
@@ -7476,11 +7558,22 @@ export function SceneViewport({
                   hoverRef={terrainHoverRef}
                 />
               ) : null}
-              {worldPlayActive && playRuntimeReady ? (
+              {/* Never part of the Scene: the field exists only here, only
+                  while an Item plays, so nothing of it can be uploaded. */}
+              {itemPlayActive ? (
+                <ItemPlaySampleField
+                  itemReady={playSceneReady}
+                  rootEntityIds={preview.scene.rootEntityIds}
+                  visible={itemPlayFieldVisible}
+                  onLayout={handleItemPlayLayout}
+                />
+              ) : null}
+              {playRuntimeReady && playSpawn && playCapsuleSpawn ? (
                 <WorldPlayPlayer
                   spawnPosition={playCapsuleSpawn}
-                  spawnYaw={runtimeSpawn.yaw}
-                  allowInfiniteJump={sceneSettings.physics.allowInfiniteJump}
+                  spawnYaw={playSpawn.yaw}
+                  spawnPitch={playSpawn.pitch}
+                  allowInfiniteJump={playPhysics.allowInfiniteJump}
                   grabStore={playGrabStore}
                   seatStore={playSeatStore}
                   movementRef={playUsers.movementRef}
@@ -7612,44 +7705,29 @@ export function SceneViewport({
 
         {/* The player's aim, drawn by the same component a published world
             shows, so what is in reach here is what is in reach after upload. */}
-        {worldPlayActive && playRuntimeReady && !thumbnailCaptureActive ? (
+        {playActive && playPlayerReady && !thumbnailCaptureActive ? (
           <WorldPlayCrosshair active={playAimHit} />
         ) : null}
-        {tablet && worldPlayActive && playRuntimeReady && !thumbnailCaptureActive ? (
+        {tablet && playActive && playPlayerReady && !thumbnailCaptureActive ? (
           <WorldPlayTouchControls viewportRef={viewportRef} canInteract={playAimHit} />
         ) : null}
 
-        {editorMode === "play" ? (
-          <div className="pointer-events-none absolute left-2.5 top-2.5 z-10 max-w-[80%] rounded-md border border-violet-400/60 bg-violet-950/90 px-2.5 py-1.5 text-xs leading-4 text-violet-50 shadow-lg backdrop-blur">
-            <p className="font-semibold">編集データと分けた動作確認用のコピー</p>
-            <p className="text-violet-200">{profileGuide}</p>
-            {worldPlayActive ? (
-              <p
-                className="mt-1 border-t border-violet-300/20 pt-1 text-violet-100"
-                role="status"
-                aria-live="polite"
-              >
-                {!playRuntimeReady
-                  ? playLoadErrors.length > 0
-                    ? `Playを開始できません: ${playLoadErrors[0]}。停止して対象の3DモデルとColliderを確認してください`
-                    : "3DモデルとColliderを準備中…"
-                  : tablet
-                    ? "中央の照準を対象に合わせて「操作」を押します"
-                    : playLockRefused === "unsupported"
-                    ? "マウスを固定できません。ドラッグで視点を動かせます"
-                    : playLockRefused === "retry"
-                      ? "マウスを固定できません。少し待ってクリックするか、ドラッグで視点を動かしてください"
-                      : playPointerLocked
-                        ? "マウス固定中 · Escで解放するとHierarchyとInspectorを操作できます"
-                        : "マウス未固定 · ドラッグで視点を動かせます。クリックするとマウスを固定します"}
-              </p>
-            ) : null}
-            {lastReloadedEntityName ? (
-              <p className="mt-1 border-t border-violet-300/20 pt-1 text-violet-100">
-                {lastReloadedEntityName} の動作を最初からやり直しました
-              </p>
-            ) : null}
-          </div>
+        {/* The same information a world author sees on `npm run dev`, in the
+            same places: the state of the mouse at the top, the controls in a
+            corner. */}
+        {playActive ? (
+          <PlayControlsOverlay
+            statusTone={playStatus.tone}
+            status={playStatus.text}
+            detail={
+              lastReloadedEntityName
+                ? `${lastReloadedEntityName} の動作を最初からやり直しました`
+                : null
+            }
+            pointerLocked={playPointerLocked}
+            touch={tablet}
+            notes={playNotes}
+          />
         ) : null}
 
         {terrainEditing && !thumbnailCaptureActive ? (

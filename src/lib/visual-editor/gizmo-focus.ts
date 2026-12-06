@@ -70,8 +70,20 @@ type MeasurableGeometry = {
 export function computeEntityFocusBounds(
   root: Object3D,
 ): EntityFocusBounds | null {
-  root.updateWorldMatrix(true, true);
+  return computeEntitiesFocusBounds([root]);
+}
 
+/**
+ * The same measurement across several Entities, as one sphere.
+ *
+ * Unioned box by box rather than sphere by sphere: wrapping each Entity in its
+ * own sphere first and then bounding the spheres grows the result by up to
+ * `sqrt(3)`, which is the difference between standing in front of an object
+ * and standing well back from it.
+ */
+export function computeEntitiesFocusBounds(
+  roots: readonly Object3D[],
+): EntityFocusBounds | null {
   const bounds = new Box3();
   const geometryBounds = new Box3();
   let measured = false;
@@ -100,7 +112,10 @@ export function computeEntityFocusBounds(
     for (const child of object.children) visit(child, false);
   };
 
-  visit(root, true);
+  for (const root of roots) {
+    root.updateWorldMatrix(true, true);
+    visit(root, true);
+  }
   if (!measured || bounds.isEmpty()) return null;
 
   const sphere = bounds.getBoundingSphere(new Sphere());

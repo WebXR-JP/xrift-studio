@@ -37,6 +37,7 @@ import type {
  */
 import { Crosshair } from "@xrift/world-components/dist/components/DevEnvironment/components/Crosshair";
 import { GrabSystem } from "@xrift/world-components/dist/components/DevEnvironment/components/GrabSystem";
+import { GRAB_KEY } from "@xrift/world-components/dist/components/DevEnvironment/components/GrabSystem/constants";
 import {
   createDevGrabStore,
   type DevGrabStore,
@@ -46,6 +47,7 @@ import {
   MOVE_SPEED,
   RESPAWN_Y_THRESHOLD,
 } from "@xrift/world-components/dist/components/DevEnvironment/constants";
+import { isGameKeyEvent } from "@xrift/world-components/dist/components/DevEnvironment/utils";
 
 import type { Vec3 } from "../../lib/visual-editor/scene-document";
 import { createDevTeleportStore, type DevTeleportStore } from "@xrift/world-components/dist/components/DevEnvironment/components/DevTeleport/store";
@@ -54,7 +56,7 @@ import { createDevTeleportStore, type DevTeleportStore } from "@xrift/world-comp
 export const WorldPlayCrosshair = Crosshair;
 
 /**
- * Attribute the Scene View marks its viewport with while a World is playing.
+ * Attribute the Scene View marks its viewport with while Play is running.
  *
  * Play scopes everything global it does - the pointer lock, the crosshair - to
  * this element, because in an editor the rest of the window is still the
@@ -201,13 +203,18 @@ export function useWorldPlayTeleport(playing: boolean): DevTeleportStore {
 /**
  * The Play player: pointer-lock look, the official physics character, grabbing.
  *
- * Mounted only while a World project is playing, inside Studio's `<Physics>`
- * and `XRiftProvider`, so the capsule collides with the same Colliders the
+ * Mounted only while Play is running, inside Studio's `<Physics>` and
+ * `XRiftProvider`, so the capsule collides with the same Colliders the
  * published world builds and `useSpawnPoint()` sees the same SpawnPoint.
+ *
+ * An Item's Play mounts the same player on the editor's sample field, so what
+ * an Item does when somebody walks up to it, presses it or picks it up is
+ * checked against the character XRift runs, not a second one written here.
  */
 export function WorldPlayPlayer({
   spawnPosition,
   spawnYaw,
+  spawnPitch = 0,
   allowInfiniteJump,
   grabStore,
   seatStore,
@@ -219,6 +226,13 @@ export function WorldPlayPlayer({
   spawnPosition: Vec3;
   /** SpawnPoint heading in radians. */
   spawnYaw: number;
+  /**
+   * Radians above the horizon the player starts looking, negative for below.
+   *
+   * A World starts level, as a SpawnPoint has no pitch. An Item starts with
+   * the player looking at it, and an Item on the floor is below eye level.
+   */
+  spawnPitch?: number;
   allowInfiniteJump: boolean;
   grabStore: DevGrabStore;
   seatStore: WorldPlaySeatStore;
@@ -421,6 +435,44 @@ export function WorldPlayPlayer({
     };
   }, [surface]);
 
+  // G reaches the grab system.
+  //
+  // `GrabSystem` listens for G on `window` as the event comes back up, and the
+  // official `PhysicsPlayer` - mounted beside it here the way `DevEnvironment`
+  // mounts it - claims every key on the way down and stops it there. The press
+  // never arrived, so nothing could be picked up in Play. This listener goes
+  // on in a layout effect, ahead of the player's own, and does with the press
+  // what `GrabSystem` does: put down what is held, or pick up what the
+  // crosshair is on while the mouse is captured. The store, the reach and the
+  // hold are still the official ones; only the key is carried across.
+  //
+  // A press it acted on stops here, so a package version that lets G through
+  // to `GrabSystem` cannot pick something up and put it down in one press.
+  //
+  // The camera is read through a ref so the listener is added once: adding it
+  // again later would queue it behind the player's, which is the position
+  // `GrabSystem` is stuck in.
+  const cameraRef = useRef(camera);
+  cameraRef.current = camera;
+  useLayoutEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.repeat || event.key.toLowerCase() !== GRAB_KEY) return;
+      if (!isGameKeyEvent(event)) return;
+      const state = grabStore.getState();
+      if (state.phase === "holding") {
+        grabStore.release();
+      } else if (document.pointerLockElement === surface && state.hoveredId) {
+        grabStore.grab(state.hoveredId, cameraRef.current.position);
+      } else {
+        return;
+      }
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    };
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
+  }, [grabStore, surface]);
+
   // The official PhysicsPlayer owns seated movement. Studio only gates occupancy
   // to a mounted player and releases it on Stop.
   useLayoutEffect(() => seatStore.bindPlayer(() => true), [seatStore]);
@@ -432,9 +484,9 @@ export function WorldPlayPlayer({
   useLayoutEffect(() => {
     if (aimedRef.current) return;
     aimedRef.current = true;
-    camera.rotation.set(0, spawnYaw, 0, "YXZ");
+    camera.rotation.set(spawnPitch, spawnYaw, 0, "YXZ");
     camera.updateProjectionMatrix();
-  }, [camera, spawnYaw]);
+  }, [camera, spawnPitch, spawnYaw]);
 
   // Stop must hand the mouse back. Leaving the lock on after the player is gone
   // would leave the editor unclickable with nothing left on screen to explain
