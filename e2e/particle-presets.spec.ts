@@ -15,7 +15,7 @@ test.beforeEach(async ({ page }) => {
 test("particle drafts preview, survive selection and failure, and install the edited values", async ({ page }) => {
   const errors: string[] = [];
   page.on("pageerror", error => errors.push(error.message));
-  await expect(page.locator("[data-catalog-card]")).toHaveCount(25);
+  await expect(page.locator("[data-catalog-card]")).toHaveCount(28);
   const search = page.getByRole("textbox", { name: "パーティクルを検索" });
   await search.fill("fireworks");
   await page.locator("[data-catalog-card]").click();
@@ -76,7 +76,7 @@ test("expanded catalog has independent valid presets in each category", async ({
       return { id: preset.id, category: preset.category, capacity: config.maxParticles, lifetime: config.startLifetime.min, preservedBursts: JSON.stringify(edited.emission.bursts) === JSON.stringify(config.emission.bursts), finite: !JSON.stringify(config).includes("null") };
     });
   });
-  expect(new Set(result.map((entry: { id: string }) => entry.id)).size).toBe(25);
+  expect(new Set(result.map((entry: { id: string }) => entry.id)).size).toBe(28);
   for (const entry of result) {
     expect(entry.capacity).toBeGreaterThan(0); expect(entry.capacity).toBeLessThanOrEqual(10000);
     expect(entry.lifetime).toBeGreaterThan(0); expect(entry.preservedBursts).toBe(true); expect(entry.finite).toBe(true);
