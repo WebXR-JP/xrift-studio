@@ -9282,8 +9282,27 @@ const INTERACTIVITY_EXECUTED_OPERATIONS = new Set([
     "animation/stopAt",
     "debug/log",
     "xrift/onInteract",
+    "xrift/onGrab",
+    "xrift/onRelease",
+    "xrift/onUseStart",
+    "xrift/onUseEnd",
     "xrift/setProperty",
     "xrift/toggleProperty",
+]);
+/**
+ * Entry points a player fires, rather than the clock or another graph.
+ *
+ * The engine does not decide when any of these happen: the host does, by
+ * calling {@link InteractivityEngine.runEntry} when its own `Interactable` or
+ * `Grabbable` reports the event. Naming them here is what keeps a caller from
+ * using that method to jump into the middle of a flow.
+ */
+const INTERACTIVITY_PLAYER_ENTRY_OPERATIONS = new Set([
+    "xrift/onInteract",
+    "xrift/onGrab",
+    "xrift/onRelease",
+    "xrift/onUseStart",
+    "xrift/onUseEnd",
 ]);
 /**
  * Value operations the evaluator computes.
@@ -9578,16 +9597,27 @@ class InteractivityEngine {
             this.runFrom(node.index, "out");
         }
     }
-    /** Runs every interaction entry point, used by the Interaction Trigger. */
-    interact() {
-        if (!this.graph)
+    /**
+     * Runs every entry point of one player event, used by the Interaction Trigger.
+     *
+     * `op` is the entry operation itself - `xrift/onGrab` for a pick-up - so the
+     * event a host reports and the node an author placed are the same string and
+     * cannot be mapped wrongly in between. Anything that is not a player entry is
+     * ignored.
+     */
+    runEntry(op) {
+        if (!this.graph || !INTERACTIVITY_PLAYER_ENTRY_OPERATIONS.has(op))
             return;
         this.budget = this.activationBudget;
         for (const node of this.graph.nodes) {
-            if (node.op !== "xrift/onInteract")
+            if (node.op !== op)
                 continue;
             this.runFrom(node.index, "out");
         }
+    }
+    /** Runs every `xrift/onInteract`, the press of an official Interactable. */
+    interact() {
+        this.runEntry("xrift/onInteract");
     }
     /** Drops pending work so a stopped Play session leaves nothing running. */
     dispose() {
@@ -9665,6 +9695,10 @@ class InteractivityEngine {
             case "event/onTick":
             case "event/receive":
             case "xrift/onInteract":
+            case "xrift/onGrab":
+            case "xrift/onRelease":
+            case "xrift/onUseStart":
+            case "xrift/onUseEnd":
                 return this.follow(node, "out");
             case "event/send": {
                 const name = this.configurationEventId(node);
@@ -10885,7 +10919,8 @@ function xriftSharedActionStateId(target) {
 
 /**
  * Interaction triggers: the XRift extension operations a KHR_interactivity
- * graph uses to answer "what happens when this Entity is interacted with".
+ * graph uses to answer "what happens when a player does something to this
+ * Entity" - presses it, picks it up, puts it down, or uses it while holding it.
  *
  * The Studio editor, the Play preview and the published world all read this
  * module, for the same reason `interactivity-adapter.ts` is shared: a trigger
@@ -10901,8 +10936,53 @@ function xriftSharedActionStateId(target) {
 const XRIFT_INTERACTION_EXTENSION_NAME = "XRIFT_studio_interaction";
 const XRIFT_INTERACTION_OPERATIONS = {
     onInteract: "xrift/onInteract",
+    onGrab: "xrift/onGrab",
+    onRelease: "xrift/onRelease",
+    onUseStart: "xrift/onUseStart",
+    onUseEnd: "xrift/onUseEnd",
     setProperty: "xrift/setProperty",
     toggleProperty: "xrift/toggleProperty",
+};
+const XRIFT_INTERACTION_EVENT_KINDS = [
+    "interact",
+    "grab",
+    "release",
+    "use-start",
+    "use-end",
+];
+/** The entry operation each player event fires. */
+const XRIFT_INTERACTION_EVENT_OPERATIONS = {
+    interact: XRIFT_INTERACTION_OPERATIONS.onInteract,
+    grab: XRIFT_INTERACTION_OPERATIONS.onGrab,
+    release: XRIFT_INTERACTION_OPERATIONS.onRelease,
+    "use-start": XRIFT_INTERACTION_OPERATIONS.onUseStart,
+    "use-end": XRIFT_INTERACTION_OPERATIONS.onUseEnd,
+};
+const XRIFT_INTERACTION_EVENT_BY_OPERATION = new Map(XRIFT_INTERACTION_EVENT_KINDS.map((kind) => [
+    XRIFT_INTERACTION_EVENT_OPERATIONS[kind],
+    kind,
+]));
+/** The player event an entry operation answers, or `null` for any other node. */
+function getXriftInteractionEventKind(op) {
+    return op ? (XRIFT_INTERACTION_EVENT_BY_OPERATION.get(op) ?? null) : null;
+}
+/**
+ * Whether an event comes from the official `Grabbable`.
+ *
+ * The distinction is what each surface needs to decide which official
+ * Component an Entity must have: a press needs an `Interactable` on the Entity
+ * itself, and everything else needs a `Grabbable` on it or above it.
+ */
+function isXriftGrabEventKind(kind) {
+    return kind !== "interact";
+}
+/** How the Editor names each event when it describes what a graph answers. */
+const XRIFT_INTERACTION_EVENT_LABELS = {
+    interact: "押したとき",
+    grab: "掴んだとき",
+    release: "離したとき",
+    "use-start": "使い始めたとき",
+    "use-end": "使い終えたとき",
 };
 /**
  * Stand-in Entity id for Scene-wide targets.
@@ -11022,6 +11102,33 @@ const XRIFT_INTERACTION_ENTITY_SCOPED_TARGETS = new Set([
 ]);
 function isXriftInteractionEntityScoped(target) {
     return XRIFT_INTERACTION_ENTITY_SCOPED_TARGETS.has(target);
+}
+/**
+ * Targets no Component id can single out.
+ *
+ * The Entity-scoped ones have nothing to tell apart, and animation has had no
+ * Component since v1: one Model has one mixer, addressed through its Entity.
+ * Whatever id such an action carries, the applier ignores it.
+ */
+function xriftInteractionTargetHasNoComponent(target) {
+    return isXriftInteractionEntityScoped(target) || target === "animation";
+}
+/**
+ * Whether an action is complete without naming a Component.
+ *
+ * An id says which of several Components an Entity carries, so it can only be
+ * asked for where the author could have known one. A graph pointed at
+ * whichever Entity carries it has never seen that Entity's Components, and a
+ * target with no Component has none to name. The applier takes whichever one
+ * the Entity has in both cases.
+ *
+ * Asking for an id anyway reported a node that runs as one that does not, and
+ * left it out of everything read from the graph's actions - so「掴んだら音を
+ * 鳴らす」on the graph's own Entity looked unfinished however it was set up.
+ */
+function xriftInteractionAllowsUnnamedComponent(entityId, target) {
+    return (xriftInteractionTargetHasNoComponent(target) ||
+        entityId === XRIFT_INTERACTION_SELF_ENTITY_ID);
 }
 /**
  * Every property a trigger can write.
@@ -11789,7 +11896,8 @@ function readAction(node, nodeIndex, op) {
     const descriptor = getXriftInteractionProperty(target, property);
     if (!descriptor)
         return null;
-    if (!isXriftInteractionEntityScoped(descriptor.target) && !componentId) {
+    if (!componentId &&
+        !xriftInteractionAllowsUnnamedComponent(entityId, descriptor.target)) {
         return null;
     }
     const mode = op === XRIFT_INTERACTION_OPERATIONS.toggleProperty ? "toggle" : "set";
@@ -11842,7 +11950,11 @@ function readAction(node, nodeIndex, op) {
     };
 }
 /**
- * Walks every `xrift/onInteract` entry point of the selected graph.
+ * Walks every player-event entry point of every graph in the Asset.
+ *
+ * One program per entry node, labelled with the event that starts it, so a
+ * caller asking「押したら何が起きるか」filters on `interact` and one asking
+ *「掴んだら何が起きるか」filters on `grab`.
  *
  * The walk stops at any node it cannot run, exactly like the animation adapter:
  * continuing past an unimplemented operation would run the rest of the chain as
@@ -11870,6 +11982,10 @@ function collectGraphPrograms(parsed) {
         };
         switch (op) {
             case XRIFT_INTERACTION_OPERATIONS.onInteract:
+            case XRIFT_INTERACTION_OPERATIONS.onGrab:
+            case XRIFT_INTERACTION_OPERATIONS.onRelease:
+            case XRIFT_INTERACTION_OPERATIONS.onUseStart:
+            case XRIFT_INTERACTION_OPERATIONS.onUseEnd:
                 follow("out");
                 return;
             case XRIFT_INTERACTION_OPERATIONS.setProperty:
@@ -11899,20 +12015,100 @@ function collectGraphPrograms(parsed) {
     };
     parsed.nodes.forEach((candidate, nodeIndex) => {
         const node = asRecord(candidate);
-        if (parsed.operationFor(node) !== XRIFT_INTERACTION_OPERATIONS.onInteract) {
+        const event = getXriftInteractionEventKind(parsed.operationFor(node));
+        if (!event)
             return;
-        }
         const actions = [];
         walk(nodeIndex, actions, new Set());
-        programs.push({ event: "interact", nodeIndex, actions });
+        programs.push({ event, nodeIndex, actions });
     });
     return programs;
 }
 /**
+ * The player events an Asset listens for, in declaration order.
+ *
+ * This is what decides which official Component an Entity needs, so it reads
+ * every graph in the Asset rather than only the default one, the same way the
+ * runtime runs every graph.
+ */
+function collectXriftInteractionEventKinds(value) {
+    const found = new Set();
+    for (const parsed of parseAllGraphs(value)) {
+        for (const candidate of parsed.nodes) {
+            const event = getXriftInteractionEventKind(parsed.operationFor(asRecord(candidate)));
+            if (event)
+                found.add(event);
+        }
+    }
+    return XRIFT_INTERACTION_EVENT_KINDS.filter((kind) => found.has(kind));
+}
+function getXriftGrabEventUsage(value) {
+    const kinds = collectXriftInteractionEventKinds(value);
+    return {
+        hold: kinds.includes("grab") || kinds.includes("release"),
+        use: kinds.includes("use-start") || kinds.includes("use-end"),
+    };
+}
+/**
+ * Pairs each trigger with the `Grabbable` that picks its Entity up.
+ *
+ * The `Grabbable` is the nearest one at or above the Entity, because that is
+ * the object a player is actually holding: Studio's own item starts as a
+ * `Grabbable` parent with the visible Entity underneath, and a graph on the
+ * visible Entity is the one that can recolour it. Requiring the two on the same
+ * Entity would make「掴んだら色を変える」impossible on the default item.
+ *
+ * Studio's Play, the generated code and `runtime.json` all call this, each with
+ * its own Entity shape reduced to {@link XriftGrabSourceEntity}, so the three
+ * cannot disagree about which object a graph is listening to.
+ */
+function resolveXriftGrabSources(entities) {
+    const byId = new Map();
+    for (const entity of entities)
+        byId.set(entity.id, entity);
+    const nearest = (start) => {
+        const seen = new Set();
+        let current = start;
+        // The guard is for a malformed document: a parent cycle must not hang a
+        // published world.
+        while (current && !seen.has(current.id)) {
+            if (current.grabbable)
+                return current.id;
+            seen.add(current.id);
+            current = current.parentId ? byId.get(current.parentId) : undefined;
+        }
+        return null;
+    };
+    const sourceByEntity = new Map();
+    const usageBySource = new Map();
+    for (const entity of byId.values()) {
+        const wanted = { hold: false, use: false };
+        for (const graph of entity.graphs) {
+            const next = getXriftGrabEventUsage(graph);
+            wanted.hold = wanted.hold || next.hold;
+            wanted.use = wanted.use || next.use;
+        }
+        // A graph that waits for nothing a `Grabbable` reports is not paired with
+        // one. A button on a held object is pressed, not picked up, and pairing it
+        // anyway would write a link nobody reads into its published trigger.
+        if (!wanted.hold && !wanted.use)
+            continue;
+        const source = nearest(entity);
+        if (!source)
+            continue;
+        sourceByEntity.set(entity.id, source);
+        const usage = usageBySource.get(source) ?? { hold: false, use: false };
+        usage.hold = usage.hold || wanted.hold;
+        usage.use = usage.use || wanted.use;
+        usageBySource.set(source, usage);
+    }
+    return { sourceByEntity, usageBySource };
+}
+/**
  * Every action node in the Asset, whether or not a flow reaches it.
  *
- * `collectXriftInteractionPrograms` walks forward from `xrift/onInteract`,
- * which is the right question for「押したら何が起きるか」and the wrong one for
+ * `collectXriftInteractionPrograms` walks forward from the player-event entry
+ * points, which is the right question for「押したら何が起きるか」and the wrong one for
  * dependencies: a timeline that starts itself, or a chain behind
  * `event/receive`, writes to Entities and Assets the walk never visits. What
  * the world has to ship is decided by what the graph *can* write, so this
@@ -11941,10 +12137,10 @@ function collectXriftInteractionAssetIds(value) {
 }
 /** True when the graph has at least one interact entry point. */
 function hasXriftInteractionTrigger(value) {
-    return collectXriftInteractionPrograms(value).length > 0;
+    return collectXriftInteractionEventKinds(value).includes("interact");
 }
 /**
- * Entry points that run without anyone pressing anything.
+ * Entry points that run without a player doing anything to the Entity.
  *
  * A timeline graph starts itself. Judging every Asset by whether it has an
  * `xrift/onInteract` was right while the only thing a graph could express was
@@ -11992,10 +12188,11 @@ function collectGraphIssues(parsed) {
             op !== XRIFT_INTERACTION_OPERATIONS.toggleProperty) {
             return;
         }
+        const entityId = configurationString(node, "entity");
         const target = configurationString(node, "targetKind");
         const property = configurationString(node, "property");
         const descriptor = target && property ? getXriftInteractionProperty(target, property) : undefined;
-        if (!configurationString(node, "entity") || !target || !property) {
+        if (!entityId || !target || !property) {
             issues.push({
                 graphIndex: parsed.graphIndex,
                 nodeIndex,
@@ -12013,8 +12210,8 @@ function collectGraphIssues(parsed) {
             });
             return;
         }
-        if (!isXriftInteractionEntityScoped(descriptor.target) &&
-            !configurationString(node, "component")) {
+        if (!configurationString(node, "component") &&
+            !xriftInteractionAllowsUnnamedComponent(entityId, descriptor.target)) {
             issues.push({
                 graphIndex: parsed.graphIndex,
                 nodeIndex,
@@ -12064,19 +12261,48 @@ function subscribeXriftInteraction(entityId, handler) {
             interactionHandlers.delete(entityId);
     };
 }
-/** Called by the Entity's official Interactable when a player interacts. */
-function emitXriftInteraction(entityId) {
+/**
+ * Reports what a player did to an Entity.
+ *
+ * Called by the Entity's official `Interactable` when it is pressed, which is
+ * what `kind` defaults to, and by its official `Grabbable` for everything else.
+ */
+function emitXriftInteraction(entityId, kind = "interact") {
     const handlers = interactionHandlers.get(entityId);
     if (!handlers)
         return;
     for (const handler of [...handlers])
-        handler();
+        handler(kind);
+}
+/**
+ * Reports a pick-up or a put-down, for the person who did it.
+ *
+ * The official `Grabbable` calls `onGrab` and `onRelease` on every screen in
+ * the room, so that a world can switch physics off for everyone watching. A
+ * graph is a different thing: it runs for the person who acted, and reaches the
+ * room only through an action marked「同じ部屋の全員に反映する」. Running it
+ * on every screen would flip a toggle once per person and teleport players who
+ * touched nothing, so only the holder's runtime passes the event on.
+ *
+ * This is the one place that rule lives. Studio's Play, the generated code and
+ * `runtime.json` all hand the official event here unchanged.
+ */
+function emitXriftGrabHold(entityId, kind, event) {
+    if (!event.isMine)
+        return;
+    emitXriftInteraction(entityId, kind);
 }
 function entityMarker(object) {
     const data = object.userData;
-    // Studio Play and generated output mark Entities with different keys; a
-    // trigger has to resolve a target in both.
-    const candidate = data.renderedEntityId ?? data.xriftEntityId ?? data.authoringEntityId;
+    // Studio Play, generated code and the Runtime JSON loader each mark Entities
+    // with their own key, and a trigger has to resolve a target in all three.
+    // Missing the loader's key left every write aimed at an Entity - its
+    // Material, Transform, Audio Source - without a target in a world uploaded
+    // from the browser, where the graph ran and nothing changed.
+    const candidate = data.renderedEntityId ??
+        data.xriftEntityId ??
+        data.xriftStudioEntityId ??
+        data.authoringEntityId;
     return typeof candidate === "string" ? candidate : undefined;
 }
 function findEntityObject(root, entityId) {
@@ -13284,7 +13510,7 @@ function createXriftInteractionHost(applier, eventScope) {
         },
     };
 }
-function XriftInteractionTriggerRuntime({ entityId, graph, componentId = "interaction-trigger", order = 0, playing = true, }) {
+function XriftInteractionTriggerRuntime({ entityId, grabEntityId, graph, componentId = "interaction-trigger", order = 0, playing = true, }) {
     const scene = useThree((state) => state.scene);
     const applier = useMemo(() => createXriftInteractionApplier({
         root: scene,
@@ -13349,11 +13575,28 @@ function XriftInteractionTriggerRuntime({ entityId, graph, componentId = "intera
     useEffect(() => {
         if (engines.length === 0)
             return;
-        return subscribeXriftInteraction(entityId, () => {
+        const run = (kind) => {
+            const op = XRIFT_INTERACTION_EVENT_OPERATIONS[kind];
             for (const entry of engines)
-                entry.engine.interact();
+                entry.engine.runEntry(op);
+        };
+        // A press belongs to this Entity's own Interactable. A pick-up belongs to
+        // whichever Grabbable carries the Entity, which may sit on a parent, so the
+        // two are listened for separately even when they name the same Entity.
+        const grabSource = grabEntityId ?? entityId;
+        const stopInteract = subscribeXriftInteraction(entityId, (kind) => {
+            if (!isXriftGrabEventKind(kind))
+                run(kind);
         });
-    }, [engines, entityId]);
+        const stopGrab = subscribeXriftInteraction(grabSource, (kind) => {
+            if (isXriftGrabEventKind(kind))
+                run(kind);
+        });
+        return () => {
+            stopInteract();
+            stopGrab();
+        };
+    }, [engines, entityId, grabEntityId]);
     /*
      * What the room already agrees on, and what it agrees on next.
      *
@@ -13406,4 +13649,4 @@ function XriftInteractionTriggerRuntime({ entityId, graph, componentId = "intera
     return null;
 }
 
-export { resolveXriftInteractionEntityId as $, createScriptAudioPlayer as A, createScriptResources as B, createXriftAudioSourceRuntimeBridge as C, createXriftInteractionApplier as D, createXriftInteractionHost as E, createXriftLightRuntimeBridge as F, createXriftLightRuntimeResources as G, createXriftParticleEmissionPlan as H, createXriftParticleRuntimeBridge as I, defineScript as J, emitXriftInteraction as K, getXriftInteractionProperties as L, getXriftInteractionProperty as M, getXriftInteractionScope as N, hasXriftInteractionRuntimeWork as O, hasXriftInteractionTrigger as P, hasXriftSelfStartingEntry as Q, invokeScriptEventHandler as R, ScriptMaterialTextureClonePool as S, isCompiledScript as T, isXriftInteractionEntityScoped as U, normalizeScriptAudioOptions as V, normalizeScriptTextureOptions as W, XRIFT_AUDIO_SOURCE_RUNTIME_USER_DATA_KEY as X, prop as Y, releaseScriptAudioElement as Z, resolveProps as _, XRIFT_INTERACTION_ENTITY_SCOPED_TARGETS as a, resolveXriftParticleBirthTime as a0, subscribeXriftInteraction as a1, xriftInteractionEnumIndex as a2, HDRLoader as a3, EXRLoader as a4, InteractivityEngine as a5, INTERACTIVITY_EXECUTED_OPERATIONS as a6, INTERACTIVITY_VALUE_OPERATIONS as a7, XRIFT_PLAYER_RUNTIME_USER_DATA_KEY as a8, XRIFT_INSTANCE_STATE_RUNTIME_USER_DATA_KEY as a9, createXriftAnimationRuntimeBridge as aa, XRIFT_ANIMATION_RUNTIME_USER_DATA_KEY as ab, XriftSceneRuntime as ac, XRIFT_INTERACTION_EXTENSION_NAME as b, XRIFT_INTERACTION_OPERATIONS as c, XRIFT_INTERACTION_PLAYER_ENTITY_ID as d, XRIFT_INTERACTION_PROPERTIES as e, XRIFT_INTERACTION_SCENE_ENTITY_ID as f, XRIFT_INTERACTION_SCOPE_LABELS as g, XRIFT_INTERACTION_SCOPE_NOTES as h, XRIFT_INTERACTION_SELF_ENTITY_ID as i, XRIFT_INTERACTION_TARGET_KINDS as j, XRIFT_INTERACTION_TARGET_LABELS as k, XRIFT_LIGHT_BAKED_USER_DATA_KEY as l, XRIFT_LIGHT_RUNTIME_USER_DATA_KEY as m, XRIFT_LIGHT_TYPES as n, XRIFT_PARTICLE_RUNTIME_USER_DATA_KEY as o, XriftAudioSource as p, XriftInteractionTriggerRuntime as q, XriftScriptHost as r, XriftScriptLight as s, XriftScriptParticleEmitter as t, XriftScriptRoot as u, XriftShadowMapSettings as v, collectXriftInteractionActions as w, collectXriftInteractionAssetIds as x, collectXriftInteractionIssues as y, collectXriftInteractionPrograms as z };
+export { isCompiledScript as $, collectXriftInteractionAssetIds as A, collectXriftInteractionEventKinds as B, collectXriftInteractionIssues as C, collectXriftInteractionPrograms as D, createScriptAudioPlayer as E, createScriptResources as F, createXriftAudioSourceRuntimeBridge as G, createXriftInteractionApplier as H, createXriftInteractionHost as I, createXriftLightRuntimeBridge as J, createXriftLightRuntimeResources as K, createXriftParticleEmissionPlan as L, createXriftParticleRuntimeBridge as M, defineScript as N, emitXriftGrabHold as O, emitXriftInteraction as P, getXriftGrabEventUsage as Q, getXriftInteractionEventKind as R, ScriptMaterialTextureClonePool as S, getXriftInteractionProperties as T, getXriftInteractionProperty as U, getXriftInteractionScope as V, hasXriftInteractionRuntimeWork as W, XRIFT_AUDIO_SOURCE_RUNTIME_USER_DATA_KEY as X, hasXriftInteractionTrigger as Y, hasXriftSelfStartingEntry as Z, invokeScriptEventHandler as _, XRIFT_INTERACTION_ENTITY_SCOPED_TARGETS as a, isXriftGrabEventKind as a0, isXriftInteractionEntityScoped as a1, normalizeScriptAudioOptions as a2, normalizeScriptTextureOptions as a3, prop as a4, releaseScriptAudioElement as a5, resolveProps as a6, resolveXriftGrabSources as a7, resolveXriftInteractionEntityId as a8, resolveXriftParticleBirthTime as a9, subscribeXriftInteraction as aa, xriftInteractionAllowsUnnamedComponent as ab, xriftInteractionEnumIndex as ac, xriftInteractionTargetHasNoComponent as ad, HDRLoader as ae, EXRLoader as af, InteractivityEngine as ag, INTERACTIVITY_EXECUTED_OPERATIONS as ah, INTERACTIVITY_VALUE_OPERATIONS as ai, XRIFT_PLAYER_RUNTIME_USER_DATA_KEY as aj, XRIFT_INSTANCE_STATE_RUNTIME_USER_DATA_KEY as ak, createXriftAnimationRuntimeBridge as al, XRIFT_ANIMATION_RUNTIME_USER_DATA_KEY as am, XriftSceneRuntime as an, XRIFT_INTERACTION_EVENT_KINDS as b, XRIFT_INTERACTION_EVENT_LABELS as c, XRIFT_INTERACTION_EVENT_OPERATIONS as d, XRIFT_INTERACTION_EXTENSION_NAME as e, XRIFT_INTERACTION_OPERATIONS as f, XRIFT_INTERACTION_PLAYER_ENTITY_ID as g, XRIFT_INTERACTION_PROPERTIES as h, XRIFT_INTERACTION_SCENE_ENTITY_ID as i, XRIFT_INTERACTION_SCOPE_LABELS as j, XRIFT_INTERACTION_SCOPE_NOTES as k, XRIFT_INTERACTION_SELF_ENTITY_ID as l, XRIFT_INTERACTION_TARGET_KINDS as m, XRIFT_INTERACTION_TARGET_LABELS as n, XRIFT_LIGHT_BAKED_USER_DATA_KEY as o, XRIFT_LIGHT_RUNTIME_USER_DATA_KEY as p, XRIFT_LIGHT_TYPES as q, XRIFT_PARTICLE_RUNTIME_USER_DATA_KEY as r, XriftAudioSource as s, XriftInteractionTriggerRuntime as t, XriftScriptHost as u, XriftScriptLight as v, XriftScriptParticleEmitter as w, XriftScriptRoot as x, XriftShadowMapSettings as y, collectXriftInteractionActions as z };

@@ -60,8 +60,11 @@ import {
 import { collectXriftInteractionActions } from "./interaction-trigger.js";
 import {
   getXriftInteractionProperty,
+  isXriftGrabEventKind,
   resolveXriftInteractionEntityId,
+  XRIFT_INTERACTION_EVENT_OPERATIONS,
   XRIFT_INTERACTION_SELF_ENTITY_ID,
+  type XriftInteractionEventKind,
   type XriftInteractionPropertyDescriptor,
   type XriftInteractionAction,
   type XriftInteractionTargetKind,
@@ -94,12 +97,17 @@ import {
  * it is the same module in both surfaces, so an interaction cannot be wired one
  * way while authoring and another way after publishing.
  *
+ * The official `Grabbable` reports through the same bus. Its Entity is often
+ * not the one that owns the graph - Studio's own item is a `Grabbable` parent
+ * with the visible Entity underneath - so a trigger also listens to the Entity
+ * whose `Grabbable` picks it up, which each surface resolves the same way.
+ *
  * Writes go through the existing Audio Source and Light runtime bridges, the
  * same ones Scripts own, so a trigger and a Script changing the same Component
  * compose instead of fighting over it.
  */
 
-type XriftInteractionHandler = () => void;
+type XriftInteractionHandler = (kind: XriftInteractionEventKind) => void;
 
 const interactionHandlers = new Map<string, Set<XriftInteractionHandler>>();
 
@@ -118,11 +126,41 @@ export function subscribeXriftInteraction(
   };
 }
 
-/** Called by the Entity's official Interactable when a player interacts. */
-export function emitXriftInteraction(entityId: string): void {
+/**
+ * Reports what a player did to an Entity.
+ *
+ * Called by the Entity's official `Interactable` when it is pressed, which is
+ * what `kind` defaults to, and by its official `Grabbable` for everything else.
+ */
+export function emitXriftInteraction(
+  entityId: string,
+  kind: XriftInteractionEventKind = "interact",
+): void {
   const handlers = interactionHandlers.get(entityId);
   if (!handlers) return;
-  for (const handler of [...handlers]) handler();
+  for (const handler of [...handlers]) handler(kind);
+}
+
+/**
+ * Reports a pick-up or a put-down, for the person who did it.
+ *
+ * The official `Grabbable` calls `onGrab` and `onRelease` on every screen in
+ * the room, so that a world can switch physics off for everyone watching. A
+ * graph is a different thing: it runs for the person who acted, and reaches the
+ * room only through an action marked「同じ部屋の全員に反映する」. Running it
+ * on every screen would flip a toggle once per person and teleport players who
+ * touched nothing, so only the holder's runtime passes the event on.
+ *
+ * This is the one place that rule lives. Studio's Play, the generated code and
+ * `runtime.json` all hand the official event here unchanged.
+ */
+export function emitXriftGrabHold(
+  entityId: string,
+  kind: "grab" | "release",
+  event: { isMine: boolean },
+): void {
+  if (!event.isMine) return;
+  emitXriftInteraction(entityId, kind);
 }
 
 function entityMarker(object: Object3D): string | undefined {
@@ -130,11 +168,18 @@ function entityMarker(object: Object3D): string | undefined {
     authoringEntityId?: unknown;
     renderedEntityId?: unknown;
     xriftEntityId?: unknown;
+    xriftStudioEntityId?: unknown;
   };
-  // Studio Play and generated output mark Entities with different keys; a
-  // trigger has to resolve a target in both.
+  // Studio Play, generated code and the Runtime JSON loader each mark Entities
+  // with their own key, and a trigger has to resolve a target in all three.
+  // Missing the loader's key left every write aimed at an Entity - its
+  // Material, Transform, Audio Source - without a target in a world uploaded
+  // from the browser, where the graph ran and nothing changed.
   const candidate =
-    data.renderedEntityId ?? data.xriftEntityId ?? data.authoringEntityId;
+    data.renderedEntityId ??
+    data.xriftEntityId ??
+    data.xriftStudioEntityId ??
+    data.authoringEntityId;
   return typeof candidate === "string" ? candidate : undefined;
 }
 
@@ -1600,6 +1645,14 @@ export function createXriftInteractionHost(
 export type XriftInteractionTriggerRuntimeProps = {
   /** Entity the graph is attached to; the one whose interaction starts it. */
   entityId: string;
+  /**
+   * Entity whose official `Grabbable` picks this one up: itself, or the nearest
+   * one above it. `xrift/onGrab` and the other grab entry points listen there.
+   *
+   * Absent means the Entity itself, which is where the `Grabbable` is when a
+   * caller has no hierarchy to resolve.
+   */
+  grabEntityId?: string;
   /** Canonical `KHR_interactivity` extension object of the bound graph. */
   graph: unknown;
   /** Component id, so two triggers on one Entity stay distinguishable. */
@@ -1618,6 +1671,7 @@ export type XriftInteractionTriggerRuntimeProps = {
 
 export function XriftInteractionTriggerRuntime({
   entityId,
+  grabEntityId,
   graph,
   componentId = "interaction-trigger",
   order = 0,
@@ -1688,10 +1742,25 @@ export function XriftInteractionTriggerRuntime({
 
   useEffect(() => {
     if (engines.length === 0) return;
-    return subscribeXriftInteraction(entityId, () => {
-      for (const entry of engines) entry.engine.interact();
+    const run = (kind: XriftInteractionEventKind) => {
+      const op = XRIFT_INTERACTION_EVENT_OPERATIONS[kind];
+      for (const entry of engines) entry.engine.runEntry(op);
+    };
+    // A press belongs to this Entity's own Interactable. A pick-up belongs to
+    // whichever Grabbable carries the Entity, which may sit on a parent, so the
+    // two are listened for separately even when they name the same Entity.
+    const grabSource = grabEntityId ?? entityId;
+    const stopInteract = subscribeXriftInteraction(entityId, (kind) => {
+      if (!isXriftGrabEventKind(kind)) run(kind);
     });
-  }, [engines, entityId]);
+    const stopGrab = subscribeXriftInteraction(grabSource, (kind) => {
+      if (isXriftGrabEventKind(kind)) run(kind);
+    });
+    return () => {
+      stopInteract();
+      stopGrab();
+    };
+  }, [engines, entityId, grabEntityId]);
 
   /*
    * What the room already agrees on, and what it agrees on next.

@@ -5653,6 +5653,7 @@ function EntityInspector({
               <InteractionTriggerInspector
                 component={component}
                 entity={entity}
+                scene={scene}
                 assets={assets}
                 targets={interactionTriggerTargets}
                 readOnly={readOnly}
@@ -5662,6 +5663,9 @@ function EntityInspector({
                 onOpenGraph={onOpenInteractivity}
                 onAddInteractable={() =>
                   onAddComponent(XRIFT_COMPONENT_SCHEMA_IDS.interactable)
+                }
+                onAddGrabbable={() =>
+                  onAddComponent(XRIFT_COMPONENT_SCHEMA_IDS.grabbable)
                 }
               />
             </ComponentCard>

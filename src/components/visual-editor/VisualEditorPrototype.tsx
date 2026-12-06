@@ -178,6 +178,8 @@ import {
   collectInteractionTriggerTargets,
   createInteractionTriggerGraphExtension,
   createModelAnimationGraphExtension,
+  findGrabSourceEntityId,
+  hasEnabledInteractable,
   syncInteractionTriggerReferences,
   XRIFT_COMPONENT_SCHEMA_IDS,
   updateInteractionTriggerComponent,
@@ -10462,10 +10464,18 @@ export function VisualEditorPrototype({
             folderId: null,
           });
           if (added.added) {
+            // An Entity a player picks up is an item, and a held object cannot
+            // be pressed: its graph starts from「掴んだとき」. One that is also a
+            // button keeps the press, which is what its Interactable is for.
+            const heldByGrabbable =
+              findGrabSourceEntityId(current.scene, entityId) !== null &&
+              !hasEnabledInteractable(current.scene.entities[entityId]);
             assets = updateInteractivityAsset(
               added.manifest,
               added.assetId,
-              createInteractionTriggerGraphExtension(),
+              createInteractionTriggerGraphExtension(
+                heldByGrabbable ? "grab" : "interact",
+              ),
             );
             createdGraph = true;
           }
@@ -12178,13 +12188,11 @@ export function VisualEditorPrototype({
               {
                 entityId: entity.id,
                 name: entity.name,
-                hasInteractable: entity.components.some(
-                  (component) =>
-                    component.type === "xrift-component" &&
-                    component.schemaId ===
-                      XRIFT_COMPONENT_SCHEMA_IDS.interactable &&
-                    component.enabled,
-                ),
+                hasInteractable: hasEnabledInteractable(entity),
+                // The `Grabbable` that picks this Entity up may be on a parent,
+                // so this asks the Scene rather than the Entity alone.
+                hasGrabbable:
+                  findGrabSourceEntityId(bundle.scene, entity.id) !== null,
                 // A graph that plays clips is attached to the Entity that has
                 // them, and「Modelを間違えた」looks exactly like「グラフが壊れて
                 // いる」in Play. Counted here because the canvas cannot see it.
@@ -13211,6 +13219,11 @@ export function VisualEditorPrototype({
                   handleAddComponent(
                     entityId,
                     XRIFT_COMPONENT_SCHEMA_IDS.interactable,
+                  ),
+                onAddGrabbable: (entityId) =>
+                  handleAddComponent(
+                    entityId,
+                    XRIFT_COMPONENT_SCHEMA_IDS.grabbable,
                   ),
                 onSelectEntity: (entityId) =>
                   handleEntitySelectionChange([entityId], entityId),

@@ -113,9 +113,15 @@ import {
 } from "../script/particle.js";
 import { XriftAudioSource } from "../script/audio-source.js";
 import {
+  emitXriftGrabHold,
   emitXriftInteraction,
   XriftInteractionTriggerRuntime,
 } from "../script/interaction-trigger-runtime.js";
+import {
+  resolveXriftGrabSources,
+  type XriftGrabEventUsage,
+  type XriftGrabSources,
+} from "../script/interaction-trigger.js";
 import { XriftSceneRuntime } from "../script/scene-runtime.js";
 import { XriftPlayerRuntime } from "../script/player-runtime-host.js";
 import { XriftInstanceStateRuntime } from "../script/instance-state-runtime-host.js";
@@ -579,6 +585,37 @@ type RuntimeOfficialLeafTarget = {
   components: RuntimeOfficialWrapperComponent[];
 };
 
+/**
+ * Which `Grabbable` each Interaction Trigger listens to, read off the manifest.
+ *
+ * The same resolution Studio's Play and the generated code use, fed with the
+ * manifest's own Entities, so a graph that answered a pick-up while authoring
+ * answers the same pick-up here.
+ */
+function resolveRuntimeGrabSources(result: XriftLoadResult): XriftGrabSources {
+  const scene = result.manifest.scenes[result.manifest.entryScene];
+  return resolveXriftGrabSources(
+    Object.values(scene?.entities ?? {}).map((entity) => ({
+      id: entity.id,
+      parentId: entity.parentId,
+      grabbable: entity.components.some(
+        (component) =>
+          component.type === "xrift-component" &&
+          component.enabled &&
+          component.schemaId === "xrift.grabbable" &&
+          // The official prop: a Grabbable switched off cannot be picked up,
+          // so it is not what carries the Entities underneath it.
+          component.properties.enabled !== false,
+      ),
+      graphs: entity.components.flatMap((component) =>
+        component.type === "interaction-trigger" && component.enabled
+          ? [component.graph]
+          : [],
+      ),
+    })),
+  );
+}
+
 function collectRuntimeOfficialComponentTargets(
   result: XriftLoadResult,
 ): RuntimeOfficialComponentTargets {
@@ -744,11 +781,14 @@ function XriftRuntimeOfficialComponentAdapters({
 function XriftRuntimeOfficialWrappers({
   components,
   entityId,
+  grabUsage,
   children,
 }: {
   components: readonly RuntimeOfficialWrapperComponent[];
   /** Whose interaction this is, so a press reaches that Entity's graphs. */
   entityId: string;
+  /** What the graphs listening to this Entity's Grabbable need from it. */
+  grabUsage?: XriftGrabEventUsage;
   /** The Entity's content, with any Script that wraps it. */
   children: ReactNode;
 }) {
@@ -811,6 +851,23 @@ function XriftRuntimeOfficialWrappers({
             onMove={(next) =>
               setGrabbableTransforms((current) => ({ ...current, [id]: next }))
             }
+            // Only what a graph asked for. `onUseStart` / `onUseEnd` in
+            // particular are a statement to the platform - it offers「使う」on
+            // a held object when either is present - so they are passed only
+            // when a graph actually answers them.
+            {...(grabUsage?.hold
+              ? {
+                  onGrab: (event) => emitXriftGrabHold(entityId, "grab", event),
+                  onRelease: (event) =>
+                    emitXriftGrabHold(entityId, "release", event),
+                }
+              : {})}
+            {...(grabUsage?.use
+              ? {
+                  onUseStart: () => emitXriftInteraction(entityId, "use-start"),
+                  onUseEnd: () => emitXriftInteraction(entityId, "use-end"),
+                }
+              : {})}
           >
             {children}
           </Grabbable>
@@ -1025,9 +1082,11 @@ function XriftRuntimeInteractionTriggers({ result }: { result: XriftLoadResult }
   const scene = result.manifest.scenes[result.manifest.entryScene];
   const triggers = useMemo(() => {
     if (!scene) return [];
+    const grabSources = resolveRuntimeGrabSources(result);
     return Object.values(scene.entities).flatMap((entity) => {
       const target = result.entities.get(entity.id);
       if (!target) return [];
+      const grabEntityId = grabSources.sourceByEntity.get(entity.id);
       return entity.components.flatMap((component, order) => {
         if (component.type !== "interaction-trigger" || !component.enabled) {
           return [];
@@ -1037,6 +1096,7 @@ function XriftRuntimeInteractionTriggers({ result }: { result: XriftLoadResult }
             <XriftInteractionTriggerRuntime
               key={`${entity.id}:${component.id}`}
               entityId={entity.id}
+              {...(grabEntityId ? { grabEntityId } : {})}
               graph={component.graph}
               componentId={component.id}
               order={order}
@@ -1087,6 +1147,7 @@ function XriftRuntimeWrappersAndScripts({
     let scriptCount = 0;
     if (!scene) return { mounted, scriptCount };
     const urls = runtimeScriptAssetUrls(result);
+    const grabSources = resolveRuntimeGrabSources(result);
     const resolveEntity = (entityId: string) => result.entities.get(entityId) ?? null;
     const visited = new Set<string>();
     const visit = (entityId: string, scope: ReactNode[], active: boolean) => {
@@ -1157,6 +1218,7 @@ function XriftRuntimeWrappersAndScripts({
             <XriftRuntimeEntityWrapper
               entityId={entity.id}
               official={official}
+              grabUsage={grabSources.usageBySource.get(entity.id)}
               scripts={wrapping}
             >
               <primitive object={visual} />
@@ -1206,11 +1268,14 @@ function XriftRuntimeWrappersAndScripts({
 function XriftRuntimeEntityWrapper({
   entityId,
   official,
+  grabUsage,
   scripts,
   children,
 }: {
   entityId: string;
   official: readonly RuntimeOfficialWrapperComponent[];
+  /** What the graphs listening to this Entity's Grabbable need from it. */
+  grabUsage?: XriftGrabEventUsage;
   scripts: readonly ReactElement[];
   children: ReactNode;
 }) {
@@ -1219,7 +1284,11 @@ function XriftRuntimeEntityWrapper({
     children,
   );
   return official.length > 0 ? (
-    <XriftRuntimeOfficialWrappers components={official} entityId={entityId}>
+    <XriftRuntimeOfficialWrappers
+      components={official}
+      entityId={entityId}
+      grabUsage={grabUsage}
+    >
       {wrapped}
     </XriftRuntimeOfficialWrappers>
   ) : wrapped;

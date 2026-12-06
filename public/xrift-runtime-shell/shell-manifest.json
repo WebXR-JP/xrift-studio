@@ -1,6 +1,6 @@
 {
-  "version": "0074881a3521",
-  "runtimeContract": "2026-12-07-collision-only-mesh-v1",
+  "version": "79532d19b812",
+  "runtimeContract": "2026-12-07-grab-events-v1",
   "cliVersion": "0.26.0",
   "worldComponentsVersion": "0.74.0",
   "entry": "remoteEntry.js",
@@ -23,8 +23,8 @@
   },
   "files": [
     "GLTFLoader-DYixZ5En.js",
-    "__federation_expose_Item-DoRMLs7b.js",
-    "__federation_expose_World-CG4rRdPe.js",
+    "__federation_expose_Item-B4Juti8_.js",
+    "__federation_expose_World-mGOAyHdu.js",
     "__federation_expose_XriftScriptModule_pmndrs-uikit-DjIsqCdF.js",
     "__federation_expose_XriftScriptModule_react-DDGan7BB.js",
     "__federation_expose_XriftScriptModule_react-jsx-runtime-DruSQuS5.js",
@@ -33,7 +33,7 @@
     "__federation_expose_XriftScriptModule_react-three-rapier-1-0K_QiX.js",
     "__federation_expose_XriftScriptModule_react-three-uikit-_R6wkG44.js",
     "__federation_expose_XriftScriptModule_three-BtS2KqZk.js",
-    "__federation_expose_XriftScriptModule_xrift-script-Dio-UfI3.js",
+    "__federation_expose_XriftScriptModule_xrift-script-CQbpeNF_.js",
     "__federation_expose_XriftScriptModule_xrift-world-components-BRxo-wdD.js",
     "__federation_fn_import-DoFQjxz0.js",
     "__federation_shared_three/addons/loaders/DRACOLoader.js-QdchcLj6.js",
@@ -45,9 +45,9 @@
     "draco_decoder-fzg4nYZr.js",
     "draco_wasm_wrapper-DxJM36Ib.js",
     "draco_wasm_wrapper-fZCQGLGb.js",
-    "index-Bn3TncUW.js",
+    "index-BXldRFGs.js",
     "interactable-6MYRqISZ.js",
-    "interaction-trigger-runtime-Bhmk9ttD.js",
+    "interaction-trigger-runtime-CZYUphQw.js",
     "material-extension-DmVo13iB.js",
     "preload-helper-Dea3Szod.js",
     "rapier-BEkZi1Ii.js",
@@ -71,14 +71,14 @@
     "GLTFLoader-DYixZ5En.js": [
       "__federation_fn_import-DoFQjxz0.js"
     ],
-    "__federation_expose_Item-DoRMLs7b.js": [
+    "__federation_expose_Item-B4Juti8_.js": [
       "__federation_fn_import-DoFQjxz0.js",
-      "index-Bn3TncUW.js",
+      "index-BXldRFGs.js",
       "xrift-world-scripts.js"
     ],
-    "__federation_expose_World-CG4rRdPe.js": [
+    "__federation_expose_World-mGOAyHdu.js": [
       "__federation_fn_import-DoFQjxz0.js",
-      "index-Bn3TncUW.js",
+      "index-BXldRFGs.js",
       "xrift-world-scripts.js"
     ],
     "__federation_expose_XriftScriptModule_pmndrs-uikit-DjIsqCdF.js": [
@@ -105,9 +105,9 @@
     "__federation_expose_XriftScriptModule_three-BtS2KqZk.js": [
       "__federation_fn_import-DoFQjxz0.js"
     ],
-    "__federation_expose_XriftScriptModule_xrift-script-Dio-UfI3.js": [
+    "__federation_expose_XriftScriptModule_xrift-script-CQbpeNF_.js": [
       "interactable-6MYRqISZ.js",
-      "interaction-trigger-runtime-Bhmk9ttD.js",
+      "interaction-trigger-runtime-CZYUphQw.js",
       "seat-MloJAyqT.js"
     ],
     "__federation_expose_XriftScriptModule_xrift-world-components-BRxo-wdD.js": [
@@ -126,13 +126,13 @@
     "draco_decoder-fzg4nYZr.js": [],
     "draco_wasm_wrapper-DxJM36Ib.js": [],
     "draco_wasm_wrapper-fZCQGLGb.js": [],
-    "index-Bn3TncUW.js": [
+    "index-BXldRFGs.js": [
       "GLTFLoader-DYixZ5En.js",
       "__federation_fn_import-DoFQjxz0.js",
       "__federation_shared_three/addons/loaders/DRACOLoader.js-QdchcLj6.js",
       "__federation_shared_three/addons/loaders/KTX2Loader.js-dV-64M-I.js",
       "interactable-6MYRqISZ.js",
-      "interaction-trigger-runtime-Bhmk9ttD.js",
+      "interaction-trigger-runtime-CZYUphQw.js",
       "material-extension-DmVo13iB.js",
       "preload-helper-Dea3Szod.js",
       "troika-three-text.esm-DALX7ye4.js"
@@ -140,7 +140,7 @@
     "interactable-6MYRqISZ.js": [
       "__federation_fn_import-DoFQjxz0.js"
     ],
-    "interaction-trigger-runtime-Bhmk9ttD.js": [
+    "interaction-trigger-runtime-CZYUphQw.js": [
       "__federation_fn_import-DoFQjxz0.js"
     ],
     "material-extension-DmVo13iB.js": [
@@ -182,7 +182,7 @@
       "__federation_expose_XriftScriptModule_three-BtS2KqZk.js"
     ],
     "xrift-script-env-xrift-script.js": [
-      "__federation_expose_XriftScriptModule_xrift-script-Dio-UfI3.js"
+      "__federation_expose_XriftScriptModule_xrift-script-CQbpeNF_.js"
     ],
     "xrift-script-env-xrift-world-components.js": [
       "__federation_expose_XriftScriptModule_xrift-world-components-BRxo-wdD.js"

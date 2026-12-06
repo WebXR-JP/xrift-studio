@@ -3,6 +3,7 @@ import {
   findInteractionTriggerTarget,
   getXriftInteractionProperty,
   type InteractivityDryRun,
+  type InteractivityDryRunEntry,
   type InteractivityScheduleEntry,
   type InteractionTriggerTargetEntity,
 } from "../../lib/visual-editor";
@@ -21,6 +22,25 @@ import {
  */
 
 export const INTERACTIVITY_TIMELINE_HORIZONS: readonly number[] = [30, 60, 120, 300];
+
+/**
+ * The entry points a run can start from, named as the nodes are.
+ *
+ * A graph on an item usually has no `event/onStart` and no press at all: it
+ * waits to be picked up. Offering only those two would leave the timeline with
+ * nothing to show for the graph an item is most likely to carry.
+ */
+export const INTERACTIVITY_TIMELINE_ENTRIES: readonly {
+  value: InteractivityDryRunEntry;
+  label: string;
+}[] = [
+  { value: "start", label: "On Start" },
+  { value: "interact", label: "On Interact" },
+  { value: "grab", label: "On Grab" },
+  { value: "release", label: "On Release" },
+  { value: "use-start", label: "On Use Start" },
+  { value: "use-end", label: "On Use End" },
+];
 
 type TimelineTone = "animation" | "property" | "event" | "log";
 
@@ -217,12 +237,12 @@ export function InteractivityTimeline({
 }: {
   /** Result of running the graph forward, computed by the editor. */
   run: InteractivityDryRun;
-  entryPoint: "start" | "interact";
+  entryPoint: InteractivityDryRunEntry;
   horizonSeconds: number;
   playheadSeconds: number;
   triggerTargets: readonly InteractionTriggerTargetEntity[];
   selectedNodeIndex: number | null;
-  onEntryPointChange: (entry: "start" | "interact") => void;
+  onEntryPointChange: (entry: InteractivityDryRunEntry) => void;
   onHorizonChange: (seconds: number) => void;
   onPlayheadChange: (seconds: number) => void;
   onSelectNode: (nodeIndex: number) => void;
@@ -249,13 +269,20 @@ export function InteractivityTimeline({
           <select
             value={entryPoint}
             onChange={(event) =>
-              onEntryPointChange(event.target.value === "interact" ? "interact" : "start")
+              onEntryPointChange(
+                INTERACTIVITY_TIMELINE_ENTRIES.find(
+                  (entry) => entry.value === event.target.value,
+                )?.value ?? "start",
+              )
             }
             className="h-6 rounded border border-slate-700 bg-slate-900 px-1 text-[10px] text-slate-200"
             aria-label="タイムラインの起点"
           >
-            <option value="start">On Start</option>
-            <option value="interact">On Interact</option>
+            {INTERACTIVITY_TIMELINE_ENTRIES.map((entry) => (
+              <option key={entry.value} value={entry.value}>
+                {entry.label}
+              </option>
+            ))}
           </select>
         </label>
         <label className="flex items-center gap-1 text-[10px] text-slate-400">

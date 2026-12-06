@@ -26,11 +26,13 @@ export type {
 export { InteractivityEngine } from "./interactivity/engine.js";
 export {
   INTERACTIVITY_EXECUTED_OPERATIONS,
+  INTERACTIVITY_PLAYER_ENTRY_OPERATIONS,
   INTERACTIVITY_VALUE_OPERATIONS,
 } from "./interactivity/engine.js";
 export { dryRunInteractivityGraph } from "./interactivity/schedule.js";
 export type {
   InteractivityDryRun,
+  InteractivityDryRunEntry,
   InteractivityDryRunOptions,
   InteractivityScheduleEntry,
 } from "./interactivity/schedule.js";
@@ -78,6 +80,12 @@ const HOST_DEPENDENT_OPERATIONS: ReadonlySet<string> = new Set([
   "animation/stopAt",
   "event/send",
   "xrift/onInteract",
+  // The four `Grabbable` callbacks: the interpreter runs them, but only an
+  // Entity that a player can actually pick up ever fires one.
+  "xrift/onGrab",
+  "xrift/onRelease",
+  "xrift/onUseStart",
+  "xrift/onUseEnd",
   "xrift/setProperty",
   "xrift/toggleProperty",
 ]);

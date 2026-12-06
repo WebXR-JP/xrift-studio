@@ -266,6 +266,7 @@ import {
   writeInteractivityNodePosition,
   xriftInteractionEnumIndex,
   XRIFT_INTERACTION_OPERATIONS,
+  isXriftGrabEventKind,
   type InteractivityScheduleEntry,
   type KhrInteractivityGraph,
   type KhrInteractivityJsonValue,
@@ -273,7 +274,12 @@ import {
   type XriftInteractionTargetKind,
 } from "./interactivity-graph";
 import {
+  findGrabSourceEntityId,
+  hasEnabledInteractable,
+} from "./interaction-trigger-grab";
+import {
   createModelAnimationGraphExtension,
+  getInteractivityRecipeEventKinds,
   RUNNABLE_INTERACTIVITY_RECIPES,
   type InteractivityRecipe,
 } from "./interactivity-recipes";
@@ -6517,17 +6523,18 @@ function listInteractivityOperations(
  * Interactable, and that is the step an author most often misses.
  */
 function recipeUsesInteract(recipe: InteractivityRecipe): boolean {
-  const extension = createDefaultKhrInteractivityExtension();
-  const graph = extension.graphs[0] as KhrInteractivityGraph;
-  graph.nodes = [];
-  graph.declarations = [];
-  graph.types = [];
-  recipe.build(graph, { x: 0, y: 0 }, 0);
-  return (graph.nodes ?? []).some(
-    (node) =>
-      graph.declarations?.[node.declaration]?.op ===
-      XRIFT_INTERACTION_OPERATIONS.onInteract,
-  );
+  return getInteractivityRecipeEventKinds(recipe).includes("interact");
+}
+
+/**
+ * Whether a recipe's graph reacts to the Entity being held, released or used.
+ *
+ * The counterpart of `recipeUsesInteract` for an item: such a graph is inert
+ * until the official Grabbable picks the Entity up, and a held object cannot be
+ * pressed, so an Interactable is not what it needs.
+ */
+function recipeUsesGrab(recipe: InteractivityRecipe): boolean {
+  return getInteractivityRecipeEventKinds(recipe).some(isXriftGrabEventKind);
 }
 
 function listInteractivityRecipes(
@@ -6544,6 +6551,7 @@ function listInteractivityRecipes(
         // so a client cannot pick a chain that lands looking right and then
         // does nothing.
         usesInteract: recipeUsesInteract(recipe),
+        usesGrab: recipeUsesGrab(recipe),
         needsMaterial: recipe.needsMaterial === true,
       })),
     },
@@ -6611,8 +6619,10 @@ function applyInteractivityRecipe(
 
   let scene = context.bundle.scene;
   const usesInteract = recipeUsesInteract(recipe);
+  const usesGrab = recipeUsesGrab(recipe);
   let attached = false;
   let interactableAdded = false;
+  let grabbableAdded = false;
   if (entityId) {
     const trigger = addEditorComponent(
       scene,
@@ -6643,8 +6653,33 @@ function applyInteractivityRecipe(
         scene = interactable.scene;
       }
     }
+    // A Grabbable on a parent already picks this Entity up - that is how
+    // Studio's own item is built - so one is added only when nothing at or
+    // above the Entity can be held.
+    if (usesGrab && findGrabSourceEntityId(scene, entityId) === null) {
+      const grabbable = addEditorComponent(
+        scene,
+        added.manifest,
+        entityId,
+        XRIFT_COMPONENT_SCHEMA_IDS.grabbable,
+        context.bundle.project.projectKind,
+      );
+      grabbableAdded = grabbable.added;
+      scene = grabbable.scene;
+    }
     scene = syncInteractionTriggerReferences(scene, added.manifest);
   }
+
+  // Read back from the Scene that will be saved, not from what was added. An
+  // official Component that is present but switched off reports nothing, and
+  // that is the one case the steps above leave unfinished: the client must not
+  // be told the graph is ready when nobody can press or hold the Entity.
+  const pressable =
+    !usesInteract ||
+    (entityId ? hasEnabledInteractable(scene.entities[entityId]) : false);
+  const holdable =
+    !usesGrab ||
+    (entityId ? findGrabSourceEntityId(scene, entityId) !== null : false);
 
   const bundle = touchProject(context, {
     ...context.bundle,
@@ -6670,13 +6705,19 @@ function applyInteractivityRecipe(
       attached,
       interactableAdded,
       usesInteract,
+      grabbableAdded,
+      usesGrab,
       // What is still missing, in the words the editor's own setup panel uses.
-      readyToRun: entityId ? attached : false,
-      nextStep: entityId
-        ? attached
-          ? "動作確認で確認できます"
-          : "Entityへ付けられませんでした。add_componentでinteraction.triggerを付けてください"
-        : "entityIdを指定するか、add_componentでinteraction.triggerを付けてください",
+      readyToRun: entityId ? attached && pressable && holdable : false,
+      nextStep: !entityId
+        ? "entityIdを指定するか、add_componentでinteraction.triggerを付けてください"
+        : !attached
+          ? "Entityへ付けられませんでした。add_componentでinteraction.triggerを付けてください"
+          : !pressable
+            ? "EntityのInteractableが無効になっています。有効にすると押して実行できます"
+            : !holdable
+              ? "Entityと親のGrabbableが無効になっています。有効にすると掴んで実行できます"
+              : "動作確認で確認できます",
       extension,
     },
     activity: entityId
@@ -7574,12 +7615,24 @@ function configureInteractivityTriggerActionTool(
     }
     componentIdArgument = argumentsValue.componentId.trim();
   }
+  if (
+    argumentsValue.targetKind !== undefined &&
+    typeof argumentsValue.targetKind !== "string"
+  ) {
+    invalidArgument("targetKind", "string");
+  }
+  const targetKindArgument = optionalString(argumentsValue.targetKind);
   const entityId = optionalString(argumentsValue.entityId) ?? current?.entityId ?? "";
   const componentId = componentIdArgument ?? current?.componentId ?? "";
   const property = optionalString(argumentsValue.property) ?? current?.property ?? "";
-  const retargeted =
+  // Naming an Entity or a Component points the action somewhere; a property or
+  // a kind alone changes what it writes on the row it already has.
+  const repointed =
     optionalString(argumentsValue.entityId) !== undefined ||
-    componentIdArgument !== undefined ||
+    componentIdArgument !== undefined;
+  const retargeted =
+    repointed ||
+    targetKindArgument !== undefined ||
     optionalString(argumentsValue.property) !== undefined;
 
   const targets = collectInteractionTriggerTargets(context.bundle.scene, context.bundle.assets);
@@ -7594,9 +7647,54 @@ function configureInteractivityTriggerActionTool(
       },
     );
   }
-  const targetComponent = targetEntity.components.find(
+  // A component id does not always name one row: the Entity itself, Animation
+  // and every Component row of「このグラフが付いたEntity」carry an empty one.
+  // Taking the first match made each of those the Entity itself, so `playback`
+  // on the graph's own Entity was refused as a property the Entity does not
+  // have.
+  //
+  // `targetKind` names the row outright. Without it, an action that is not
+  // pointed elsewhere keeps the row it already writes to, and otherwise the
+  // property says which of the rows sharing that id is meant: the Entity's own
+  // row when it has one by that name, as an empty id has always meant, or else
+  // the only row that does. A name only Components share is refused instead.
+  // `color` on the graph's own Entity is its Light, its particles, its Text or
+  // its Image, and picking one would save a graph that does nothing on an
+  // Entity holding another of them.
+  const sameId = targetEntity.components.filter(
     (candidate) => candidate.componentId === componentId,
   );
+  const withProperty = sameId.filter((candidate) =>
+    candidate.properties.some((entry) => entry.name === property),
+  );
+  const currentRow =
+    current && current.entityId === entityId && current.componentId === componentId
+      ? sameId.find((candidate) => candidate.targetKind === current.targetKind)
+      : undefined;
+  let targetComponent: (typeof sameId)[number] | undefined;
+  if (targetKindArgument !== undefined) {
+    targetComponent = sameId.find(
+      (candidate) => candidate.targetKind === targetKindArgument,
+    );
+  } else if (!repointed && currentRow && withProperty.includes(currentRow)) {
+    targetComponent = currentRow;
+  } else {
+    const ownRow = withProperty.find((candidate) => candidate.targetKind === "entity");
+    if (!ownRow && withProperty.length > 1) {
+      throw new XriftMcpEditorToolError(
+        "TARGET_KIND_REQUIRED",
+        "同じ名前のプロパティを持つ対象が複数あります。targetKindで対象を指定してください",
+        {
+          entityId,
+          componentId,
+          property,
+          targetKinds: withProperty.map((candidate) => candidate.targetKind),
+        },
+      );
+    }
+    targetComponent =
+      ownRow ?? withProperty[0] ?? (repointed ? undefined : currentRow) ?? sameId[0];
+  }
   if (!targetComponent) {
     throw new XriftMcpEditorToolError(
       "TARGET_COMPONENT_NOT_FOUND",
@@ -7604,9 +7702,14 @@ function configureInteractivityTriggerActionTool(
       {
         entityId,
         componentId,
+        ...(targetKindArgument === undefined ? {} : { targetKind: targetKindArgument }),
         availableComponentIds: targetEntity.components.map(
           (candidate) => candidate.componentId,
         ),
+        availableComponents: targetEntity.components.map((candidate) => ({
+          componentId: candidate.componentId,
+          targetKind: candidate.targetKind,
+        })),
       },
     );
   }
@@ -7849,6 +7952,10 @@ function simulateInteractivityAsset(
   const entry = requiredEnum(argumentsValue.entry ?? "start", "entry", [
     "start",
     "interact",
+    "grab",
+    "release",
+    "use-start",
+    "use-end",
   ] as const);
   const run = dryRunInteractivityGraph(asset.extension, {
     graphIndex,

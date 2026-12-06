@@ -1,5 +1,5 @@
 import { importShared } from './__federation_fn_import-DoFQjxz0.js';
-import { a3 as HDRLoader, a4 as EXRLoader, a5 as InteractivityEngine, a6 as INTERACTIVITY_EXECUTED_OPERATIONS, a7 as INTERACTIVITY_VALUE_OPERATIONS, a8 as XRIFT_PLAYER_RUNTIME_USER_DATA_KEY, a9 as XRIFT_INSTANCE_STATE_RUNTIME_USER_DATA_KEY, v as XriftShadowMapSettings, aa as createXriftAnimationRuntimeBridge, ab as XRIFT_ANIMATION_RUNTIME_USER_DATA_KEY, t as XriftScriptParticleEmitter, p as XriftAudioSource, q as XriftInteractionTriggerRuntime, ac as XriftSceneRuntime, u as XriftScriptRoot, T as isCompiledScript, r as XriftScriptHost, K as emitXriftInteraction } from './interaction-trigger-runtime-Bhmk9ttD.js';
+import { ae as HDRLoader, af as EXRLoader, ag as InteractivityEngine, ah as INTERACTIVITY_EXECUTED_OPERATIONS, ai as INTERACTIVITY_VALUE_OPERATIONS, aj as XRIFT_PLAYER_RUNTIME_USER_DATA_KEY, ak as XRIFT_INSTANCE_STATE_RUNTIME_USER_DATA_KEY, y as XriftShadowMapSettings, al as createXriftAnimationRuntimeBridge, am as XRIFT_ANIMATION_RUNTIME_USER_DATA_KEY, w as XriftScriptParticleEmitter, s as XriftAudioSource, t as XriftInteractionTriggerRuntime, an as XriftSceneRuntime, x as XriftScriptRoot, $ as isCompiledScript, a7 as resolveXriftGrabSources, u as XriftScriptHost, P as emitXriftInteraction, O as emitXriftGrabHold } from './interaction-trigger-runtime-CZYUphQw.js';
 import { X as XriftInteractable } from './interactable-6MYRqISZ.js';
 import { _ as __vitePreload } from './preload-helper-Dea3Szod.js';
 import { G as GLTFLoader, c as clone } from './GLTFLoader-DYixZ5En.js';
@@ -13955,6 +13955,19 @@ function asRecord$1(value) {
  *
  * Randomness is seeded so two runs of the same graph produce the same report.
  */
+/**
+ * The entry operation each player-driven dry run fires.
+ *
+ * Spelled out here rather than imported from the trigger module: the dry run
+ * sits below it, and the fixtures hold the two tables to each other.
+ */
+const DRY_RUN_ENTRY_OPERATIONS = {
+    interact: "xrift/onInteract",
+    grab: "xrift/onGrab",
+    release: "xrift/onRelease",
+    "use-start": "xrift/onUseStart",
+    "use-end": "xrift/onUseEnd",
+};
 const DEFAULT_HORIZON_SECONDS = 120;
 const DEFAULT_STEP_SECONDS = 1 / 30;
 const MAX_STEPS = 20000;
@@ -14044,12 +14057,9 @@ function dryRunInteractivityGraph(extension, options = {}) {
         ...(options.readPointer ? { readPointer: options.readPointer } : {}),
     };
     engine = new InteractivityEngine(extension, host, options);
-    if (options.entry === "interact") {
-        engine.start();
-        engine.interact();
-    }
-    else {
-        engine.start();
+    engine.start();
+    if (options.entry && options.entry !== "start") {
+        engine.runEntry(DRY_RUN_ENTRY_OPERATIONS[options.entry]);
     }
     const needsFrames = engine.usesTick;
     let steps = 0;
@@ -14098,6 +14108,12 @@ const HOST_DEPENDENT_OPERATIONS = new Set([
     "animation/stopAt",
     "event/send",
     "xrift/onInteract",
+    // The four `Grabbable` callbacks: the interpreter runs them, but only an
+    // Entity that a player can actually pick up ever fires one.
+    "xrift/onGrab",
+    "xrift/onRelease",
+    "xrift/onUseStart",
+    "xrift/onUseEnd",
     "xrift/setProperty",
     "xrift/toggleProperty",
 ]);
@@ -16164,6 +16180,29 @@ function createRuntimeSkyGeometry(projection) {
     }
     return new SphereGeometry(1, 32, 20);
 }
+/**
+ * Which `Grabbable` each Interaction Trigger listens to, read off the manifest.
+ *
+ * The same resolution Studio's Play and the generated code use, fed with the
+ * manifest's own Entities, so a graph that answered a pick-up while authoring
+ * answers the same pick-up here.
+ */
+function resolveRuntimeGrabSources(result) {
+    const scene = result.manifest.scenes[result.manifest.entryScene];
+    return resolveXriftGrabSources(Object.values(scene?.entities ?? {}).map((entity) => ({
+        id: entity.id,
+        parentId: entity.parentId,
+        grabbable: entity.components.some((component) => component.type === "xrift-component" &&
+            component.enabled &&
+            component.schemaId === "xrift.grabbable" &&
+            // The official prop: a Grabbable switched off cannot be picked up,
+            // so it is not what carries the Entities underneath it.
+            component.properties.enabled !== false),
+        graphs: entity.components.flatMap((component) => component.type === "interaction-trigger" && component.enabled
+            ? [component.graph]
+            : []),
+    })));
+}
 function collectRuntimeOfficialComponentTargets(result) {
     const targets = {
         skyboxes: [],
@@ -16283,7 +16322,7 @@ function XriftRuntimeOfficialComponentAdapters({ result, }) {
     });
     return (_jsxs(_Fragment, { children: [targets.mirrors.map((anchor) => (_jsx(Fragment, { children: createPortal(_jsx(Mirror, { ...anchor.userData.xriftMirrorProps }), anchor) }, anchor.uuid))), targets.leaves.map((target) => (_jsx(Fragment, { children: createPortal(_jsx(XriftRuntimeOfficialLeaves, { components: target.components }), target.target) }, `leaf:${target.key}`)))] }));
 }
-function XriftRuntimeOfficialWrappers({ components, entityId, children, }) {
+function XriftRuntimeOfficialWrappers({ components, entityId, grabUsage, children, }) {
     const [grabbableTransforms, setGrabbableTransforms] = useState(() => Object.fromEntries(components
         .filter((component) => component.schemaId === "xrift.grabbable")
         .map((component) => [component.id, parseRuntimeGrabbableTransform(component.properties.transform)])));
@@ -16317,7 +16356,17 @@ function XriftRuntimeOfficialWrappers({ components, entityId, children, }) {
                 sync: booleanOr(properties.sync, true),
                 enabled: booleanOr(properties.enabled, true),
             };
-            return (_jsx(Grabbable, { ...props, onMove: (next) => setGrabbableTransforms((current) => ({ ...current, [id]: next })), children: children }));
+            return (_jsx(Grabbable, { ...props, onMove: (next) => setGrabbableTransforms((current) => ({ ...current, [id]: next })), ...(grabUsage?.hold
+                    ? {
+                        onGrab: (event) => emitXriftGrabHold(entityId, "grab", event),
+                        onRelease: (event) => emitXriftGrabHold(entityId, "release", event),
+                    }
+                    : {}), ...(grabUsage?.use
+                    ? {
+                        onUseStart: () => emitXriftInteraction(entityId, "use-start"),
+                        onUseEnd: () => emitXriftInteraction(entityId, "use-end"),
+                    }
+                    : {}), children: children }));
         }
         if (component.schemaId === "xrift.seat") {
             const props = properties;
@@ -16439,16 +16488,18 @@ function XriftRuntimeInteractionTriggers({ result }) {
     const triggers = useMemo(() => {
         if (!scene)
             return [];
+        const grabSources = resolveRuntimeGrabSources(result);
         return Object.values(scene.entities).flatMap((entity) => {
             const target = result.entities.get(entity.id);
             if (!target)
                 return [];
+            const grabEntityId = grabSources.sourceByEntity.get(entity.id);
             return entity.components.flatMap((component, order) => {
                 if (component.type !== "interaction-trigger" || !component.enabled) {
                     return [];
                 }
                 return [
-                    _jsx(Fragment, { children: createPortal(_jsx(XriftInteractionTriggerRuntime, { entityId: entity.id, graph: component.graph, componentId: component.id, order: order }, `${entity.id}:${component.id}`), target) }, `${entity.id}:${component.id}`),
+                    _jsx(Fragment, { children: createPortal(_jsx(XriftInteractionTriggerRuntime, { entityId: entity.id, ...(grabEntityId ? { grabEntityId } : {}), graph: component.graph, componentId: component.id, order: order }, `${entity.id}:${component.id}`), target) }, `${entity.id}:${component.id}`),
                 ];
             });
         });
@@ -16481,6 +16532,7 @@ function XriftRuntimeWrappersAndScripts({ result, modules, }) {
         if (!scene)
             return { mounted, scriptCount };
         const urls = runtimeScriptAssetUrls(result);
+        const grabSources = resolveRuntimeGrabSources(result);
         const resolveEntity = (entityId) => result.entities.get(entityId) ?? null;
         const visited = new Set();
         const visit = (entityId, scope, active) => {
@@ -16531,7 +16583,7 @@ function XriftRuntimeWrappersAndScripts({ result, modules, }) {
                 const visual = runtimeWrapperVisualRoot(target, entity.id);
                 const held = [];
                 inner = held;
-                scope.push(_jsx(Fragment, { children: createPortal(_jsxs(XriftRuntimeEntityWrapper, { entityId: entity.id, official: official, scripts: wrapping, children: [_jsx("primitive", { object: visual }), held] }), target) }, `wrap:${entity.id}`));
+                scope.push(_jsx(Fragment, { children: createPortal(_jsxs(XriftRuntimeEntityWrapper, { entityId: entity.id, official: official, grabUsage: grabSources.usageBySource.get(entity.id), scripts: wrapping, children: [_jsx("primitive", { object: visual }), held] }), target) }, `wrap:${entity.id}`));
             }
             if (target) {
                 for (const host of appended) {
@@ -16567,9 +16619,9 @@ function XriftRuntimeWrappersAndScripts({ result, modules, }) {
  * One Entity's wrappers around what it holds: its official wrappers outside,
  * then its wrapping Scripts in Component order, the first outermost.
  */
-function XriftRuntimeEntityWrapper({ entityId, official, scripts, children, }) {
+function XriftRuntimeEntityWrapper({ entityId, official, grabUsage, scripts, children, }) {
     const wrapped = scripts.reduceRight((content, host) => cloneElement(host, undefined, content), children);
-    return official.length > 0 ? (_jsx(XriftRuntimeOfficialWrappers, { components: official, entityId: entityId, children: wrapped })) : wrapped;
+    return official.length > 0 ? (_jsx(XriftRuntimeOfficialWrappers, { components: official, entityId: entityId, grabUsage: grabUsage, children: wrapped })) : wrapped;
 }
 /**
  * Whether `XriftRuntimeInteractionTriggers` mounts anything, and with it the

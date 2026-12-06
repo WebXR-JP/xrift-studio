@@ -619,7 +619,7 @@ XRift 固有の `Component` には `xrift.*` 名前空間と明示的なワー�
 Registry が型付きで扱う XRift Component は次の 16 種とする: `Interactable`、`Grabbable`、`Seat`、`Mirror`、`Skybox`、`VideoScreen`、`VideoPlayer`、`LiveVideoPlayer`、`Video180Sphere`、`ScreenShareDisplay`、`SpawnPoint`、`TextInput`、`TagBoard`、`EntryLogBoard`、`Portal`、`BillboardY`。
 
 - Props の定義は [公式 API リファレンス](https://docs.xrift.net/world-components/components/) ではなく、実際にステージング環境へインストールされる `@xrift/world-components` の公開エクスポートを基準とする。対象バージョンは `src/lib/xrift-cli.ts` の `COMPILER_WORLD_COMPONENTS_PACKAGE_SPEC` を単一の宣言箇所とし、`package.json` とワールド実行環境シェルの三箇所が一致することを `pnpm cli:test`（`scripts/check-world-components-alignment.mjs`）で強制する。
-- 生成コードでは、たとえば `VideoScreen` に必須の `id` と任意の `url` を出力し、`sync` は `VideoPlayer` ではなく `LiveVideoPlayer` にだけ出力する。`Grabbable` は `sync` と離した位置の共有、`Seat` は座面の姿勢と `exitOffset` を出力し、`onUseStart` / `onControlInput` などの実行時コールバックはドキュメントへ保存しない。
+- 生成コードでは、たとえば `VideoScreen` に必須の `id` と任意の `url` を出力し、`sync` は `VideoPlayer` ではなく `LiveVideoPlayer` にだけ出力する。`Grabbable` は `sync` と離した位置の共有、`Seat` は座面の姿勢と `exitOffset` を出力し、`onUseStart` / `onControlInput` などの実行時コールバックはドキュメントへ保存しない。`Grabbable` の `onGrab`・`onRelease`・`onUseStart`・`onUseEnd` は、Node Graph が待っているものだけを固定の形で出力する（[プレイヤーの操作を受ける入口](./KHR_INTERACTIVITY_EDITOR.md#プレイヤーの操作を受ける入口)）。
 - `EntryLogBoard` の入れ子になった部分オブジェクトは JSON オブジェクトとしてスキーマ検証し、関数型の `formatTimestamp` / `onJoin` / `onLeave` はビジュアルドキュメントにコードを保存せずパッケージの既定動作へ委ねる。`Interactable` の必須 `onInteract` は固定の no-op アダプターを生成し、任意コードをドキュメントから注入しない。
 - `DevEnvironment` はローカル起動用ラッパーであり、シーン編集用 `Component` にはしない。Box / メッシュのコライダーは `@xrift/world-components` のエクスポートではなく Rapier の物理コンポーネントとして、汎用コライダー Registry とコンパイラーアダプターで扱う。
 

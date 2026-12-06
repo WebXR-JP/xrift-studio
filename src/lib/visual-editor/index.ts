@@ -37,6 +37,7 @@ export * from "./model-collider-bake";
 export * from "./model-decimation";
 export * from "./model-optimization";
 export * from "./model-thumbnail";
+export * from "./interaction-trigger-grab";
 export * from "./interaction-trigger-targets";
 export * from "./interactivity-graph";
 export * from "./interactivity-recipes";

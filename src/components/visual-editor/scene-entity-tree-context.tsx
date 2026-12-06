@@ -23,6 +23,7 @@ import type {
   AssetManifest,
   SceneGizmoSettings,
   TransformPatch,
+  XriftGrabSources,
 } from "../../lib/visual-editor";
 import type {
   SceneViewportDisplayMode,
@@ -40,6 +41,11 @@ export type SceneEntityTreeShared = {
   projectPath?: string;
   editable: boolean;
   playing: boolean;
+  /**
+   * Which `Grabbable` each Entity's Node Graph hears grab events from. Empty
+   * outside Play, where no graph runs.
+   */
+  grabSources: XriftGrabSources;
   physicsEnabled: boolean;
   transformMode: TransformMode;
   transformSpace: TransformSpace;

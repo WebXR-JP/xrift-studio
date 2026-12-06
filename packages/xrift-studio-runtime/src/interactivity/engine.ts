@@ -134,8 +134,28 @@ export const INTERACTIVITY_EXECUTED_OPERATIONS: ReadonlySet<string> = new Set([
   "animation/stopAt",
   "debug/log",
   "xrift/onInteract",
+  "xrift/onGrab",
+  "xrift/onRelease",
+  "xrift/onUseStart",
+  "xrift/onUseEnd",
   "xrift/setProperty",
   "xrift/toggleProperty",
+]);
+
+/**
+ * Entry points a player fires, rather than the clock or another graph.
+ *
+ * The engine does not decide when any of these happen: the host does, by
+ * calling {@link InteractivityEngine.runEntry} when its own `Interactable` or
+ * `Grabbable` reports the event. Naming them here is what keeps a caller from
+ * using that method to jump into the middle of a flow.
+ */
+export const INTERACTIVITY_PLAYER_ENTRY_OPERATIONS: ReadonlySet<string> = new Set([
+  "xrift/onInteract",
+  "xrift/onGrab",
+  "xrift/onRelease",
+  "xrift/onUseStart",
+  "xrift/onUseEnd",
 ]);
 
 /**
@@ -495,14 +515,26 @@ export class InteractivityEngine {
     }
   }
 
-  /** Runs every interaction entry point, used by the Interaction Trigger. */
-  interact(): void {
-    if (!this.graph) return;
+  /**
+   * Runs every entry point of one player event, used by the Interaction Trigger.
+   *
+   * `op` is the entry operation itself - `xrift/onGrab` for a pick-up - so the
+   * event a host reports and the node an author placed are the same string and
+   * cannot be mapped wrongly in between. Anything that is not a player entry is
+   * ignored.
+   */
+  runEntry(op: string): void {
+    if (!this.graph || !INTERACTIVITY_PLAYER_ENTRY_OPERATIONS.has(op)) return;
     this.budget = this.activationBudget;
     for (const node of this.graph.nodes) {
-      if (node.op !== "xrift/onInteract") continue;
+      if (node.op !== op) continue;
       this.runFrom(node.index, "out");
     }
+  }
+
+  /** Runs every `xrift/onInteract`, the press of an official Interactable. */
+  interact(): void {
+    this.runEntry("xrift/onInteract");
   }
 
   /** Drops pending work so a stopped Play session leaves nothing running. */
@@ -582,6 +614,10 @@ export class InteractivityEngine {
       case "event/onTick":
       case "event/receive":
       case "xrift/onInteract":
+      case "xrift/onGrab":
+      case "xrift/onRelease":
+      case "xrift/onUseStart":
+      case "xrift/onUseEnd":
         return this.follow(node, "out");
 
       case "event/send": {

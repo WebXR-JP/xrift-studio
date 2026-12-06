@@ -132,9 +132,17 @@ Node Inspector の値一覧は、オペレーションが宣言する全入力�
 
 `simulate_interactivity_asset` はレンダラーを使わずにグラフを実行し、アニメーションの開始・停止、プロパティ書き込みと補間時間、イベント、ログ、各ノードの初回実行時刻、および一度も到達しなかったノードを報告する。エディターのタイムラインをデータとして取得できる機能である。JSON を読むだけでは配線構造しか分からないが、シミュレーション実行によって遅延が意図どおりの時刻に着地するか、ループが一定時間内に終了するか、到達不能な分岐がないかを確認できる。ドキュメントを一切書き換えないためリビジョン指定は不要である。
 
+起点は `entry` で指定する。既定の `start` はワールドの開始を表す。`interact`、`grab`、`release`、`use-start`、`use-end` はプレイヤーの操作を表し、`event/onStart` を実行したあとで該当する入口ノードを起動する。掴んだときに動くグラフは `start` では何も起きないため、`grab` などを指定して確認する。
+
 追加パネルの「よく作るもの」レシピ一覧は、手作業の選定リストではなく自動導出としている。`RUNNABLE_INTERACTIVITY_RECIPES` は、`INTERACTIVITY_RECIPES` のうち現行ランタイムが実際に実行できるグラフを構築するものだけを抽出した一覧である。以前この一覧を一度引っ込めた原因は、Play が無視する `pointer/*` 構成のレシピが大部分を占めており、選んだのに実行時に何も起きない状態だったことにある。自動導出にすることで、あるオペレーションが実行可能になれば該当レシピが自動的に復活し、逆に非対応になれば作者が選ぶ前に一覧から外れる。
 
 インタラクション系レシピ（「押したらテレポートする」「押したら表示を切り替える」「押したら動かす」）はいずれも Entity スコープの対象を指す。レシピ生成時点では目の前のシーンが分からず、ある Entity に Audio Source が 2 つある場合どちらを狙うべきか決められないためである。`__xrift_self__` を使うことで、同じレシピをどのドアに取り付けても指し直しなしで動作させられる。
+
+`__xrift_self__` を対象にしたアクションは、Component の ID を持たない。取り付け先が決まるまで、その Entity がどの Component を持つかは分からないためである。ランタイムは、取り付け先の Entity が持っている音源やライトをそのまま使う。アニメーションも v1 から Component を持たないので、ID は空になる。この 2 つは ID が空でも設定済みとして扱う。以前は ID を必須にしていたため、実際には動くノードが「このノードと、ここから先のflowは動きません」と報告され、アクションの一覧からも外れていた。名前で指定した Entity の音源やライトは ID で区別できるので、空のままなら未設定として報告する。
+
+対象の行は、Component の ID だけでは区別できない。Entity 本体、アニメーション、`__xrift_self__` の各行は、どれも ID が空だからである。ノードの Inspector、ノードカードの要約、`configure_interactivity_trigger_action` は、アクションが記録している対象の種類（`targetKind`）で行を決める。ID だけで照合していたときは、`__xrift_self__` で「音源」を選ぶと Entity 本体の「表示」に書き換わり、レシピが作ったマテリアルのノードも Entity 本体として表示されていた。MCP から行を指定するときの決まりは [MCP_EDITOR_TOOLS.md](./MCP_EDITOR_TOOLS.md) にまとめている。
+
+掴む操作から始まるレシピ（「掴んだら色を変える」「掴んでいる間だけ光らせる」「使っている間だけ光らせる」）も同じく Entity 自身を対象にする。グラフの取り付け先が `Grabbable` に掴まれる Entity で、`Interactable` を持たない場合は、追加パネルでこれらのレシピを先頭に並べる。手に持つ物は押せないため、押す操作のレシピを先に見せると動かないグラフへ誘導してしまうからである。
 
 ### Animation belongs to the graph
 
@@ -173,10 +181,34 @@ Studio は、`KHR_interactivity` コア仕様だけでは表現できない「�
 | オペレーション | ソケット | Configuration |
 | --- | --- | --- |
 | `xrift/onInteract` | フロー `out` | なし（このグラフを持つ Entity 自身が発火元になる） |
+| `xrift/onGrab` | フロー `out` | なし（この Entity を掴む `Grabbable` が発火元になる） |
+| `xrift/onRelease` | フロー `out` | 同上 |
+| `xrift/onUseStart` | フロー `out` | 同上 |
+| `xrift/onUseEnd` | フロー `out` | 同上 |
 | `xrift/setProperty` | フロー `in`・`out`・`done`、値 `value`・`duration` | `entity`、`component`、`targetKind`、`property`、`easing`、および非数値型 2 種用の `asset` または `text` |
 | `xrift/toggleProperty` | フロー `in`・`out` | 上記と同じ 4 項目（ON/OFF プロパティ専用） |
 
 各宣言には拡張名が明記されるため、グラフは有効な `KHR_interactivity` ドキュメントのまま維持され、他ツールでも読み込みエラーにならず未知のオペレーションとして保持される。
+
+### プレイヤーの操作を受ける入口
+
+プレイヤーの操作から始まる入口は 5 つある。どれも公式 Component のコールバックを起点にしており、Studio 独自の入力処理は持たない。
+
+| ノード | 画面上の名前 | 起点になる公式コールバック | 動く画面 |
+| --- | --- | --- | --- |
+| `xrift/onInteract` | On Interact | `Interactable` の `onInteract` | 押した人 |
+| `xrift/onGrab` | On Grab | `Grabbable` の `onGrab` | 掴んだ人 |
+| `xrift/onRelease` | On Release | `Grabbable` の `onRelease` | 離した人 |
+| `xrift/onUseStart` | On Use Start | `Grabbable` の `onUseStart` | 持っている人 |
+| `xrift/onUseEnd` | On Use End | `Grabbable` の `onUseEnd` | 持っている人 |
+
+掴む操作の入口には、次の 3 つの決まりがある。
+
+- **発火元は、Entity 自身かその親のうち最も近い有効な `Grabbable` とする。** Studio が作るアイテムは親「Grab」に `Grabbable` を持ち、見た目の Entity はその子にある。色を変えるグラフは見た目の Entity に付けるため、同じ Entity の `Grabbable` だけを見ると既定のアイテムで「掴んだら」を作れない。Component がオフの場合と、`enabled` プロパティが `false` の場合は掴めないものとして扱う。解決は `resolveXriftGrabSources` の 1 か所で行い、Studio の Play、生成コード、Runtime JSON が同じ結果を使う。
+- **`onGrab` と `onRelease` は、掴んだ本人の画面だけでグラフを動かす。** 公式の `Grabbable` はこの 2 つを部屋の全員の画面で呼ぶ。そのままグラフを動かすと、切り替えの処理が人数分だけ実行されてしまう。`emitXriftGrabHold` が `isMine` を見て本人以外を除外する。全員へ反映したい変更は、ほかの入口と同じく「同じ部屋の全員に反映する」で共有する。
+- **コールバックは、グラフが待っているものだけを渡す。** `Grabbable` は `onUseStart` か `onUseEnd` を渡されると、掴んでいる間の「使う」操作を有効にする。掴んだときだけ反応するグラフで「使う」が出ないよう、`onGrab`・`onRelease` と `onUseStart`・`onUseEnd` は別々に判定する。どの入口も持たないグラフしかない `Grabbable` には何も渡さず、生成コードは従来と変わらない。
+
+入口ノードを新しく追加するときは、`XRIFT_INTERACTION_EVENT_OPERATIONS`（`interaction-trigger.ts`）、エンジンの `INTERACTIVITY_PLAYER_ENTRY_OPERATIONS`、試算の `DRY_RUN_ENTRY_OPERATIONS`（`schedule.ts`）の 3 つをそろえる。フィクスチャーがこの対応を検証している。
 
 どの Entity のどの Component のどのプロパティを書き換えるかという対象指定は構造情報であるため `configuration` に置き、書き込む値は `KHR_interactivity` の型システムで検証できるよう `value` ソケットに置く。`targetKind` を Component ID と並べて保存しているのは、シーンの元ドキュメントを持たない公開先ランタイムが単独で書き込み先を解決できるようにするためである。列挙値（Audio Source の再生状態など）は `KHR_interactivity` に文字列型がないため、オプションのインデックスとして格納する。
 
@@ -301,11 +333,33 @@ Studio 内ではビューアーが 1 人だけであり、パッケージ既定�
 
 ### グラフの取り付け
 
-Interaction Trigger Component は、Script Component の構成と同様に `interactivityAssetId` とグラフの書き込み先 Entity ID 一覧を保持する。プレイヤーからのインタラクション自体は同じ Entity に付いた公式 `Interactable` が受け取るため、`Interactable` が付いていない場合はトリガーが発火しない旨を Inspector で案内し、コンパイラでも警告を出す。
+Interaction Trigger Component は、Script Component の構成と同様に `interactivityAssetId` とグラフの書き込み先 Entity ID 一覧を保持する。プレイヤーの操作そのものは公式 Component が受け取る。押す操作は同じ Entity の `Interactable`、掴む操作は Entity 自身か親の `Grabbable` である。
+
+必要な Component がない場合は、Inspector とノードエディターで案内し、コンパイラでも警告を出す。案内する Component はグラフの入口に合わせる。
+
+| グラフの入口 | 案内する Component | コンパイラの警告 |
+| --- | --- | --- |
+| `xrift/onInteract` | `Interactable` | `interaction-trigger-without-interactable` |
+| `xrift/onGrab`・`onRelease`・`onUseStart`・`onUseEnd` | `Grabbable` | `interaction-trigger-without-grabbable` |
+
+掴む入口だけのグラフに `Interactable` を案内しないのは、手に持つ物は押せず、案内どおりに追加しても動かないためである。入口がまだないグラフでは、Entity が `Grabbable` に掴まれていて `Interactable` を持たないときに限り「掴んだとき」を既定として扱う。Node Graph が 1 つもないプロジェクトで Interaction Trigger を追加したときに作るグラフも、同じ条件で `On Grab` から始める。
 
 `update_component` の `patch.interactivityAssetId` で参照先グラフを差し替えられる。Interactivity アセット以外の ID を渡した場合は拒否し、トリガーがマテリアルなどを指してしまう事故を防ぐ。`entityReferences` は作者が直接書く項目ではなく自動導出値なのでパッチ対象には含めず、ノードエディターや MCP ツールからグラフを書き換えるたびにアクション対象を再走査して自動更新する。これにより、AI エージェントが配線したグラフが依存関係未記録のまま公開される事態を防いでいる。
 
 Play モードでは Studio が公式契約のプレイヤー側を担い、`XRiftProvider` に登録された Interactable へレイキャストを行って `userData` に格納された `onInteract` を呼び出す。公開済みワールドでは XRift プレイヤー側がそれを担い、コンパイラが `onInteract` を同じイベント発行へ接続する。トリガーによって再表示される可能性がある Entity は、初期状態が無効（非表示）であっても公開物へ出力し、Play と同じ挙動を保証する。
+
+掴む操作も同じ構成である。Play ではワールドでもアイテムでも、公式の `GrabSystem` とその掴みストアが掴む・離す・使うを扱い、`Grabbable` のコールバックを呼ぶ。アイテムの Play もサンプルフィールド上で同じプレイヤーを動かすので、掴む操作を試すための別の経路は持たない。Studio、生成コード、Runtime JSON はそのコールバックを同じ 4 行でイベント発行へつなぐ。
+
+```tsx
+onGrab={(event) => emitXriftGrabHold(entityId, "grab", event)}
+onRelease={(event) => emitXriftGrabHold(entityId, "release", event)}
+onUseStart={() => emitXriftInteraction(entityId, "use-start")}
+onUseEnd={() => emitXriftInteraction(entityId, "use-end")}
+```
+
+グラフと `Grabbable` が別の Entity にあるときは、`XriftInteractionTriggerRuntime` の `grabEntityId` に `Grabbable` 側の Entity を渡す。押す操作は自分の Entity、掴む操作は `grabEntityId` の Entity から受け取り、両者を取り違えない。
+
+ライト・テキスト・画像を対象にしたアクションは、Runtime JSON ではまだ動かない。Runtime JSON の描画処理が、この 3 種類への書き込みを受け取るブリッジを用意していないためである。押す・掴むのどちらから始めても同じで、Studio の Play と生成コードでは動くので、ブラウザから公開したときだけ結果が変わる。
 
 Collider への進入トリガーは未実装である。Studio の Play 環境には Collider へ進入するプレイヤーボディが存在しないため、`onTriggerEnter` のようなオペレーションを公開前にテストできず、本書が防ごうとしている「Play と公開先の乖離」を生むからである。
 
@@ -335,7 +389,7 @@ Collider への進入トリガーは未実装である。Studio の Play 環境�
 | `variable/get`、`set`、`interpolate` | executed | `interpolate` は毎フレーム進行し、完了時に `done` へ進む |
 | `math/*`、`type/*`、`ref/eq` | executed | 算術、比較、論理、ベクトル演算、型変換 |
 | `animation/start`、`stop`、`stopAt` | conditional | クリップを所有するホストが必要 |
-| `xrift/onInteract`、`setProperty`、`toggleProperty` | conditional | グラフが Entity に取り付けられている必要がある。Scene 書き込みには Scene ブリッジが必要（振る舞いを持つ公開済みワールドには同梱される） |
+| `xrift/onInteract`、`onGrab`、`onRelease`、`onUseStart`、`onUseEnd`、`setProperty`、`toggleProperty` | conditional | グラフが Entity に取り付けられている必要がある。入口ノードは対応する公式 Component（`Interactable` または `Grabbable`）がなければ始まらない。Scene 書き込みには Scene ブリッジが必要（振る舞いを持つ公開済みワールドには同梱される） |
 | `pointer/get`、`set`、`interpolate` | ignored | インタプリタ内には実装済みだが、glTF Object Model ポインターを解決するホストが未実装 |
 | その他すべて | ignored | シリアライズは保持するが実行しない |
 

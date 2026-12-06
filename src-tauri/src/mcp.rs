@@ -4524,12 +4524,12 @@ pub(crate) fn tool_definitions() -> Value {
         },
         {
             "name": "list_interactivity_recipes",
-            "description": "List the ready-made Interactivity Graph recipes the editor offers. Only recipes Play and the published world actually run are listed; each says whether its graph reacts to being pressed.",
+            "description": "List the ready-made Interactivity Graph recipes the editor offers. Only recipes Play and the published world actually run are listed; each says whether its graph reacts to being pressed (usesInteract) or to the Entity being held, released or used (usesGrab).",
             "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false }
         },
         {
             "name": "apply_interactivity_recipe",
-            "description": "Create an Interactivity Graph Asset from a recipe and, when entityId is given, attach it through an Interaction Trigger and add the official Interactable if the recipe reacts to being pressed. One editor revision. Use list_interactivity_recipes for the ids.",
+            "description": "Create an Interactivity Graph Asset from a recipe and, when entityId is given, attach it through an Interaction Trigger and add the official Component the recipe needs: Interactable if it reacts to being pressed, Grabbable if it reacts to being held and nothing at or above the Entity is grabbable yet. A held object cannot be pressed, so use a grab recipe for an item. One editor revision. Use list_interactivity_recipes for the ids.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -4766,7 +4766,7 @@ pub(crate) fn tool_definitions() -> Value {
                 "properties": {
                     "assetId": { "type": "string" },
                     "graphIndex": { "type": "integer", "minimum": 0 },
-                    "entry": { "type": "string", "enum": ["start", "interact"] },
+                    "entry": { "type": "string", "enum": ["start", "interact", "grab", "release", "use-start", "use-end"] },
                     "horizonSeconds": { "type": "number", "exclusiveMinimum": 0, "maximum": 600 },
                     "stepSeconds": { "type": "number", "exclusiveMinimum": 0, "maximum": 1 }
                 },
@@ -4880,7 +4880,7 @@ pub(crate) fn tool_definitions() -> Value {
         },
         {
             "name": "configure_interactivity_trigger_action",
-            "description": "Point an xrift/setProperty or xrift/toggleProperty node at an Entity, Component and property from list_interaction_trigger_targets, and set its value, the seconds the change takes, and the easing curve. The value is written with the type the property needs, and an unknown Entity, Component or property is refused rather than saved as a graph that does nothing. Omit the target fields to adjust only the value, duration or easing of the action already configured. A property whose kind is \"asset\" takes valueAssetId instead of value, and one whose kind is \"string\" takes text: neither is a number the value socket can hold, so both are stored beside the target. Passing an empty valueAssetId puts the Scene's own Asset back.",
+            "description": "Point an xrift/setProperty or xrift/toggleProperty node at an Entity, Component and property from list_interaction_trigger_targets, and set its value, the seconds the change takes, and the easing curve. The value is written with the type the property needs, and an unknown Entity, Component or property is refused rather than saved as a graph that does nothing. Omit the target fields to adjust only the value, duration or easing of the action already configured. Several rows of one Entity can share a componentId: every Component row of the graph's own Entity (__xrift_self__) has an empty one. The property then picks the row, and targetKind, as list_interaction_trigger_targets reports it, picks it outright; a property name only Components share, such as color on __xrift_self__, is refused without targetKind. A property whose kind is \"asset\" takes valueAssetId instead of value, and one whose kind is \"string\" takes text: neither is a number the value socket can hold, so both are stored beside the target. Passing an empty valueAssetId puts the Scene's own Asset back.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -4892,6 +4892,7 @@ pub(crate) fn tool_definitions() -> Value {
                     "nodeIndex": { "type": "integer", "minimum": 0 },
                     "entityId": { "type": "string" },
                     "componentId": { "type": "string" },
+                    "targetKind": { "type": "string", "minLength": 1 },
                     "property": { "type": "string", "minLength": 1 },
                     "value": {},
                     "valueAssetId": { "type": "string" },

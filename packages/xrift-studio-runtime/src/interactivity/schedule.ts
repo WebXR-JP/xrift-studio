@@ -83,13 +83,42 @@ export type InteractivityDryRun = {
   readonly truncated: boolean;
 };
 
+/** What starts a dry run: the world loading, or one thing a player does. */
+export type InteractivityDryRunEntry =
+  | "start"
+  | "interact"
+  | "grab"
+  | "release"
+  | "use-start"
+  | "use-end";
+
+/**
+ * The entry operation each player-driven dry run fires.
+ *
+ * Spelled out here rather than imported from the trigger module: the dry run
+ * sits below it, and the fixtures hold the two tables to each other.
+ */
+const DRY_RUN_ENTRY_OPERATIONS: Readonly<
+  Record<Exclude<InteractivityDryRunEntry, "start">, string>
+> = {
+  interact: "xrift/onInteract",
+  grab: "xrift/onGrab",
+  release: "xrift/onRelease",
+  "use-start": "xrift/onUseStart",
+  "use-end": "xrift/onUseEnd",
+};
+
 export type InteractivityDryRunOptions = InteractivityEngineOptions & {
   /** How far to look ahead. Defaults to two minutes. */
   readonly horizonSeconds?: number;
   /** Frame length used while the graph needs one. Defaults to 1/30 s. */
   readonly stepSeconds?: number;
-  /** Entry point to fire. `start` is the default; `interact` runs a trigger. */
-  readonly entry?: "start" | "interact";
+  /**
+   * Entry point to fire. `start` is the default; every other value is one
+   * thing a player does, and runs after `event/onStart` the way it does in a
+   * world that is already running.
+   */
+  readonly entry?: InteractivityDryRunEntry;
   readonly seed?: number;
   /** Property reads a dry run cannot perform, supplied by the caller. */
   readonly readProperty?: InteractivityHost["readProperty"];
@@ -198,11 +227,9 @@ export function dryRunInteractivityGraph(
   };
 
   engine = new InteractivityEngine(extension, host, options);
-  if (options.entry === "interact") {
-    engine.start();
-    engine.interact();
-  } else {
-    engine.start();
+  engine.start();
+  if (options.entry && options.entry !== "start") {
+    engine.runEntry(DRY_RUN_ENTRY_OPERATIONS[options.entry]);
   }
 
   const needsFrames = engine.usesTick;

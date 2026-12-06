@@ -135,6 +135,69 @@ export function runXriftComponentRegistryFixtureAssertions(): void {
     "Grabbable must preserve an authored local-only sync setting",
   );
 
+  // A Grabbable passes a Node Graph's callbacks only when the compiler asks
+  // for them. The official Component offers「使う」on a held object as soon as
+  // `onUseStart` or `onUseEnd` is present, so writing them unasked would put
+  // that prompt on every object in a published world.
+  assert(
+    !/\bon(?:Grab|Release|UseStart|UseEnd)=/.test(compiledGrabbableSource) &&
+      (compiledGrabbable.appliedBindingOverrides ?? []).length === 0,
+    "A Grabbable no graph listens to must not pass grab callbacks",
+  );
+  const heldGrabbable = compileXriftComponent(
+    grabbable,
+    "world",
+    FIXTURE_SOURCE,
+    {
+      onGrab: '(event) => emitXriftGrabHold("fixture-entity", "grab", event)',
+      onRelease:
+        '(event) => emitXriftGrabHold("fixture-entity", "release", event)',
+      // Another Component's callback on the same Entity. It is not one of
+      // Grabbable's, so it must not be written here.
+      onInteract: '() => emitXriftInteraction("fixture-entity")',
+    },
+  );
+  const heldGrabbableSource = heldGrabbable.supportDeclarations[0]?.source ?? "";
+  assert(
+    heldGrabbableSource.includes(
+      'onGrab={(event) => emitXriftGrabHold("fixture-entity", "grab", event)}',
+    ) &&
+      heldGrabbableSource.includes(
+        'onRelease={(event) => emitXriftGrabHold("fixture-entity", "release", event)}',
+      ) &&
+      heldGrabbableSource.includes("onMove={(next) => setTransform"),
+    "Grabbable must pass the grab callbacks a graph asked for beside its managed transform",
+  );
+  assert(
+    !/\bon(?:UseStart|UseEnd|Interact)=/.test(heldGrabbableSource),
+    "Grabbable must not pass a callback nobody asked it for",
+  );
+  assert(
+    [...(heldGrabbable.appliedBindingOverrides ?? [])].sort().join() ===
+      "onGrab,onRelease",
+    "Grabbable must report exactly the callbacks it wrote, so only their emitter is imported",
+  );
+  const usedGrabbable = compileXriftComponent(
+    grabbable,
+    "world",
+    FIXTURE_SOURCE,
+    {
+      onUseStart: '() => emitXriftInteraction("fixture-entity", "use-start")',
+      onUseEnd: '() => emitXriftInteraction("fixture-entity", "use-end")',
+    },
+  );
+  const usedGrabbableSource = usedGrabbable.supportDeclarations[0]?.source ?? "";
+  assert(
+    usedGrabbableSource.includes(
+      'onUseStart={() => emitXriftInteraction("fixture-entity", "use-start")}',
+    ) &&
+      usedGrabbableSource.includes(
+        'onUseEnd={() => emitXriftInteraction("fixture-entity", "use-end")}',
+      ) &&
+      !/\bon(?:Grab|Release)=/.test(usedGrabbableSource),
+    "Grabbable must pass the use callbacks alone when only 「使う」 is listened for",
+  );
+
   const seat = requiredComponent(XRIFT_COMPONENT_SCHEMA_IDS.seat);
   const compiledSeat = compileXriftComponent(seat, "world", FIXTURE_SOURCE);
   assert(

@@ -3363,6 +3363,7 @@ export function runXriftMcpEditorToolFixtures(): void {
   const recipes = recipeList.result.recipes as Array<{
     id: string;
     usesInteract: boolean;
+    usesGrab: boolean;
   }>;
   assert(
     recipes.some((recipe) => recipe.id === "interact-teleport" && recipe.usesInteract),
@@ -3405,6 +3406,168 @@ export function runXriftMcpEditorToolFixtures(): void {
         component.schemaId === "xrift.interactable",
     ),
     "a press-driven recipe left the Entity with nothing to press",
+  );
+
+  // An item is held, not pressed. A recipe that waits for a grab gets the
+  // official Grabbable instead of an Interactable - and only when nothing at
+  // or above the Entity can already be picked up, because Studio's own item
+  // keeps its Grabbable on the parent of the Entity the graph recolours.
+  assert(
+    recipes.some(
+      (recipe) =>
+        recipe.id === "grab-set-color" && recipe.usesGrab && !recipe.usesInteract,
+    ) &&
+      recipes.some(
+        (recipe) =>
+          recipe.id === "use-glow-while-pressed" &&
+          recipe.usesGrab &&
+          !recipe.usesInteract,
+      ) &&
+      recipes.some(
+        (recipe) => recipe.id === "interact-teleport" && !recipe.usesGrab,
+      ),
+    "list_interactivity_recipes should say which recipes wait for a grab",
+  );
+  const isOfficial = (schemaId: string) => (component: { type: string }) =>
+    component.type === "xrift-component" &&
+    (component as { schemaId?: string }).schemaId === schemaId;
+  const heldCreated = executeXriftMcpEditorTool(current, {
+    id: "fixture-recipe-held-entity",
+    tool: "create_empty_entity",
+    arguments: {
+      projectId: bundle.project.projectId,
+      sceneId: bundle.scene.sceneId,
+      expectedRevision: current.revision,
+      name: "Held",
+    },
+  });
+  current = { ...current, bundle: heldCreated.bundle, revision: current.revision + 1 };
+  const heldId = heldCreated.result.entityId as string;
+  const heldChildCreated = executeXriftMcpEditorTool(current, {
+    id: "fixture-recipe-held-child",
+    tool: "create_empty_entity",
+    arguments: {
+      projectId: bundle.project.projectId,
+      sceneId: bundle.scene.sceneId,
+      expectedRevision: current.revision,
+      name: "Held Visual",
+      parentEntityId: heldId,
+    },
+  });
+  current = {
+    ...current,
+    bundle: heldChildCreated.bundle,
+    revision: current.revision + 1,
+  };
+  const heldChildId = heldChildCreated.result.entityId as string;
+
+  const grabRecipeApplied = executeXriftMcpEditorTool(current, {
+    id: "fixture-recipe-apply-grab",
+    tool: "apply_interactivity_recipe",
+    arguments: {
+      projectId: bundle.project.projectId,
+      sceneId: bundle.scene.sceneId,
+      expectedRevision: current.revision,
+      recipeId: "grab-set-color",
+      entityId: heldId,
+    },
+  });
+  current = {
+    ...current,
+    bundle: grabRecipeApplied.bundle,
+    revision: current.revision + 1,
+  };
+  assert(
+    grabRecipeApplied.result.usesGrab === true &&
+      grabRecipeApplied.result.usesInteract === false &&
+      grabRecipeApplied.result.grabbableAdded === true &&
+      grabRecipeApplied.result.interactableAdded === false &&
+      grabRecipeApplied.result.readyToRun === true,
+    "a grab recipe should make its Entity something a player can pick up",
+  );
+  const heldComponents = current.bundle.scene.entities[heldId]?.components ?? [];
+  assert(
+    heldComponents.filter(isOfficial("xrift.grabbable")).length === 1 &&
+      !heldComponents.some(isOfficial("xrift.interactable")),
+    "a grab recipe should add one Grabbable and nothing to press",
+  );
+
+  const childRecipeApplied = executeXriftMcpEditorTool(current, {
+    id: "fixture-recipe-apply-grab-child",
+    tool: "apply_interactivity_recipe",
+    arguments: {
+      projectId: bundle.project.projectId,
+      sceneId: bundle.scene.sceneId,
+      expectedRevision: current.revision,
+      recipeId: "grab-glow-while-held",
+      entityId: heldChildId,
+    },
+  });
+  current = {
+    ...current,
+    bundle: childRecipeApplied.bundle,
+    revision: current.revision + 1,
+  };
+  const heldChildComponents =
+    current.bundle.scene.entities[heldChildId]?.components ?? [];
+  assert(
+    childRecipeApplied.result.grabbableAdded === false &&
+      childRecipeApplied.result.readyToRun === true &&
+      !heldChildComponents.some(isOfficial("xrift.grabbable")) &&
+      heldChildComponents.some(
+        (component) =>
+          component.type === "interaction-trigger" &&
+          component.interactivityAssetId === childRecipeApplied.result.assetId,
+      ),
+    "a grab recipe under a Grabbable should reuse it instead of adding another",
+  );
+
+  // A Grabbable that is switched off reports no grab, and a second one cannot
+  // be added beside it. The graph is attached but nobody can start it, so the
+  // client is told what to turn on rather than「動作確認で確認できます」.
+  const heldGrabbableId = heldComponents.find(isOfficial("xrift.grabbable"))?.id;
+  const grabbableDisabled = executeXriftMcpEditorTool(current, {
+    id: "fixture-recipe-disable-grabbable",
+    tool: "update_component",
+    arguments: {
+      projectId: bundle.project.projectId,
+      sceneId: bundle.scene.sceneId,
+      expectedRevision: current.revision,
+      entityId: heldId,
+      componentId: heldGrabbableId,
+      patch: { enabled: false },
+    },
+  });
+  current = {
+    ...current,
+    bundle: grabbableDisabled.bundle,
+    revision: current.revision + 1,
+  };
+  const offRecipeApplied = executeXriftMcpEditorTool(current, {
+    id: "fixture-recipe-apply-grab-off",
+    tool: "apply_interactivity_recipe",
+    arguments: {
+      projectId: bundle.project.projectId,
+      sceneId: bundle.scene.sceneId,
+      expectedRevision: current.revision,
+      recipeId: "use-glow-while-pressed",
+      entityId: heldId,
+    },
+  });
+  current = {
+    ...current,
+    bundle: offRecipeApplied.bundle,
+    revision: current.revision + 1,
+  };
+  assert(
+    offRecipeApplied.result.attached === true &&
+      offRecipeApplied.result.grabbableAdded === false &&
+      offRecipeApplied.result.readyToRun === false &&
+      String(offRecipeApplied.result.nextStep).includes("Grabbable") &&
+      (current.bundle.scene.entities[heldId]?.components ?? []).filter(
+        isOfficial("xrift.grabbable"),
+      ).length === 1,
+    "a grab recipe on a switched-off Grabbable should say what to enable, not report ready",
   );
 
   const triggerTargets = executeXriftMcpEditorTool(current, {
@@ -3694,6 +3857,174 @@ export function runXriftMcpEditorToolFixtures(): void {
   );
   current = { ...current, bundle: playbackSet.bundle, revision: current.revision + 1 };
 
+  // 「このグラフが付いたEntity」has no Component id to give, so its Audio Source
+  // row and the Entity itself both answer to an empty one. The property says
+  // which is meant: taking the first row refused `playback` as something the
+  // Entity does not have, and a client could not write「掴んだら音を鳴らす」for
+  // a graph meant to be attached to more than one Entity.
+  {
+    const listed = executeXriftMcpEditorTool(current, {
+      id: "fixture-trigger-action-own-entity-rows",
+      tool: "list_interaction_trigger_targets",
+      arguments: {},
+    }).result.targets as Array<{
+      entityId: string;
+      components: Array<{ componentId: string; targetKind: string }>;
+    }>;
+    const ownEntity = listed.find((target) =>
+      target.components.some(
+        (component) =>
+          component.targetKind === "audio-source" && component.componentId === "",
+      ),
+    );
+    assert(
+      ownEntity !== undefined,
+      "list_interaction_trigger_targets should offer the graph's own Entity with an unnamed Audio Source",
+    );
+    const configureOwn = (
+      context: typeof current,
+      id: string,
+      args: Record<string, unknown>,
+    ) =>
+      executeXriftMcpEditorTool(context, {
+        id: `fixture-trigger-action-own-entity-${id}`,
+        tool: "configure_interactivity_trigger_action",
+        arguments: {
+          projectId: bundle.project.projectId,
+          sceneId: bundle.scene.sceneId,
+          expectedRevision: context.revision,
+          assetId: triggerGraphId,
+          nodeIndex: 1,
+          ...args,
+        },
+      });
+    const ownAudio = configureOwn(current, "audio", {
+      entityId: ownEntity!.entityId,
+      componentId: "",
+      property: "playback",
+      value: "play",
+    });
+    assert(
+      ownAudio.result.targetKind === "audio-source" &&
+        ownAudio.result.property === "playback",
+      "playback on the graph's own Entity should reach its Audio Source row",
+    );
+    // Changing only the value afterwards must not move the action to another
+    // row that shares the id.
+    const afterAudio = {
+      ...current,
+      bundle: ownAudio.bundle,
+      revision: current.revision + 1,
+    };
+    const ownAudioAdjusted = configureOwn(afterAudio, "audio-adjusted", {
+      value: "stop",
+    });
+    assert(
+      ownAudioAdjusted.result.targetKind === "audio-source" &&
+        ownAudioAdjusted.result.property === "playback",
+      "Adjusting the value should keep the action on the Audio Source row",
+    );
+    // A name two rows share still means the Entity itself, as it always has.
+    const ownEnabled = configureOwn(current, "enabled", {
+      entityId: ownEntity!.entityId,
+      componentId: "",
+      property: "enabled",
+    });
+    assert(
+      ownEnabled.result.targetKind === "entity",
+      "enabled on the graph's own Entity should stay the Entity's own row",
+    );
+    // `enabled` is also what switches a Light on, so「掴んだらライトを点ける」
+    // needs a way to say the Light is meant. `targetKind` is that way.
+    const ownLight = configureOwn(current, "light", {
+      entityId: ownEntity!.entityId,
+      componentId: "",
+      targetKind: "light",
+      property: "enabled",
+      value: true,
+    });
+    assert(
+      ownLight.result.targetKind === "light" && ownLight.result.property === "enabled",
+      "targetKind should point enabled on the graph's own Entity at its Light",
+    );
+    const afterLight = {
+      ...current,
+      bundle: ownLight.bundle,
+      revision: current.revision + 1,
+    };
+    // Changing only the property stays on that row while the row has it...
+    const ownLightColor = configureOwn(afterLight, "light-color", { property: "color" });
+    assert(
+      ownLightColor.result.targetKind === "light" &&
+        ownLightColor.result.property === "color",
+      "Changing only the property should keep the action on the Light row",
+    );
+    // ...and moves to the row that has it when this one does not.
+    const ownLightToAudio = configureOwn(afterLight, "light-to-audio", {
+      property: "playback",
+    });
+    assert(
+      ownLightToAudio.result.targetKind === "audio-source",
+      "A property the Light row lacks should move the action to the row that has it",
+    );
+    // Naming the Entity again asks the question afresh, so the same arguments
+    // always mean the same row whatever the node held before.
+    const ownEnabledAgain = configureOwn(afterLight, "enabled-again", {
+      entityId: ownEntity!.entityId,
+      componentId: "",
+      property: "enabled",
+    });
+    assert(
+      ownEnabledAgain.result.targetKind === "entity",
+      "Naming the Entity again should resolve enabled to the Entity's own row",
+    );
+    // `color` belongs to four Components and not to the Entity. Guessing one
+    // would save a graph that does nothing on an Entity holding another.
+    let ambiguous: XriftMcpEditorToolError | undefined;
+    try {
+      configureOwn(current, "ambiguous-color", {
+        entityId: ownEntity!.entityId,
+        componentId: "",
+        property: "color",
+      });
+    } catch (error) {
+      ambiguous = error instanceof XriftMcpEditorToolError ? error : undefined;
+    }
+    assert(
+      ambiguous?.code === "TARGET_KIND_REQUIRED" &&
+        JSON.stringify(ambiguous.details?.targetKinds) ===
+          JSON.stringify(["light", "particle", "text", "image"]),
+      "A property only Components share should be refused with the kinds to choose from",
+    );
+    const ownParticleColor = configureOwn(current, "particle-color", {
+      entityId: ownEntity!.entityId,
+      componentId: "",
+      targetKind: "particle",
+      property: "color",
+    });
+    assert(
+      ownParticleColor.result.targetKind === "particle" &&
+        ownParticleColor.result.property === "color",
+      "targetKind should settle a property several Components share",
+    );
+    // A kind that Component is not is no row, rather than a silent fallback.
+    let wrongKind: XriftMcpEditorToolError | undefined;
+    try {
+      configureOwn(current, "wrong-kind", {
+        entityId: speakerId,
+        componentId: audioComponentId,
+        targetKind: "light",
+        property: "enabled",
+      });
+    } catch (error) {
+      wrongKind = error instanceof XriftMcpEditorToolError ? error : undefined;
+    }
+    assert(
+      wrongKind?.code === "TARGET_COMPONENT_NOT_FOUND",
+      "A targetKind the Component does not have should be refused",
+    );
+  }
+
   // A second graph in the same Asset, plus the timing the sequence relies on.
   const secondGraph = executeXriftMcpEditorTool(current, {
     id: "fixture-interactivity-add-graph",
@@ -3828,6 +4159,42 @@ export function runXriftMcpEditorToolFixtures(): void {
     (simulated.result.unreachedNodes as number[]).length === 0 &&
       simulated.changed === false,
     "A fully wired graph should report no unreached nodes and change nothing",
+  );
+
+  // A dry run starts from what a player does. The held-item recipes only move
+  // when their own entry is fired, so a client checking「掴んだら」must be able
+  // to name it - and a grab must not run the chain that waits for a release.
+  const grabGraphId = childRecipeApplied.result.assetId as string;
+  const propertyEntries = (entry: string) =>
+    (
+      executeXriftMcpEditorTool(current, {
+        id: `fixture-interactivity-simulate-${entry}`,
+        tool: "simulate_interactivity_asset",
+        arguments: { assetId: grabGraphId, horizonSeconds: 5, entry },
+      }).result.entries as Array<{ kind: string }>
+    ).filter((candidate) => candidate.kind === "property").length;
+  assert(
+    propertyEntries("start") === 0 && propertyEntries("interact") === 0,
+    "a graph that waits to be held should do nothing on start or on a press",
+  );
+  assert(
+    propertyEntries("grab") > 0 && propertyEntries("release") > 0,
+    "simulate_interactivity_asset should run the grab and release entries by name",
+  );
+  let unknownEntryCode: string | undefined;
+  try {
+    executeXriftMcpEditorTool(current, {
+      id: "fixture-interactivity-simulate-unknown-entry",
+      tool: "simulate_interactivity_asset",
+      arguments: { assetId: grabGraphId, entry: "hold" },
+    });
+  } catch (error) {
+    unknownEntryCode =
+      error instanceof XriftMcpEditorToolError ? error.code : undefined;
+  }
+  assert(
+    unknownEntryCode === "INVALID_ARGUMENT",
+    "simulate_interactivity_asset should reject an entry it cannot fire",
   );
 
   const layout = executeXriftMcpEditorTool(current, {

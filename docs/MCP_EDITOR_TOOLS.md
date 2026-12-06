@@ -361,7 +361,16 @@ Custom Shader をモデルへ `set_material` で割り当てると、頂点シ�
 `move_interactivity_node`, `layout_interactivity_graph`
 （詳細は [KHR_interactivity Editor / MCP design](./KHR_INTERACTIVITY_EDITOR.md)）
 
-`apply_interactivity_recipe` は、エディターの「追加」パネルにある「よく作るもの」と同じレシピからグラフ素材を作成する。`entityId` を指定すると、グラフを実行する Component もその Entity に追加する。操作で動かすレシピには Interactable も同時に追加し、一連の変更を 1 回のリビジョンとして確定する。
+`apply_interactivity_recipe` は、エディターの「追加」パネルにある「よく作るもの」と同じレシピからグラフ素材を作成する。`entityId` を指定すると、グラフを実行する Component もその Entity に追加し、一連の変更を 1 回のリビジョンとして確定する。レシピが待つ操作に合わせて、次の公式 Component も同時に追加する。
+
+| レシピの入口 | `list_interactivity_recipes` の項目 | 追加する Component |
+| --- | --- | --- |
+| 押す（`xrift/onInteract`） | `usesInteract` | Entity に Interactable がなければ追加する |
+| 掴む・離す・使う（`xrift/onGrab` など） | `usesGrab` | Entity 自身にも親にも有効な Grabbable がなければ追加する |
+
+Studio が作るアイテムは親「Grab」に Grabbable を持つため、その子へ掴むレシピを適用しても Grabbable は増えない。追加したかどうかは結果の `interactableAdded` と `grabbableAdded` で分かる。
+
+`readyToRun` は、グラフが取り付けられ、必要な公式 Component が有効になっているときだけ `true` になる。Component が存在してもオフになっていると動かないため、その場合は `false` を返し、`nextStep` に有効にする対象を示す。
 
 エディターのセットアップパネルでは不足している設定を画面上で案内できるが、MCP にはこのパネルがないため、素材の作成と実行設定をまとめて行う。`list_interactivity_recipes` で、動作確認と公開先の両方で実行できるレシピの ID を取得できる。
 
@@ -377,11 +386,17 @@ Custom Shader をモデルへ `set_material` で割り当てると、頂点シ�
 
 `configure_interactivity_trigger_action` は、`set_interactivity_configuration` と `set_interactivity_value` で個別に設定できる 4 つのキーをまとめて設定する。対象の Entity・Component・プロパティが存在することと、値の型が合致することを検証する。誤った対象を指定したグラフは保存できても実行時に動かないため、エディターの選択 UI と同じ検証を MCP にも適用している。
 
+`componentId` が空の行は 1 つとは限らない。Entity 本体とアニメーションに加えて、`__xrift_self__`（このグラフが付いた Entity）の音源やライトなども空である。行を明示するには、`list_interaction_trigger_targets` が返す `targetKind` を渡す。たとえば `entityId` に `__xrift_self__`、`componentId` に空文字、`targetKind` に `light`、`property` に `enabled` を渡すと、取り付け先の Entity が持つライトを点けるアクションになる。
+
+`targetKind` を省いた場合は、同じ `componentId` の行のうち、指定した `property` を持つ行を対象にする。`playback` のように 1 つの行にしかない名前はそのまま決まり、`enabled` は Entity 本体を指す。`color` のように Component の行だけに共通する名前は、どの行か決められないため `TARGET_KIND_REQUIRED` で拒否し、候補の `targetKind` を返す。`entityId` と `componentId` を省いて `property` だけを変える呼び出しは、いま書き込んでいる行がその `property` を持つ限り、同じ行のまま変える。値や時間だけを更新する呼び出しも行を変えない。
+
 変化にかける時間とイージングも同じ呼び出しで指定できる。補間できないプロパティに時間を指定した場合は拒否する。
 
 値が数値でないプロパティは `value` を受け取らない。`kind` が `asset` のものは `valueAssetId`、`string` のものは `text` を指定する。`KHR_interactivity` に文字列型は存在せず、素材や文章は補間できる量でもないため、いずれもターゲット情報と並んで `configuration` に格納される。`valueAssetId` に空文字を渡すとシーン設定側の素材へ戻る。`list_interaction_trigger_targets` は各プロパティの `kind` に加えて、受け付ける素材の種類（`assetKinds`）と指定に使う引数名（`argument`）を返す。`Scene` ターゲットへの書き込みはすべてクライアントローカルであり、そのグラフを実行しているビューアーの描画にだけ反映される。
 
 `simulate_interactivity_asset` は、エディターのタイムラインと同じ処理を使い、レンダラーを起動せずにグラフをシミュレーション実行する。待機後の発火時刻、ループの終了、到達しない分岐などを検証できる。ドキュメントを変更しないためリビジョン指定は不要である。
+
+起点は `entry` で選ぶ。省略時は `start`（ワールドの開始）になる。プレイヤーの操作から始まるグラフは、`interact`（押す）、`grab`（掴む）、`release`（離す）、`use-start`・`use-end`（「使う」の開始と終了）を指定して確認する。
 
 `move_interactivity_node` と `layout_interactivity_graph` はノードの表示位置を保存する。作者がノードエディターを開いたときにカードが重ならず読みやすい状態を保つための操作である。
 

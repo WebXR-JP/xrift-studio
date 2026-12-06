@@ -53,13 +53,16 @@ import {
   planInteractivityAnimationCues,
   hasXriftInteractionRuntimeWork,
   hasXriftSelfStartingEntry,
+  isXriftGrabEventKind,
   XRIFT_INTERACTION_SELF_ENTITY_ID,
+  type XriftGrabSources,
 } from "../interactivity-graph";
 import {
   validateSerializedXriftComponents,
   validateXriftComponents,
   XRIFT_COMPONENT_SCHEMA_IDS,
 } from "../component-registry";
+import { resolveSceneGrabSources } from "../interaction-trigger-grab";
 import type { PrototypeVisualProject } from "../prototype-project";
 import { normalizeParticleProperties } from "../particle-system";
 import {
@@ -270,6 +273,14 @@ type CompileContext = {
    * the published world can do what Play does.
    */
   interactionTriggerTargetEntityIds: ReadonlySet<string>;
+  /**
+   * Which `Grabbable` each trigger's grab events come from, and which callbacks
+   * each `Grabbable` has to report.
+   *
+   * Resolved for the whole Scene before the walk: the `Grabbable` is usually on
+   * a parent, which is rendered before the Entity holding the graph is reached.
+   */
+  grabSources: XriftGrabSources;
   /** 焼いた陰影を貼るEntity。Meshに印を付け、公開物でも同じMeshへ貼る。 */
   lightmappedEntityIds: ReadonlySet<string>;
   /** ライトマップへ直接光まで焼いてあり、公開物でも描画から消すLight。 */
@@ -1288,6 +1299,8 @@ type ResolvedInteractionTrigger = {
   actionCount: number;
   /** How many `xrift/onInteract` entry points the graph has. */
   interactPrograms: number;
+  /** How many entry points wait for the Entity to be held, released or used. */
+  grabPrograms: number;
 };
 
 function collectInteractionTriggerTargetEntityIds(
@@ -1369,7 +1382,12 @@ function resolveInteractionTriggers(
       component,
       extension: asset.extension,
       actionCount,
-      interactPrograms: programs.length,
+      interactPrograms: programs.filter(
+        (program) => program.event === "interact",
+      ).length,
+      grabPrograms: programs.filter((program) =>
+        isXriftGrabEventKind(program.event),
+      ).length,
     });
   }
   if (
@@ -1391,6 +1409,24 @@ function resolveInteractionTriggers(
       sceneId: context.scene.sceneId,
       entityId: entity.id,
       componentId: resolved.find((candidate) => candidate.interactPrograms > 0)
+        ?.component.id,
+    });
+  }
+  if (
+    // The same reasoning for a graph that waits to be picked up: the official
+    // `Grabbable` is what reports a grab, and it may sit on a parent, which is
+    // how Studio's own item is built.
+    resolved.some((candidate) => candidate.grabPrograms > 0) &&
+    !context.grabSources.sourceByEntity.has(entity.id)
+  ) {
+    addDiagnostic(context, {
+      severity: "warning",
+      code: "interaction-trigger-without-grabbable",
+      message:
+        "このEntityにも親にもGrabbableがないため、公開先では掴んだときの動きが始まりません",
+      sceneId: context.scene.sceneId,
+      entityId: entity.id,
+      componentId: resolved.find((candidate) => candidate.grabPrograms > 0)
         ?.component.id,
     });
   }
@@ -1419,9 +1455,17 @@ function renderInteractionTrigger(
     `interaction-trigger:${resolved.component.interactivityAssetId}`,
     `const ${identifier} = ${JSON.stringify(resolved.extension)};`,
   );
+  // Written only when the `Grabbable` is on another Entity. The runtime listens
+  // to its own Entity by default, which is the common case of a graph on the
+  // Entity that is itself picked up.
+  const grabEntityId = context.grabSources.sourceByEntity.get(entity.id);
+  const grabSource =
+    grabEntityId && grabEntityId !== entity.id
+      ? ` grabEntityId=${JSON.stringify(grabEntityId)}`
+      : "";
   return `<XriftInteractionTriggerRuntime entityId=${JSON.stringify(
     entity.id,
-  )} componentId=${JSON.stringify(
+  )}${grabSource} componentId=${JSON.stringify(
     resolved.component.id,
   )} order={${order}} graph={${identifier}} />`;
 }
@@ -1473,6 +1517,7 @@ function generateComponentSource(
       scene,
       assets,
     ),
+    grabSources: resolveSceneGrabSources(scene, assets),
     lightmappedEntityIds: lightmappedEntityIds(scene, assets),
     bakedLightComponentIds: suppressedBakedLightComponentIds(scene, assets),
   };
@@ -2475,12 +2520,19 @@ function renderEntity(
   const wrappers: RenderedXriftWrapper[] = [];
   const scriptWrappers: string[] = [];
   const interactionTriggers = resolveInteractionTriggers(entity, context);
-  const interactionBindings: Record<string, string> =
-    interactionTriggers.length > 0
+  const interactionBindings: Record<string, string> = {
+    ...(interactionTriggers.length > 0
       ? {
           onInteract: `() => emitXriftInteraction(${JSON.stringify(entity.id)})`,
         }
-      : {};
+      : {}),
+    // The graph may sit on a child, so what this Entity's `Grabbable` reports
+    // comes from the Scene-wide pairing rather than from its own triggers.
+    ...renderGrabEventBindings(
+      entity.id,
+      context.grabSources.usageBySource.get(entity.id),
+    ),
+  };
   // Mesh Renderers that are switched off while this Entity's Mesh Collider
   // reads their shape. They are emitted by the same code as a drawn one, inside
   // a group that is not drawn, so the world collides with exactly the shape the
@@ -6447,6 +6499,46 @@ function renderSpawnPoint(
   return `<SpawnPoint yaw={${formatNumber(yaw)}} />`;
 }
 
+/**
+ * The `Grabbable` callbacks a Node Graph listens to, as generated expressions.
+ *
+ * These are the same four lines the Runtime JSON adapter passes, so both
+ * publish paths report a grab to the graph the same way. `onGrab` and
+ * `onRelease` go through `emitXriftGrabHold`, which keeps the graph on the
+ * screen of the player holding the object.
+ */
+function renderGrabEventBindings(
+  entityId: string,
+  usage: { hold: boolean; use: boolean } | undefined,
+): Record<string, string> {
+  const id = JSON.stringify(entityId);
+  return {
+    ...(usage?.hold
+      ? {
+          onGrab: `(event) => emitXriftGrabHold(${id}, "grab", event)`,
+          onRelease: `(event) => emitXriftGrabHold(${id}, "release", event)`,
+        }
+      : {}),
+    ...(usage?.use
+      ? {
+          onUseStart: `() => emitXriftInteraction(${id}, "use-start")`,
+          onUseEnd: `() => emitXriftInteraction(${id}, "use-end")`,
+        }
+      : {}),
+  };
+}
+
+/** Registry callbacks whose generated expression calls each bus function. */
+const EMIT_INTERACTION_BINDINGS: ReadonlySet<string> = new Set([
+  "onInteract",
+  "onUseStart",
+  "onUseEnd",
+]);
+const EMIT_GRAB_HOLD_BINDINGS: ReadonlySet<string> = new Set([
+  "onGrab",
+  "onRelease",
+]);
+
 function renderRegisteredXriftComponent(
   entity: SceneEntity,
   component: XRiftComponent,
@@ -6471,9 +6563,15 @@ function renderRegisteredXriftComponent(
     // `emitXriftInteraction` is imported only once a registry callback actually
     // takes the override. An Entity whose Trigger has no Interactable renders
     // no `onInteract`, and an unused import fails the published world's `tsc`.
-    if (compiled.appliedBindingOverrides?.includes("onInteract")) {
+    const applied = compiled.appliedBindingOverrides ?? [];
+    if (applied.some((name) => EMIT_INTERACTION_BINDINGS.has(name))) {
       context.extraImports.add(
         'import { emitXriftInteraction } from "./xrift-studio/interaction-trigger-runtime";',
+      );
+    }
+    if (applied.some((name) => EMIT_GRAB_HOLD_BINDINGS.has(name))) {
+      context.extraImports.add(
+        'import { emitXriftGrabHold } from "./xrift-studio/interaction-trigger-runtime";',
       );
     }
     if (compiled.importName === "Interactable") {

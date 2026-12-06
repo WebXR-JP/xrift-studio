@@ -24,6 +24,11 @@ import { materialSurfaceProps } from "../../lib/visual-editor/material-surface";
 import { XriftMToonMaterial } from "../../../packages/xrift-studio-runtime/src/mtoon-material";
 import { XriftModelInstancing } from "../../../packages/xrift-studio-runtime/src/script/model-instancing";
 import { collectModelInstancingEntities } from "../../lib/visual-editor/model-instancing";
+import {
+  emptySceneGrabSources,
+  resolveSceneGrabSources,
+  sameSceneGrabSources,
+} from "../../lib/visual-editor/interaction-trigger-grab";
 import { colliderModelNode, collisionOnlyMeshComponents } from "../../lib/visual-editor/mesh-collision-actions";
 import { TerrainBrushCursor } from "./TerrainBrushCursor";
 import { getModelNodeMaterialSlots } from "./model-node-materials";
@@ -71,6 +76,7 @@ import { PlayInteractionHost } from "./PlayInteractionHost";
 import { XriftPlayerRuntime } from "../../../packages/xrift-studio-runtime/src/script/player-runtime-host";
 import { XriftInstanceStateRuntime } from "../../../packages/xrift-studio-runtime/src/script/instance-state-runtime-host";
 import {
+  emitXriftGrabHold,
   emitXriftInteraction,
   XriftInteractionTriggerRuntime,
 } from "../../../packages/xrift-studio-runtime/src/script/interaction-trigger-runtime";
@@ -303,6 +309,7 @@ import {
   OfficialXriftComponentRenderer,
   OfficialXriftEntityWrappers,
   OfficialXriftPreviewProvider,
+  type OfficialXriftGrabHandlers,
   isOfficialXriftEditorHelperComponent,
   isOfficialXriftWrapperComponent,
 } from "./OfficialXriftComponentRenderer";
@@ -2467,6 +2474,9 @@ function EntityObjectView({
   ownRigidBody,
   rigidBodyOwner,
   effectivelyEnabled,
+  grabEntityId,
+  grabHold = false,
+  grabUse = false,
   runtimeRevision,
   transformMode,
   transformSpace,
@@ -2494,6 +2504,15 @@ function EntityObjectView({
   rigidBodyOwner?: RigidBodyComponent;
   /** False when this Entity or one of its ancestors is disabled. */
   effectivelyEnabled: boolean;
+  /**
+   * The Entity whose `Grabbable` picks this one up: itself or the nearest one
+   * above it. This Entity's graphs hear `xrift/onGrab` and its siblings there.
+   */
+  grabEntityId?: string;
+  /** A graph listens for this Entity's `Grabbable` being picked up or released. */
+  grabHold?: boolean;
+  /** A graph listens for「使う」on this Entity's `Grabbable`. */
+  grabUse?: boolean;
   /** Restarts this Entity's local runtime content without remounting children. */
   runtimeRevision: number;
   transformMode: TransformMode;
@@ -2548,6 +2567,28 @@ function EntityObjectView({
     () => emitXriftInteraction(entity.id),
     [entity.id],
   );
+  // The same four lines the generated code and `runtime.json` pass, so a grab
+  // reaches a graph in Play exactly as it does in the published world. Only
+  // what a graph asked for is passed: `onUseStart` or `onUseEnd` alone makes
+  // the platform offer「使う」on the held object.
+  const grabHandlers = useMemo<OfficialXriftGrabHandlers | undefined>(() => {
+    if (!grabHold && !grabUse) return undefined;
+    return {
+      ...(grabHold
+        ? {
+            onGrab: (event) => emitXriftGrabHold(entity.id, "grab", event),
+            onRelease: (event) =>
+              emitXriftGrabHold(entity.id, "release", event),
+          }
+        : {}),
+      ...(grabUse
+        ? {
+            onUseStart: () => emitXriftInteraction(entity.id, "use-start"),
+            onUseEnd: () => emitXriftInteraction(entity.id, "use-end"),
+          }
+        : {}),
+    };
+  }, [entity.id, grabHold, grabUse]);
   // Triggers run in Play only, like Scripts: interacting while editing would
   // change Entities the author is still arranging.
   const interactionTriggerComponents =
@@ -2593,6 +2634,7 @@ function EntityObjectView({
           <XriftInteractionTriggerRuntime
             key={component.id}
             entityId={entity.id}
+            {...(grabEntityId ? { grabEntityId } : {})}
             graph={graphAsset.extension}
             componentId={component.id}
             order={index}
@@ -2728,6 +2770,7 @@ function EntityObjectView({
         <OfficialXriftEntityWrappers
           components={xriftWrapperComponents}
           {...(playing ? { onInteract: handleInteract } : {})}
+          {...(playing && grabHandlers ? { grabHandlers } : {})}
         >
           <EntityScriptChildren components={scriptComponents} playing={playing} entityId={entity.id} entityName={entity.name}>
           {physicsEnabled ? (
@@ -3478,6 +3521,10 @@ const SceneEntityHierarchy = memo(function SceneEntityHierarchy({
     [effectivelyEnabled, node.childIds, rigidBodyOwner],
   );
   if (!entity) return null;
+  // Passed as two booleans rather than the usage object: the pairing is
+  // recomputed with the Scene, and an Entity it says the same thing about must
+  // not re-render.
+  const grabUsage = shared.grabSources.usageBySource.get(entity.id);
 
   return (
     <EntityObject
@@ -3493,6 +3540,9 @@ const SceneEntityHierarchy = memo(function SceneEntityHierarchy({
       ownRigidBody={ownRigidBody}
       rigidBodyOwner={rigidBodyOwner}
       effectivelyEnabled={effectivelyEnabled}
+      grabEntityId={shared.grabSources.sourceByEntity.get(entity.id)}
+      grabHold={grabUsage?.hold ?? false}
+      grabUse={grabUsage?.use ?? false}
       runtimeRevision={node.runtimeRevision}
       transformMode={shared.transformMode}
       transformSpace={shared.transformSpace}
@@ -6639,6 +6689,23 @@ export function SceneViewport({
     });
   };
 
+  // Which `Grabbable` each Node Graph listens to. Resolved from the rendered
+  // Scene, so an Entity inside a placed Prefab is paired by the id it runs
+  // under. Kept by content: the Scene document changes for reasons that leave
+  // the pairing alone, and a new object here re-renders every Entity.
+  const resolvedGrabSources = useMemo(
+    () =>
+      editorMode === "play"
+        ? resolveSceneGrabSources(preview.scene, assets)
+        : emptySceneGrabSources(),
+    [assets, editorMode, preview.scene],
+  );
+  const grabSourcesRef = useRef(resolvedGrabSources);
+  if (!sameSceneGrabSources(grabSourcesRef.current, resolvedGrabSources)) {
+    grabSourcesRef.current = resolvedGrabSources;
+  }
+  const grabSources = grabSourcesRef.current;
+
   const profileLabel =
     projectKind === "world" ? "World Play Mode" : "Item Play Mode";
   // Read out with the view's name. The same controls drive both kinds of
@@ -6728,6 +6795,7 @@ export function SceneViewport({
         // ギズモが残っていると、クリックが物を動かす操作になってしまう。
         !lightBakePicking,
       playing: editorMode === "play",
+      grabSources,
       // An Item gets its Colliders and Rigid Bodies in Play too. The generated
       // `Item.tsx` carries them into the physics of the world the Item is
       // placed in, and the player on the sample field has to meet them. (The
@@ -6751,6 +6819,7 @@ export function SceneViewport({
       displayProfile,
       dragOverKind,
       editorMode,
+      grabSources,
       handleTransformDraggingChange,
       onTransformCommit,
       projectPath,

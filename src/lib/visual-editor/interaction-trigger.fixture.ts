@@ -23,15 +23,27 @@ import {
   SCRIPT_PARTICLE_OVERLAY_PATH,
 } from "./compiler/script-emit";
 import {
+  findGrabSourceEntityId,
+  hasEnabledGrabbable,
+  resolveSceneGrabSources,
+} from "./interaction-trigger-grab";
+import {
   collectInteractionTriggerTargets,
   describeInteractionTriggerAction,
+  findInteractionTriggerTargetComponent,
+  interactionTriggerTargetComponentKey,
   syncInteractionTriggerReferences,
 } from "./interaction-trigger-targets";
 import { xriftSharedActionStateId } from "../../../packages/xrift-studio-runtime/src/script/instance-state-runtime";
 import {
   collectInteractivityRuntimeDiagnostics,
   collectXriftInteractionActions,
+  collectXriftInteractionEventKinds,
   collectXriftInteractionIssues,
+  getXriftGrabEventUsage,
+  resolveXriftGrabSources,
+  XRIFT_INTERACTION_EVENT_KINDS,
+  XRIFT_INTERACTION_EVENT_OPERATIONS,
   getXriftInteractionScope,
   setInteractivityTriggerActionShared,
   XRIFT_INTERACTION_PROPERTIES,
@@ -52,6 +64,7 @@ import {
   getXriftInteractionProperty,
   type KhrInteractivityExtension,
   type KhrInteractivityGraph,
+  type XriftInteractionEventKind,
 } from "./interactivity-graph";
 import {
   appendInteractivityOperation,
@@ -62,6 +75,7 @@ import { VISUAL_PROJECT_SCHEMA_VERSION } from "./project-document";
 import {
   SCENE_DOCUMENT_SCHEMA_VERSION,
   type SceneDocument,
+  type SceneEntity,
   type XRiftComponent,
 } from "./scene-document";
 import {
@@ -84,6 +98,8 @@ export function runInteractionTriggerFixtureAssertions(): void {
   assertToggleRejectsNonBooleanProperty();
   assertWalkStopsAtUnsupportedOperation();
   assertSceneTargetsListWritableComponentsOnly();
+  assertTargetRowsAreToldApartByKind();
+  assertUnnamedComponentIsCompleteWhereNoneCanBeNamed();
   assertEntityReferencesFollowTheGraph();
   assertTextIsAWritableTarget();
   assertSceneTargetCoversTheSettingsPanel();
@@ -97,9 +113,17 @@ export function runInteractionTriggerFixtureAssertions(): void {
   assertPublishedWorldRunsAGraphNobodyPresses();
   assertPublishedWorldOmitsTheUnusedInteractionEmitter();
   assertRuntimeJsonOutputCarriesTheTrigger();
+  assertGrabEntriesAreReadByEvent();
+  assertGrabComesFromTheNearestGrabbable();
+  assertPublishedWorldRunsAGraphOnGrab();
+  assertPublishedWorldOffersUseOnlyWhenAGraphListens();
+  assertPressOnAHeldObjectStaysAPress();
+  assertGrabGraphWithoutAGrabbableIsReported();
+  assertRuntimeJsonOutputPairsTheGrabbable();
 }
 
 const GRAPH_ASSET_ID = "asset_interactivity_trigger";
+const GRAB_GRAPH_ASSET_ID = "asset_interactivity_grab";
 const AUDIO_ASSET_ID = "asset_audio_click";
 const SKYBOX_ASSET_ID = "asset_skybox_sunset";
 const MATERIAL_ASSET_ID = "asset_material_plain";
@@ -315,6 +339,171 @@ function assertSceneTargetsListWritableComponentsOnly(): void {
   assert(
     button?.path === "Button",
     "the target path does not name the Entity",
+  );
+}
+
+/**
+ * Every row a picker offers can be chosen, and reads back as itself.
+ *
+ * The rows of「このグラフが付いたEntity」have no Component id to give, so seven
+ * of its nine share an empty one. A picker that told rows apart by id took the
+ * first of them for all seven: choosing「音源」wrote「表示」on the Entity, and a
+ * recipe's Material node - written without an id - showed as the Entity's own
+ * row with the wrong property under it. An item's graph points at its own
+ * Entity by default, so that was the first thing anyone composing「掴んだら」met.
+ */
+function assertTargetRowsAreToldApartByKind(): void {
+  const targets = collectInteractionTriggerTargets(buildScene());
+  for (const target of targets) {
+    const keys = target.components.map(interactionTriggerTargetComponentKey);
+    assert(
+      new Set(keys).size === keys.length,
+      `two rows of ${target.name} cannot be told apart in a picker: ${keys.join()}`,
+    );
+    for (const component of target.components) {
+      assert(
+        findInteractionTriggerTargetComponent(
+          targets,
+          target.entityId,
+          component.componentId,
+          component.targetKind,
+        ) === component,
+        `${target.name} / ${component.label} reads back as another row`,
+      );
+    }
+  }
+
+  // What a recipe writes: the graph's own Entity, a kind, and no Component id.
+  for (const targetKind of ["material", "transform"] as const) {
+    const row = findInteractionTriggerTargetComponent(
+      targets,
+      XRIFT_INTERACTION_SELF_ENTITY_ID,
+      "",
+      targetKind,
+    );
+    assert(
+      row?.targetKind === targetKind,
+      `a ${targetKind} action written without a Component id shows as ${row?.label ?? "no row"}`,
+    );
+  }
+  const described = describeInteractionTriggerAction(targets, {
+    entityId: XRIFT_INTERACTION_SELF_ENTITY_ID,
+    componentId: "",
+    targetKind: "material",
+    property: "emissive",
+    mode: "set",
+    value: [1, 1, 1],
+  });
+  const selfRows =
+    targets.find((target) => target.entityId === XRIFT_INTERACTION_SELF_ENTITY_ID)
+      ?.components ?? [];
+  const materialLabel = selfRows.find((row) => row.targetKind === "material")?.label;
+  const entityLabel = selfRows.find((row) => row.targetKind === "entity")?.label;
+  assert(
+    Boolean(materialLabel) &&
+      described.includes(` / ${materialLabel} `) &&
+      !described.includes(` / ${entityLabel} `),
+    `a Material action on the graph's own Entity is described as: ${described}`,
+  );
+
+  // An id still has to agree where it singles a Component out: an Audio Source
+  // action that names none of this Entity's is not one of its rows.
+  assert(
+    findInteractionTriggerTargetComponent(
+      targets,
+      "entity_speaker",
+      "",
+      "audio-source",
+    ) === undefined,
+    "an Audio Source action naming no Component was shown as a configured row",
+  );
+  assert(
+    findInteractionTriggerTargetComponent(
+      targets,
+      "entity_speaker",
+      "component_audio",
+      "audio-source",
+    )?.componentId === "component_audio",
+    "the Audio Source row is no longer found by its id",
+  );
+  // Animation has had no Component since v1, so an id left by an older graph
+  // does not make its row unfindable.
+  assert(
+    findInteractionTriggerTargetComponent(
+      targets,
+      XRIFT_INTERACTION_SELF_ENTITY_ID,
+      "component-animation-removed",
+      "animation",
+    )?.targetKind === "animation",
+    "an Animation action carrying a stale Component id lost its row",
+  );
+}
+
+/**
+ * An action is complete without a Component id where none can be named.
+ *
+ * The applier takes whichever Light or Audio Source the Entity has when an
+ * action names none, and ignores the id for animation altogether. The parse
+ * the Editor reads still asked for one, so a node that ran was listed as「この
+ * ノードと、ここから先のflowは動きません」and left out of what a press or a grab
+ * is said to do. On the graph's own Entity there is no id to give, which made
+ * that warning one an author could not clear.
+ */
+function assertUnnamedComponentIsCompleteWhereNoneCanBeNamed(): void {
+  const build = (
+    entityId: string,
+    targetKind: "audio-source" | "light" | "particle" | "animation",
+    property: string,
+  ): KhrInteractivityExtension => {
+    const extension = createInteractionTriggerGraphExtension("grab");
+    const graph = graphOf(extension);
+    const action = appendInteractivityOperation(
+      graph,
+      XRIFT_INTERACTION_OPERATIONS.setProperty,
+      { x: 400, y: 160 },
+    );
+    assert(
+      configureInteractivityTriggerAction(graph, action, {
+        entityId,
+        componentId: "",
+        targetKind,
+        property,
+      }),
+      `the fixture could not write ${targetKind}.${property}`,
+    );
+    connectInteractivityFlow(graph, 0, "out", action);
+    return extension;
+  };
+  const runs = (extension: KhrInteractivityExtension): boolean =>
+    collectXriftInteractionIssues(extension).length === 0 &&
+    collectInteractivityRuntimeDiagnostics(extension).length === 0 &&
+    collectXriftInteractionPrograms(extension)[0]?.actions.length === 1 &&
+    collectXriftInteractionActions(extension).length === 1;
+
+  for (const [targetKind, property] of [
+    ["audio-source", "playback"],
+    ["light", "enabled"],
+    ["particle", "emitting"],
+    ["animation", "playing"],
+  ] as const) {
+    assert(
+      runs(build(XRIFT_INTERACTION_SELF_ENTITY_ID, targetKind, property)),
+      `${targetKind}.${property} on the graph's own Entity is reported as unfinished`,
+    );
+  }
+  assert(
+    runs(build("entity_speaker", "animation", "playing")),
+    "an Animation action is reported as unfinished for naming no Component",
+  );
+
+  // A named Entity's Audio Source does have an id, and the picker supplies it:
+  // leaving it out there is still an action nobody finished.
+  const unnamed = build("entity_speaker", "audio-source", "playback");
+  assert(
+    collectXriftInteractionIssues(unnamed).some(
+      (issue) => issue.reason === "incomplete-configuration",
+    ) && collectXriftInteractionPrograms(unnamed)[0]?.actions.length === 0,
+    "an Audio Source action on a named Entity was accepted without its Component",
   );
 }
 
@@ -1195,6 +1384,727 @@ function assertRuntimeJsonOutputCarriesTheTrigger(): void {
         Array.isArray((trigger.graph as { graphs?: unknown }).graphs),
     ),
     "a Runtime JSON trigger carries no graph for the interpreter to walk",
+  );
+}
+
+/**
+ * One chain per player event, each playing the speaker's sound.
+ *
+ * The item version of the button graph: the same action, started by whatever
+ * the player does to the object in their hand.
+ */
+function buildPlayerEventGraph(
+  kinds: readonly XriftInteractionEventKind[],
+): KhrInteractivityExtension {
+  const extension = createInteractionTriggerGraphExtension();
+  const graph = graphOf(extension);
+  graph.nodes = [];
+  graph.declarations = [];
+  kinds.forEach((kind, index) => {
+    const entry = appendInteractivityOperation(
+      graph,
+      XRIFT_INTERACTION_EVENT_OPERATIONS[kind],
+      { x: 80, y: 160 + index * 220 },
+    );
+    const action = appendInteractivityOperation(
+      graph,
+      XRIFT_INTERACTION_OPERATIONS.setProperty,
+      { x: 400, y: 160 + index * 220 },
+    );
+    configureInteractivityTriggerAction(graph, action, {
+      entityId: "entity_speaker",
+      componentId: "component_audio",
+      targetKind: "audio-source",
+      property: "playback",
+    });
+    connectInteractivityFlow(graph, entry, "out", action);
+  });
+  return extension;
+}
+
+function grabbableComponent(
+  properties: Record<string, boolean> = {},
+  enabled = true,
+): XRiftComponent {
+  const component = createXriftComponent(XRIFT_COMPONENT_SCHEMA_IDS.grabbable, {
+    componentId: "component_grabbable",
+    enabled,
+    properties,
+  });
+  assert(Boolean(component), "the official Grabbable could not be created");
+  return component!;
+}
+
+function boxMesh(id: string): SceneEntity["components"][number] {
+  return {
+    id,
+    type: "mesh",
+    enabled: true,
+    geometryAssetId: "builtin_box",
+    geometry: {
+      kind: "builtin-primitive",
+      creationId: "primitive.box",
+      primitive: "box",
+    },
+    materialBindings: [{ slot: "default", materialAssetId: MATERIAL_ASSET_ID }],
+    castShadow: true,
+    receiveShadow: true,
+  };
+}
+
+/**
+ * Studio's own item, added to the fixture world: a `Grabbable` parent with the
+ * visible Entity underneath, and the graph on the visible Entity.
+ *
+ * `grabbable: null` leaves the parent as a plain group, and `itemComponents`
+ * adds to the visible Entity - an `Interactable`, for an item with a button.
+ */
+function buildHeldItemDocuments(
+  extension: KhrInteractivityExtension,
+  options: {
+    grabbable?: XRiftComponent | null;
+    itemComponents?: SceneEntity["components"];
+  } = {},
+) {
+  const documents = buildDocuments();
+  const scene = documents.scenes.scene_main;
+  const graphAsset = documents.assets.assets[GRAPH_ASSET_ID];
+  if (graphAsset?.kind !== "interactivity") {
+    throw new Error("the fixture's Interactivity Asset is missing");
+  }
+  const grabbable =
+    options.grabbable === undefined ? grabbableComponent() : options.grabbable;
+  const grab: SceneEntity = {
+    id: "entity_grab",
+    name: "Grab",
+    parentId: null,
+    children: ["entity_item"],
+    enabled: true,
+    components: [
+      {
+        id: "component_grab_transform",
+        type: "transform",
+        enabled: true,
+        position: [0, 1, 2],
+        rotation: [0, 0, 0],
+        scale: [1, 1, 1],
+      },
+      ...(grabbable ? [grabbable] : []),
+    ],
+  };
+  const item: SceneEntity = {
+    id: "entity_item",
+    name: "アイテム",
+    parentId: "entity_grab",
+    children: [],
+    enabled: true,
+    components: [
+      {
+        id: "component_item_transform",
+        type: "transform",
+        enabled: true,
+        position: [0, 0, 0],
+        rotation: [0, 0, 0],
+        scale: [1, 1, 1],
+      },
+      ...(options.itemComponents ?? []),
+      {
+        id: "component_item_trigger",
+        type: "interaction-trigger",
+        enabled: true,
+        interactivityAssetId: GRAB_GRAPH_ASSET_ID,
+        entityReferences: ["entity_speaker"],
+        assetReferences: [],
+      },
+      boxMesh("component_item_mesh"),
+    ],
+  };
+  return {
+    ...documents,
+    assets: {
+      ...documents.assets,
+      assets: {
+        ...documents.assets.assets,
+        [GRAB_GRAPH_ASSET_ID]: {
+          ...graphAsset,
+          id: GRAB_GRAPH_ASSET_ID,
+          name: "Item grab",
+          extension,
+        },
+      },
+    },
+    scenes: {
+      ...documents.scenes,
+      scene_main: {
+        ...scene,
+        rootEntityIds: [...scene.rootEntityIds, "entity_grab"],
+        entities: {
+          ...scene.entities,
+          entity_grab: grab,
+          entity_item: item,
+        },
+      },
+    },
+  };
+}
+
+function compileWorld(documents: ReturnType<typeof buildDocuments>) {
+  const result = compileVisualProject(documents, {
+    generatedAt: "2026-08-29T00:00:00.000Z",
+  });
+  const world = result.overlayFiles.find(
+    (file) => file.relativePath === "src/World.tsx",
+  )?.content;
+  assert(Boolean(world), "World.tsx was not emitted");
+  return { result, world: world! };
+}
+
+const EMIT_INTERACTION_IMPORT =
+  'import { emitXriftInteraction } from "./xrift-studio/interaction-trigger-runtime";';
+const EMIT_GRAB_HOLD_IMPORT =
+  'import { emitXriftGrabHold } from "./xrift-studio/interaction-trigger-runtime";';
+
+/**
+ * A graph says which of the player's actions it waits for, entry by entry.
+ *
+ * Everything downstream reads this: the Inspector's「掴んだときの動き」, which
+ * official Component the Entity is asked for, and which callbacks the published
+ * `Grabbable` is given.
+ */
+function assertGrabEntriesAreReadByEvent(): void {
+  const seeded = createInteractionTriggerGraphExtension("grab");
+  assert(
+    validateKhrInteractivityExtension(seeded).every(
+      (diagnostic) =>
+        diagnostic.severity !== "error" &&
+        !diagnostic.message.includes("preserved generically"),
+    ),
+    "the graph seeded for a held object does not validate with its own template",
+  );
+  assert(
+    collectXriftInteractionEventKinds(seeded).join() === "grab",
+    "the graph seeded for a held object does not start from a grab",
+  );
+
+  for (const kind of XRIFT_INTERACTION_EVENT_KINDS) {
+    const extension = buildPlayerEventGraph([kind]);
+    assert(
+      validateKhrInteractivityExtension(extension).every(
+        (diagnostic) => diagnostic.severity !== "error",
+      ),
+      `a graph that starts from "${kind}" does not validate`,
+    );
+    const programs = collectXriftInteractionPrograms(extension);
+    const program = programs[0];
+    assert(
+      programs.length === 1 &&
+        program?.event === kind &&
+        program.actions.length === 1 &&
+        program.actions[0]?.property === "playback",
+      `the "${kind}" entry was not read back with the action it starts`,
+    );
+    assert(
+      collectInteractivityRuntimeDiagnostics(extension).length === 0,
+      `a runnable "${kind}" graph produced runtime warnings`,
+    );
+  }
+
+  // Declaration order, not the order the author happened to place the nodes.
+  const everything = buildPlayerEventGraph([
+    "use-end",
+    "release",
+    "interact",
+    "grab",
+    "use-start",
+  ]);
+  assert(
+    collectXriftInteractionEventKinds(everything).join() ===
+      XRIFT_INTERACTION_EVENT_KINDS.join(),
+    "the events a graph listens for are not reported in a stable order",
+  );
+
+  const usage = (kinds: readonly XriftInteractionEventKind[]) => {
+    const result = getXriftGrabEventUsage(buildPlayerEventGraph(kinds));
+    return `${result.hold ? "hold" : "-"}/${result.use ? "use" : "-"}`;
+  };
+  assert(usage(["interact"]) === "-/-", "a press was read as a grab");
+  assert(usage(["grab"]) === "hold/-", "a grab did not ask for the hold callbacks");
+  assert(
+    usage(["release"]) === "hold/-",
+    "a release did not ask for the hold callbacks",
+  );
+  // The platform offers「使う」only when a use callback is passed, so a graph
+  // that only answers a pick-up must not be read as wanting it.
+  assert(
+    usage(["use-start"]) === "-/use" && usage(["use-end"]) === "-/use",
+    "a use entry did not ask for the use callbacks alone",
+  );
+  assert(
+    usage(["grab", "use-start"]) === "hold/use",
+    "a graph with both kinds of entry lost one of them",
+  );
+}
+
+/**
+ * The object a player holds is the nearest `Grabbable` at or above the Entity.
+ *
+ * Studio's own item puts the `Grabbable` on a parent, so a rule that looked
+ * only at the Entity itself would leave「掴んだら色を変える」with nothing to
+ * listen to on the default item.
+ */
+function assertGrabComesFromTheNearestGrabbable(): void {
+  const grabGraph = buildPlayerEventGraph(["grab"]);
+  const useGraph = buildPlayerEventGraph(["use-start", "use-end"]);
+  const pressGraph = buildPlayerEventGraph(["interact"]);
+
+  const sources = resolveXriftGrabSources([
+    { id: "outer", parentId: null, grabbable: true, graphs: [] },
+    { id: "inner", parentId: "outer", grabbable: true, graphs: [] },
+    { id: "leaf", parentId: "inner", grabbable: false, graphs: [grabGraph] },
+    { id: "outer-leaf", parentId: "outer", grabbable: false, graphs: [useGraph] },
+    { id: "self", parentId: null, grabbable: true, graphs: [grabGraph, useGraph] },
+    { id: "loose", parentId: null, grabbable: false, graphs: [grabGraph] },
+    { id: "button", parentId: "outer", grabbable: false, graphs: [pressGraph] },
+  ]);
+  assert(
+    sources.sourceByEntity.get("leaf") === "inner",
+    "a grab graph was not paired with the nearest Grabbable above it",
+  );
+  assert(
+    sources.sourceByEntity.get("outer-leaf") === "outer",
+    "a graph under one Grabbable was paired with another",
+  );
+  assert(
+    sources.sourceByEntity.get("self") === "self",
+    "a graph on the Grabbable's own Entity was not paired with it",
+  );
+  assert(
+    !sources.sourceByEntity.has("loose"),
+    "a grab graph with nothing to hold was paired with a Grabbable",
+  );
+  // A button on a held object is pressed. Pairing it would write a link nobody
+  // reads into every published trigger that sits on an item.
+  assert(
+    !sources.sourceByEntity.has("button"),
+    "a graph that only waits for a press was paired with a Grabbable",
+  );
+  const describe = (id: string) => {
+    const usage = sources.usageBySource.get(id);
+    return usage ? `${usage.hold ? "hold" : "-"}/${usage.use ? "use" : "-"}` : "none";
+  };
+  assert(
+    describe("inner") === "hold/-" &&
+      describe("outer") === "-/use" &&
+      describe("self") === "hold/use",
+    `each Grabbable was not asked for exactly what its graphs listen to: ${[
+      "inner",
+      "outer",
+      "self",
+    ]
+      .map((id) => `${id}=${describe(id)}`)
+      .join(" ")}`,
+  );
+
+  // A parent cycle is a malformed document, and it must not hang a world.
+  const cyclic = resolveXriftGrabSources([
+    { id: "a", parentId: "b", grabbable: false, graphs: [grabGraph] },
+    { id: "b", parentId: "a", grabbable: false, graphs: [] },
+  ]);
+  assert(cyclic.sourceByEntity.size === 0, "a parent cycle produced a grab source");
+
+  // The Editor reads the same answer from a Scene document.
+  const documents = buildHeldItemDocuments(grabGraph);
+  const scene = documents.scenes.scene_main;
+  assert(
+    findGrabSourceEntityId(scene, "entity_item") === "entity_grab" &&
+      findGrabSourceEntityId(scene, "entity_grab") === "entity_grab" &&
+      findGrabSourceEntityId(scene, "entity_button") === null,
+    "the Editor did not find the Grabbable that holds an Entity",
+  );
+  const sceneSources = resolveSceneGrabSources(scene, documents.assets);
+  assert(
+    sceneSources.sourceByEntity.get("entity_item") === "entity_grab" &&
+      sceneSources.sourceByEntity.size === 1 &&
+      sceneSources.usageBySource.get("entity_grab")?.hold === true &&
+      sceneSources.usageBySource.get("entity_grab")?.use === false,
+    "a Scene's grab graph was not paired with its Grabbable parent",
+  );
+
+  // Switched off either way, the official Component reports nothing, so it is
+  // not something an Entity can be held by.
+  for (const [label, grabbable] of [
+    ["a Grabbable Component that is switched off", grabbableComponent({}, false)],
+    ["a Grabbable whose enabled prop is off", grabbableComponent({ enabled: false })],
+  ] as const) {
+    const off = buildHeldItemDocuments(grabGraph, { grabbable });
+    const offScene = off.scenes.scene_main;
+    assert(
+      !hasEnabledGrabbable(offScene.entities.entity_grab) &&
+        findGrabSourceEntityId(offScene, "entity_item") === null &&
+        resolveSceneGrabSources(offScene, off.assets).sourceByEntity.size === 0,
+      `${label} was still treated as a way to hold the Entity`,
+    );
+  }
+}
+
+/**
+ * 「掴んだら」on Studio's own item reaches the published world.
+ *
+ * The `Grabbable` is on the parent and the graph on the visible Entity, which
+ * is the shape every new item starts with. The published `Grabbable` has to
+ * report the grab, and the trigger has to know which Entity to listen to.
+ */
+function assertPublishedWorldRunsAGraphOnGrab(): void {
+  const { result, world } = compileWorld(
+    buildHeldItemDocuments(buildPlayerEventGraph(["grab"])),
+  );
+  assert(
+    world.includes(
+      'onGrab={(event) => emitXriftGrabHold("entity_grab", "grab", event)}',
+    ) &&
+      world.includes(
+        'onRelease={(event) => emitXriftGrabHold("entity_grab", "release", event)}',
+      ),
+    "the official Grabbable was not wired to the graph that waits for a grab",
+  );
+  assert(
+    world.includes(EMIT_GRAB_HOLD_IMPORT),
+    "the published world does not import the grab emitter it wires",
+  );
+  // The managed transform is what moves the object when `sync` is off; the
+  // graph's callbacks are added beside it, not instead of it.
+  assert(
+    world.includes("onMove={(next) => setTransform"),
+    "wiring a graph replaced the Grabbable's own transform callback",
+  );
+  assert(
+    world.includes(
+      '<XriftInteractionTriggerRuntime entityId="entity_item" grabEntityId="entity_grab" componentId="component_item_trigger" ',
+    ),
+    "the trigger on the visible Entity was not told which Grabbable holds it",
+  );
+  assert(
+    world.includes("xrift/onGrab"),
+    "the grab graph was not published with the world",
+  );
+  // Passing a use callback makes the platform offer「使う」. A graph that only
+  // answers a pick-up must not switch that on.
+  assert(
+    !world.includes("onUseStart=") && !world.includes("onUseEnd="),
+    "a graph that only waits for a grab switched「使う」on for the object",
+  );
+  // The button elsewhere in this world still needs its own emitter, and the
+  // item must not have borrowed the press callback.
+  assert(
+    world.includes('onInteract={() => emitXriftInteraction("entity_button")}') &&
+      !world.includes('emitXriftInteraction("entity_grab"') &&
+      !world.includes('emitXriftInteraction("entity_item"'),
+    "a grab graph was wired as a press",
+  );
+  for (const code of [
+    "interaction-trigger-without-interactable",
+    "interaction-trigger-without-grabbable",
+    "interaction-trigger-without-event",
+  ]) {
+    assert(
+      !result.diagnostics.some((diagnostic) => diagnostic.code === code),
+      `a working grab graph was reported as ${code}`,
+    );
+  }
+  assert(
+    !result.diagnostics.some((diagnostic) => diagnostic.severity === "blocking"),
+    "publishing a grab graph produced a blocking diagnostic",
+  );
+
+  // On the Grabbable's own Entity the trigger listens to itself, which is the
+  // runtime's default and needs nothing written.
+  const own = buildHeldItemDocuments(buildPlayerEventGraph(["grab"]));
+  const ownScene = own.scenes.scene_main;
+  const ownGrab = ownScene.entities.entity_grab;
+  const ownItem = ownScene.entities.entity_item;
+  if (!ownGrab || !ownItem) throw new Error("the fixture's item is missing");
+  const trigger = ownItem.components.find(
+    (component) => component.type === "interaction-trigger",
+  );
+  if (!trigger) throw new Error("the fixture's item has no trigger");
+  const { world: ownWorld } = compileWorld({
+    ...own,
+    scenes: {
+      ...own.scenes,
+      scene_main: {
+        ...ownScene,
+        entities: {
+          ...ownScene.entities,
+          entity_grab: {
+            ...ownGrab,
+            components: [...ownGrab.components, trigger],
+          },
+          entity_item: {
+            ...ownItem,
+            components: ownItem.components.filter(
+              (component) => component.type !== "interaction-trigger",
+            ),
+          },
+        },
+      },
+    },
+  });
+  assert(
+    ownWorld.includes(
+      '<XriftInteractionTriggerRuntime entityId="entity_grab" componentId="component_item_trigger" ',
+    ) && !ownWorld.includes("grabEntityId="),
+    "a trigger on the Grabbable's own Entity was given a redundant grab source",
+  );
+  assert(
+    ownWorld.includes(
+      'onGrab={(event) => emitXriftGrabHold("entity_grab", "grab", event)}',
+    ),
+    "a graph on the Grabbable's own Entity was not wired to it",
+  );
+}
+
+/**
+ * 「使う」is offered exactly when a graph listens for it.
+ *
+ * `onUseStart` and `onUseEnd` reach only the holder's screen, so they go
+ * straight to the graph; `onGrab` and `onRelease` reach everyone and go through
+ * the holder-only emitter. A world that wires one kind imports only that
+ * emitter, because an unused import fails the published world's `tsc`.
+ */
+function assertPublishedWorldOffersUseOnlyWhenAGraphListens(): void {
+  const documents = buildHeldItemDocuments(
+    buildPlayerEventGraph(["use-start", "use-end"]),
+  );
+  // No button in this world, so nothing else imports the press emitter.
+  const scene = documents.scenes.scene_main;
+  const entities = Object.fromEntries(
+    Object.entries(scene.entities).filter(([id]) => id !== "entity_button"),
+  );
+  const { world } = compileWorld({
+    ...documents,
+    scenes: {
+      ...documents.scenes,
+      scene_main: {
+        ...scene,
+        rootEntityIds: scene.rootEntityIds.filter((id) => id !== "entity_button"),
+        entities,
+      },
+    },
+  });
+  assert(
+    world.includes(
+      'onUseStart={() => emitXriftInteraction("entity_grab", "use-start")}',
+    ) &&
+      world.includes(
+        'onUseEnd={() => emitXriftInteraction("entity_grab", "use-end")}',
+      ),
+    "the official Grabbable was not wired to the graph that waits for「使う」",
+  );
+  assert(
+    world.includes(EMIT_INTERACTION_IMPORT),
+    "the published world does not import the emitter its use callbacks call",
+  );
+  assert(
+    !world.includes("onGrab=") &&
+      !world.includes("onRelease=") &&
+      !world.includes("emitXriftGrabHold"),
+    "a graph that only waits for「使う」imported or wired the hold callbacks",
+  );
+  assert(
+    world.includes('grabEntityId="entity_grab"'),
+    "the use graph was not told which Grabbable holds its Entity",
+  );
+
+  const { world: both } = compileWorld(
+    buildHeldItemDocuments(
+      buildPlayerEventGraph(["grab", "release", "use-start", "use-end"]),
+    ),
+  );
+  for (const expected of [
+    'onGrab={(event) => emitXriftGrabHold("entity_grab", "grab", event)}',
+    'onRelease={(event) => emitXriftGrabHold("entity_grab", "release", event)}',
+    'onUseStart={() => emitXriftInteraction("entity_grab", "use-start")}',
+    'onUseEnd={() => emitXriftInteraction("entity_grab", "use-end")}',
+    EMIT_INTERACTION_IMPORT,
+    EMIT_GRAB_HOLD_IMPORT,
+  ]) {
+    assert(
+      both.includes(expected),
+      `a graph that waits for every grab event is missing ${expected}`,
+    );
+  }
+}
+
+/**
+ * A button on a held object is still a button.
+ *
+ * Its graph waits for a press, so the `Grabbable` above it is given nothing and
+ * the generated trigger is exactly what it was before grab events existed.
+ */
+function assertPressOnAHeldObjectStaysAPress(): void {
+  const { result, world } = compileWorld(
+    buildHeldItemDocuments(buildPlayerEventGraph(["interact"]), {
+      itemComponents: [
+        (() => {
+          const component = createXriftComponent(
+            XRIFT_COMPONENT_SCHEMA_IDS.interactable,
+            {
+              componentId: "component_item_interactable",
+              properties: { id: "item-button", interactionText: "押す" },
+            },
+          );
+          assert(Boolean(component), "the official Interactable could not be created");
+          return component!;
+        })(),
+      ],
+    }),
+  );
+  assert(
+    world.includes('onInteract={() => emitXriftInteraction("entity_item")}'),
+    "a press graph on a held object was not wired to its Interactable",
+  );
+  assert(
+    !world.includes("grabEntityId=") &&
+      !world.includes("emitXriftGrabHold") &&
+      !/\bon(?:Grab|Release|UseStart|UseEnd)=/.test(world),
+    "a graph that only waits for a press changed how its Grabbable is published",
+  );
+  assert(
+    !result.diagnostics.some(
+      (diagnostic) =>
+        diagnostic.code === "interaction-trigger-without-grabbable" ||
+        diagnostic.code === "interaction-trigger-without-interactable",
+    ),
+    "a pressable button on a held object was reported as unreachable",
+  );
+}
+
+/**
+ * A grab graph nobody can pick up is said so, and is not asked to be pressed.
+ *
+ * Telling its author to add an `Interactable` would send them to the one
+ * Component that cannot start it.
+ */
+function assertGrabGraphWithoutAGrabbableIsReported(): void {
+  const { result, world } = compileWorld(
+    buildHeldItemDocuments(buildPlayerEventGraph(["grab"]), { grabbable: null }),
+  );
+  const warning = result.diagnostics.find(
+    (diagnostic) => diagnostic.code === "interaction-trigger-without-grabbable",
+  );
+  assert(
+    warning?.severity === "warning" &&
+      warning.entityId === "entity_item" &&
+      warning.componentId === "component_item_trigger",
+    "a grab graph with no Grabbable at or above it was not reported on its trigger",
+  );
+  assert(
+    !result.diagnostics.some(
+      (diagnostic) =>
+        diagnostic.code === "interaction-trigger-without-interactable" &&
+        diagnostic.entityId === "entity_item",
+    ),
+    "a grab graph was asked for an Interactable",
+  );
+  // The graph still ships: adding the Grabbable later must be all it takes.
+  assert(
+    world.includes(
+      '<XriftInteractionTriggerRuntime entityId="entity_item" componentId="component_item_trigger" ',
+    ) &&
+      !world.includes("grabEntityId=") &&
+      !world.includes("emitXriftGrabHold"),
+    "a grab graph with nothing to hold was dropped or wired to nothing",
+  );
+
+  // A Grabbable that is switched off reports no grab either.
+  const { result: off } = compileWorld(
+    buildHeldItemDocuments(buildPlayerEventGraph(["grab"]), {
+      grabbable: grabbableComponent({ enabled: false }),
+    }),
+  );
+  assert(
+    off.diagnostics.some(
+      (diagnostic) => diagnostic.code === "interaction-trigger-without-grabbable",
+    ),
+    "a grab graph under a switched-off Grabbable was not reported",
+  );
+}
+
+/**
+ * `runtime.json` carries what its runtime pairs up when it loads.
+ *
+ * The Runtime JSON path has no generated props: the runtime reads the manifest
+ * and hands the `Grabbable` its callbacks itself, with the same resolution the
+ * compiler used. This proves the manifest still holds the three things that
+ * resolution reads - the parent link, the enabled `Grabbable`, and the graph.
+ */
+function assertRuntimeJsonOutputPairsTheGrabbable(): void {
+  const result = compileVisualProject(
+    buildHeldItemDocuments(buildPlayerEventGraph(["grab", "use-start"])),
+    {
+      generatedAt: "2026-08-29T00:00:00.000Z",
+      outputMode: "classic-runtime",
+    },
+  );
+  assert(
+    result.canStage,
+    `Runtime JSON refused a grab graph: ${result.diagnostics
+      .filter((diagnostic) => diagnostic.severity === "blocking")
+      .map((diagnostic) => diagnostic.code)
+      .join(" / ")}`,
+  );
+  const manifest = result.runtimeManifestFile?.content;
+  assert(Boolean(manifest), "Runtime JSON output emitted no manifest");
+  const parsed = JSON.parse(manifest!) as {
+    entryScene: string;
+    scenes: Record<
+      string,
+      {
+        entities: Record<
+          string,
+          {
+            id: string;
+            parentId: string | null;
+            components: Array<{
+              type: string;
+              enabled?: boolean;
+              schemaId?: string;
+              properties?: Record<string, unknown>;
+              graph?: unknown;
+            }>;
+          }
+        >;
+      }
+    >;
+  };
+  const entities = Object.values(parsed.scenes[parsed.entryScene]?.entities ?? {});
+  // The same reduction `resolveRuntimeGrabSources` applies in the runtime.
+  const sources = resolveXriftGrabSources(
+    entities.map((entity) => ({
+      id: entity.id,
+      parentId: entity.parentId,
+      grabbable: entity.components.some(
+        (component) =>
+          component.type === "xrift-component" &&
+          component.enabled === true &&
+          component.schemaId === "xrift.grabbable" &&
+          component.properties?.enabled !== false,
+      ),
+      graphs: entity.components.flatMap((component) =>
+        component.type === "interaction-trigger" && component.enabled === true
+          ? [component.graph]
+          : [],
+      ),
+    })),
+  );
+  assert(
+    sources.sourceByEntity.get("entity_item") === "entity_grab",
+    "the Runtime JSON manifest does not let the runtime find the Grabbable that holds the graph's Entity",
+  );
+  const usage = sources.usageBySource.get("entity_grab");
+  assert(
+    usage?.hold === true && usage.use === true,
+    "the Runtime JSON manifest lost which grab events its graph listens for",
   );
 }
 

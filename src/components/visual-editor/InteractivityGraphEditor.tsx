@@ -63,14 +63,22 @@ import {
   type MaterialAsset,
   INTERACTIVITY_RECIPE_COLOR,
   RUNNABLE_INTERACTIVITY_RECIPES,
+  getInteractivityRecipeEventKinds,
   type InteractivityRecipe,
 } from "../../lib/visual-editor";
 import {
+  collectXriftInteractionEventKinds,
   configureInteractivityTriggerAction,
   getXriftInteractionProperty,
+  isXriftGrabEventKind,
   readInteractivityTriggerAction,
   setInteractivityTriggerActionValue,
+  XRIFT_INTERACTION_EVENT_KINDS,
+  XRIFT_INTERACTION_EVENT_LABELS,
+  XRIFT_INTERACTION_EVENT_OPERATIONS,
   XRIFT_INTERACTION_OPERATIONS,
+  type InteractivityDryRunEntry,
+  type XriftInteractionEventKind,
   type XriftInteractionPropertyDescriptor,
   type XriftInteractionTargetKind,
 } from "../../lib/visual-editor";
@@ -78,6 +86,7 @@ import {
   findInteractionTriggerTarget,
   findInteractionTriggerTargetComponent,
   getXriftInteractionScope,
+  interactionTriggerTargetComponentKey,
   readInteractivityTriggerActionShared,
   setInteractivityTriggerActionShared,
   XRIFT_INTERACTION_SCOPE_LABELS,
@@ -205,17 +214,33 @@ export type InteractivityGraphSetup = {
     entityId: string;
     name: string;
     hasInteractable: boolean;
+    /** An enabled `Grabbable` sits on the Entity or on one above it. */
+    hasGrabbable: boolean;
     /** Clips the Entity's Model carries, for graphs that play them. */
     animationClipCount: number;
   }[];
   readonly selectedEntity: { entityId: string; name: string } | null;
   readonly onAttach: (entityId: string) => void;
   readonly onAddInteractable: (entityId: string) => void;
+  readonly onAddGrabbable: (entityId: string) => void;
   readonly onSelectEntity: (entityId: string) => void;
 };
 
 /** How many graph edits stay undoable. Older entries fall off the front. */
 const GRAPH_HISTORY_LIMIT = 60;
+
+/**
+ * Recipes that start from the Entity being held, released or used.
+ *
+ * Recipes are static, so this is worked out once. It decides the order of the
+ * add panel on an item: a graph on something a player picks up is far more
+ * likely to want「掴んだら」than「押したら」, and a held object cannot be pressed.
+ */
+const GRAB_RECIPE_IDS: ReadonlySet<string> = new Set(
+  RUNNABLE_INTERACTIVITY_RECIPES.filter((recipe) =>
+    getInteractivityRecipeEventKinds(recipe).some(isXriftGrabEventKind),
+  ).map((recipe) => recipe.id),
+);
 
 const INSPECTOR_MIN_WIDTH = 240;
 const INSPECTOR_MAX_WIDTH = 560;
@@ -243,16 +268,31 @@ type GraphDraftHistory = {
  */
 function preferredTimelineEntry(
   graph: KhrInteractivityGraph,
-): "start" | "interact" {
+): InteractivityDryRunEntry {
   const operations = new Set(
     (graph.nodes ?? []).map(
       (node) => graph.declarations?.[node.declaration]?.op ?? "",
     ),
   );
   if (operations.has("event/onStart")) return "start";
-  return operations.has(XRIFT_INTERACTION_OPERATIONS.onInteract)
-    ? "interact"
-    : "start";
+  // A graph on an item waits to be picked up rather than pressed, so whichever
+  // player event it has is the one worth showing.
+  return (
+    XRIFT_INTERACTION_EVENT_KINDS.find((kind) =>
+      operations.has(XRIFT_INTERACTION_EVENT_OPERATIONS[kind]),
+    ) ?? "start"
+  );
+}
+
+/** 「掴んだときや離したときに」: when the graph runs, in the author's words. */
+function describeEntryMoments(
+  kinds: readonly XriftInteractionEventKind[],
+): string {
+  if (kinds.length === 0) return "ワールドに入ったときに";
+  const labels = kinds.map((kind) => XRIFT_INTERACTION_EVENT_LABELS[kind]);
+  return labels.length > 2
+    ? `${labels.slice(0, 2).join("や")}などに`
+    : `${labels.join("や")}に`;
 }
 
 /**
@@ -341,7 +381,7 @@ function InteractivityGraphEditorBody({
   const canRedo = history.index < history.entries.length - 1;
   const [graphIndex, setGraphIndex] = useState(asset.extension.graph ?? 0);
   const [timelineOpen, setTimelineOpen] = useState(false);
-  const [timelineEntry, setTimelineEntry] = useState<"start" | "interact">("start");
+  const [timelineEntry, setTimelineEntry] = useState<InteractivityDryRunEntry>("start");
   const [timelineHorizon, setTimelineHorizon] = useState(120);
   const [timelineHeight, setTimelineHeight] = useState(200);
   const [playheadSeconds, setPlayheadSeconds] = useState(0);
@@ -412,21 +452,34 @@ function InteractivityGraphEditorBody({
    */
   const setupStep = useMemo(() => {
     if (!setup) return null;
-    const usesInteract = (draft.graphs ?? []).some((candidate) =>
-      (candidate.nodes ?? []).some(
-        (node) =>
-          candidate.declarations?.[node.declaration]?.op ===
-          XRIFT_INTERACTION_OPERATIONS.onInteract,
-      ),
-    );
+    const eventKinds = collectXriftInteractionEventKinds(draft);
+    const usesInteract = eventKinds.includes("interact");
+    const grabKind = eventKinds.find(isXriftGrabEventKind);
+    const moments = describeEntryMoments(eventKinds);
     if (setup.attachments.length === 0) {
-      return { kind: "unattached" as const, usesInteract };
+      return { kind: "unattached" as const, usesInteract, moments };
     }
     const pressable = setup.attachments.find((entry) => entry.hasInteractable);
     if (usesInteract && !pressable) {
       return {
         kind: "not-pressable" as const,
         usesInteract,
+        moments,
+        entity: setup.attachments[0]!,
+      };
+    }
+    // The same gap for a graph that waits to be held: nothing reports a grab on
+    // an Entity no `Grabbable` picks up. The `Grabbable` may be on a parent,
+    // which is how Studio's own item is built.
+    if (grabKind && !setup.attachments.some((entry) => entry.hasGrabbable)) {
+      return {
+        kind: "not-grabbable" as const,
+        usesInteract,
+        moments,
+        nodeLabel:
+          getInteractivityOperationTemplate(
+            XRIFT_INTERACTION_EVENT_OPERATIONS[grabKind],
+          )?.label ?? "On Grab",
         entity: setup.attachments[0]!,
       };
     }
@@ -445,11 +498,12 @@ function InteractivityGraphEditorBody({
       return {
         kind: "no-clips" as const,
         usesInteract,
+        moments,
         entity: setup.attachments[0]!,
       };
     }
-    return { kind: "ready" as const, usesInteract };
-  }, [draft.graphs, setup]);
+    return { kind: "ready" as const, usesInteract, moments };
+  }, [draft, setup]);
 
   const errors = diagnostics.filter((diagnostic) => diagnostic.severity === "error");
   const warnings = diagnostics.filter((diagnostic) => diagnostic.severity === "warning");
@@ -582,6 +636,7 @@ function InteractivityGraphEditorBody({
         triggerTargets,
         triggerAction.entityId,
         triggerAction.componentId,
+        triggerAction.targetKind,
       )
     : undefined;
   const triggerDescriptor = triggerAction
@@ -663,16 +718,29 @@ function InteractivityGraphEditorBody({
    * already limited to what Play runs, so nothing here is a head start that
    * turns out to do nothing.
    */
+  // An Entity that can be picked up and is not also a button is an item.
+  const attachedToItem =
+    setup !== undefined &&
+    setup.attachments.length > 0 &&
+    setup.attachments.every(
+      (entry) => entry.hasGrabbable && !entry.hasInteractable,
+    );
   const paletteRecipes = useMemo(() => {
     const query = paletteQuery.trim().toLowerCase();
-    return RUNNABLE_INTERACTIVITY_RECIPES.filter(
+    const matching = RUNNABLE_INTERACTIVITY_RECIPES.filter(
       (recipe) =>
         (!recipe.needsMaterial || materials.length > 0) &&
         (query === "" ||
           recipe.label.toLowerCase().includes(query) ||
           recipe.description.toLowerCase().includes(query)),
     );
-  }, [materials.length, paletteQuery]);
+    if (!attachedToItem) return matching;
+    // Same recipes, with the ones an item can actually run listed first.
+    return [
+      ...matching.filter((recipe) => GRAB_RECIPE_IDS.has(recipe.id)),
+      ...matching.filter((recipe) => !GRAB_RECIPE_IDS.has(recipe.id)),
+    ];
+  }, [attachedToItem, materials.length, paletteQuery]);
 
   const paletteGroups = useMemo(() => {
     const query = paletteQuery.trim().toLowerCase();
@@ -1515,7 +1583,7 @@ function InteractivityGraphEditorBody({
               <>
                 <span className="font-semibold">このグラフはEntityに付いていません。</span>
                 <span className="text-amber-200/90">
-                  Entityへ付けると、{setupStep.usesInteract ? "押したときに" : "ワールドに入ったときに"}動きます。
+                  Entityへ付けると、{setupStep.moments}動きます。
                 </span>
                 {setup.selectedEntity ? (
                   <button
@@ -1544,6 +1612,21 @@ function InteractivityGraphEditorBody({
                   className="h-6 shrink-0 rounded border border-amber-400/60 px-2 text-[11px] font-bold text-amber-100 hover:bg-amber-400/20"
                 >
                   「{setupStep.entity.name}」を選ぶ
+                </button>
+              </>
+            ) : setupStep.kind === "not-grabbable" ? (
+              <>
+                <span className="font-semibold">掴める設定がありません。</span>
+                <span className="text-amber-200/90">
+                  「{setupStep.nodeLabel}」を使うには、同じEntityか親に「Grabbable」が必要です。
+                </span>
+                <button
+                  type="button"
+                  disabled={readOnly}
+                  onClick={() => setup.onAddGrabbable(setupStep.entity.entityId)}
+                  className="h-6 shrink-0 rounded bg-amber-400 px-2 text-[11px] font-bold text-amber-950 hover:bg-amber-300 disabled:opacity-40"
+                >
+                  「{setupStep.entity.name}」に「Grabbable」を追加
                 </button>
               </>
             ) : (
@@ -1955,13 +2038,25 @@ function InteractivityGraphEditorBody({
                       {triggerEntity ? (
                         <label className="block text-[10px] text-slate-300">
                           Component
+                          {/*
+                            Each option carries its row's own key. The Component
+                            id cannot be the value: the Entity itself, Animation
+                            and every row of the graph's own Entity share an
+                            empty one, so choosing「音源」there selected the
+                            first of them and wrote「表示」instead.
+                          */}
                           <select
-                            value={triggerAction.componentId}
+                            value={
+                              triggerComponent
+                                ? interactionTriggerTargetComponentKey(triggerComponent)
+                                : ""
+                            }
                             disabled={readOnly}
                             onChange={(event) => {
                               const component = triggerEntity.components.find(
                                 (candidate) =>
-                                  candidate.componentId === event.target.value,
+                                  interactionTriggerTargetComponentKey(candidate) ===
+                                  event.target.value,
                               );
                               if (!component?.properties[0]) return;
                               applyTriggerTarget({
@@ -1974,18 +2069,17 @@ function InteractivityGraphEditorBody({
                             className="mt-1 h-8 w-full rounded border border-slate-600 bg-slate-950 px-2 text-xs"
                           >
                             {triggerComponent ? null : (
-                              <option value={triggerAction.componentId}>
-                                見つからないComponent
-                              </option>
+                              <option value="">見つからないComponent</option>
                             )}
-                            {triggerEntity.components.map((component) => (
-                              <option
-                                key={component.componentId || "entity"}
-                                value={component.componentId}
-                              >
-                                {component.label}
-                              </option>
-                            ))}
+                            {triggerEntity.components.map((component) => {
+                              const key =
+                                interactionTriggerTargetComponentKey(component);
+                              return (
+                                <option key={key} value={key}>
+                                  {component.label}
+                                </option>
+                              );
+                            })}
                           </select>
                         </label>
                       ) : (

@@ -1,6 +1,7 @@
 /**
  * Interaction triggers: the XRift extension operations a KHR_interactivity
- * graph uses to answer "what happens when this Entity is interacted with".
+ * graph uses to answer "what happens when a player does something to this
+ * Entity" - presses it, picks it up, puts it down, or uses it while holding it.
  *
  * The Studio editor, the Play preview and the published world all read this
  * module, for the same reason `interactivity-adapter.ts` is shared: a trigger
@@ -18,12 +19,91 @@ export const XRIFT_INTERACTION_EXTENSION_NAME = "XRIFT_studio_interaction" as co
 
 export const XRIFT_INTERACTION_OPERATIONS = {
   onInteract: "xrift/onInteract",
+  onGrab: "xrift/onGrab",
+  onRelease: "xrift/onRelease",
+  onUseStart: "xrift/onUseStart",
+  onUseEnd: "xrift/onUseEnd",
   setProperty: "xrift/setProperty",
   toggleProperty: "xrift/toggleProperty",
 } as const;
 
 export type XriftInteractionOperation =
   (typeof XRIFT_INTERACTION_OPERATIONS)[keyof typeof XRIFT_INTERACTION_OPERATIONS];
+
+/**
+ * What a player did to an Entity.
+ *
+ * `interact` is the official `Interactable`; the other four are the official
+ * `Grabbable`'s own callbacks, one for one. They are separate entry points
+ * rather than one "pressed" because the platform keeps them separate: while an
+ * object is held it cannot be pressed at all - the click that would have
+ * pressed it is「使う」instead - so a graph that only knew `interact` had
+ * nothing to say about the thing an item is for.
+ */
+export type XriftInteractionEventKind =
+  | "interact"
+  | "grab"
+  | "release"
+  | "use-start"
+  | "use-end";
+
+export const XRIFT_INTERACTION_EVENT_KINDS: readonly XriftInteractionEventKind[] = [
+  "interact",
+  "grab",
+  "release",
+  "use-start",
+  "use-end",
+];
+
+/** The entry operation each player event fires. */
+export const XRIFT_INTERACTION_EVENT_OPERATIONS: Readonly<
+  Record<XriftInteractionEventKind, XriftInteractionOperation>
+> = {
+  interact: XRIFT_INTERACTION_OPERATIONS.onInteract,
+  grab: XRIFT_INTERACTION_OPERATIONS.onGrab,
+  release: XRIFT_INTERACTION_OPERATIONS.onRelease,
+  "use-start": XRIFT_INTERACTION_OPERATIONS.onUseStart,
+  "use-end": XRIFT_INTERACTION_OPERATIONS.onUseEnd,
+};
+
+const XRIFT_INTERACTION_EVENT_BY_OPERATION: ReadonlyMap<
+  string,
+  XriftInteractionEventKind
+> = new Map(
+  XRIFT_INTERACTION_EVENT_KINDS.map((kind) => [
+    XRIFT_INTERACTION_EVENT_OPERATIONS[kind],
+    kind,
+  ]),
+);
+
+/** The player event an entry operation answers, or `null` for any other node. */
+export function getXriftInteractionEventKind(
+  op: string | null | undefined,
+): XriftInteractionEventKind | null {
+  return op ? (XRIFT_INTERACTION_EVENT_BY_OPERATION.get(op) ?? null) : null;
+}
+
+/**
+ * Whether an event comes from the official `Grabbable`.
+ *
+ * The distinction is what each surface needs to decide which official
+ * Component an Entity must have: a press needs an `Interactable` on the Entity
+ * itself, and everything else needs a `Grabbable` on it or above it.
+ */
+export function isXriftGrabEventKind(kind: XriftInteractionEventKind): boolean {
+  return kind !== "interact";
+}
+
+/** How the Editor names each event when it describes what a graph answers. */
+export const XRIFT_INTERACTION_EVENT_LABELS: Readonly<
+  Record<XriftInteractionEventKind, string>
+> = {
+  interact: "押したとき",
+  grab: "掴んだとき",
+  release: "離したとき",
+  "use-start": "使い始めたとき",
+  "use-end": "使い終えたとき",
+};
 
 /**
  * What an action writes to.
@@ -216,6 +296,40 @@ export const XRIFT_INTERACTION_ENTITY_SCOPED_TARGETS: ReadonlySet<string> =
 
 export function isXriftInteractionEntityScoped(target: string): boolean {
   return XRIFT_INTERACTION_ENTITY_SCOPED_TARGETS.has(target);
+}
+
+/**
+ * Targets no Component id can single out.
+ *
+ * The Entity-scoped ones have nothing to tell apart, and animation has had no
+ * Component since v1: one Model has one mixer, addressed through its Entity.
+ * Whatever id such an action carries, the applier ignores it.
+ */
+export function xriftInteractionTargetHasNoComponent(target: string): boolean {
+  return isXriftInteractionEntityScoped(target) || target === "animation";
+}
+
+/**
+ * Whether an action is complete without naming a Component.
+ *
+ * An id says which of several Components an Entity carries, so it can only be
+ * asked for where the author could have known one. A graph pointed at
+ * whichever Entity carries it has never seen that Entity's Components, and a
+ * target with no Component has none to name. The applier takes whichever one
+ * the Entity has in both cases.
+ *
+ * Asking for an id anyway reported a node that runs as one that does not, and
+ * left it out of everything read from the graph's actions - so「掴んだら音を
+ * 鳴らす」on the graph's own Entity looked unfinished however it was set up.
+ */
+export function xriftInteractionAllowsUnnamedComponent(
+  entityId: string,
+  target: string,
+): boolean {
+  return (
+    xriftInteractionTargetHasNoComponent(target) ||
+    entityId === XRIFT_INTERACTION_SELF_ENTITY_ID
+  );
 }
 
 export type XriftInteractionPropertyOption = {
@@ -946,7 +1060,12 @@ export type XriftInteractionAction = {
   mode: "set" | "toggle";
   /** Authored Entity the action writes to. */
   entityId: string;
-  /** Component inside that Entity, or null when the Entity itself is the target. */
+  /**
+   * Component inside that Entity, or null when the Entity itself is the target.
+   *
+   * Empty when the action names none: whichever Component of that kind the
+   * Entity has is the one written to.
+   */
   componentId: string | null;
   target: XriftInteractionTargetKind;
   property: string;
@@ -965,9 +1084,10 @@ export type XriftInteractionAction = {
   shared?: boolean;
 };
 
-/** One `xrift/onInteract` entry point and the actions its flow reaches. */
+/** One player-event entry point and the actions its flow reaches. */
 export type XriftInteractionProgram = {
-  event: "interact";
+  /** Which event starts it: a press, or one of the `Grabbable` callbacks. */
+  event: XriftInteractionEventKind;
   nodeIndex: number;
   actions: XriftInteractionAction[];
 };
@@ -1168,7 +1288,10 @@ function readAction(
   if (!entityId || !target || !property) return null;
   const descriptor = getXriftInteractionProperty(target, property);
   if (!descriptor) return null;
-  if (!isXriftInteractionEntityScoped(descriptor.target) && !componentId) {
+  if (
+    !componentId &&
+    !xriftInteractionAllowsUnnamedComponent(entityId, descriptor.target)
+  ) {
     return null;
   }
   const mode = op === XRIFT_INTERACTION_OPERATIONS.toggleProperty ? "toggle" : "set";
@@ -1222,7 +1345,11 @@ function readAction(
 }
 
 /**
- * Walks every `xrift/onInteract` entry point of the selected graph.
+ * Walks every player-event entry point of every graph in the Asset.
+ *
+ * One program per entry node, labelled with the event that starts it, so a
+ * caller asking「押したら何が起きるか」filters on `interact` and one asking
+ *「掴んだら何が起きるか」filters on `grab`.
  *
  * The walk stops at any node it cannot run, exactly like the animation adapter:
  * continuing past an unimplemented operation would run the rest of the chain as
@@ -1258,6 +1385,10 @@ function collectGraphPrograms(parsed: ParsedGraph): XriftInteractionProgram[] {
     };
     switch (op) {
       case XRIFT_INTERACTION_OPERATIONS.onInteract:
+      case XRIFT_INTERACTION_OPERATIONS.onGrab:
+      case XRIFT_INTERACTION_OPERATIONS.onRelease:
+      case XRIFT_INTERACTION_OPERATIONS.onUseStart:
+      case XRIFT_INTERACTION_OPERATIONS.onUseEnd:
         follow("out");
         return;
       case XRIFT_INTERACTION_OPERATIONS.setProperty:
@@ -1287,22 +1418,143 @@ function collectGraphPrograms(parsed: ParsedGraph): XriftInteractionProgram[] {
 
   parsed.nodes.forEach((candidate, nodeIndex) => {
     const node = asRecord(candidate);
-    if (parsed.operationFor(node) !== XRIFT_INTERACTION_OPERATIONS.onInteract) {
-      return;
-    }
+    const event = getXriftInteractionEventKind(parsed.operationFor(node));
+    if (!event) return;
     const actions: XriftInteractionAction[] = [];
     walk(nodeIndex, actions, new Set<number>());
-    programs.push({ event: "interact", nodeIndex, actions });
+    programs.push({ event, nodeIndex, actions });
   });
 
   return programs;
 }
 
 /**
+ * The player events an Asset listens for, in declaration order.
+ *
+ * This is what decides which official Component an Entity needs, so it reads
+ * every graph in the Asset rather than only the default one, the same way the
+ * runtime runs every graph.
+ */
+export function collectXriftInteractionEventKinds(
+  value: unknown,
+): XriftInteractionEventKind[] {
+  const found = new Set<XriftInteractionEventKind>();
+  for (const parsed of parseAllGraphs(value)) {
+    for (const candidate of parsed.nodes) {
+      const event = getXriftInteractionEventKind(
+        parsed.operationFor(asRecord(candidate)),
+      );
+      if (event) found.add(event);
+    }
+  }
+  return XRIFT_INTERACTION_EVENT_KINDS.filter((kind) => found.has(kind));
+}
+
+/**
+ * Which of the official `Grabbable`'s callbacks a graph needs.
+ *
+ * `hold` and `use` are separate because passing `onUseStart` / `onUseEnd` is
+ * itself a statement: the platform shows「使う」on a held object only when one
+ * of them is present. A graph that only answers being picked up must not turn
+ * that on.
+ */
+export type XriftGrabEventUsage = {
+  /** Listens for `xrift/onGrab` or `xrift/onRelease`. */
+  hold: boolean;
+  /** Listens for `xrift/onUseStart` or `xrift/onUseEnd`. */
+  use: boolean;
+};
+
+export function getXriftGrabEventUsage(value: unknown): XriftGrabEventUsage {
+  const kinds = collectXriftInteractionEventKinds(value);
+  return {
+    hold: kinds.includes("grab") || kinds.includes("release"),
+    use: kinds.includes("use-start") || kinds.includes("use-end"),
+  };
+}
+
+/** One Entity, reduced to what deciding a grab source needs. */
+export type XriftGrabSourceEntity = {
+  id: string;
+  parentId: string | null | undefined;
+  /** An enabled official `Grabbable` sits on this Entity. */
+  grabbable: boolean;
+  /** Graphs of the enabled Interaction Triggers on this Entity. */
+  graphs: readonly unknown[];
+};
+
+export type XriftGrabSources = {
+  /**
+   * For every Entity whose Interaction Trigger waits for a grab event: the
+   * Entity whose `Grabbable` reports it. Absent when nothing at or above the
+   * Entity is grabbable.
+   */
+  sourceByEntity: ReadonlyMap<string, string>;
+  /** What each `Grabbable` has to report, keyed by the Entity it sits on. */
+  usageBySource: ReadonlyMap<string, XriftGrabEventUsage>;
+};
+
+/**
+ * Pairs each trigger with the `Grabbable` that picks its Entity up.
+ *
+ * The `Grabbable` is the nearest one at or above the Entity, because that is
+ * the object a player is actually holding: Studio's own item starts as a
+ * `Grabbable` parent with the visible Entity underneath, and a graph on the
+ * visible Entity is the one that can recolour it. Requiring the two on the same
+ * Entity would make「掴んだら色を変える」impossible on the default item.
+ *
+ * Studio's Play, the generated code and `runtime.json` all call this, each with
+ * its own Entity shape reduced to {@link XriftGrabSourceEntity}, so the three
+ * cannot disagree about which object a graph is listening to.
+ */
+export function resolveXriftGrabSources(
+  entities: Iterable<XriftGrabSourceEntity>,
+): XriftGrabSources {
+  const byId = new Map<string, XriftGrabSourceEntity>();
+  for (const entity of entities) byId.set(entity.id, entity);
+
+  const nearest = (start: XriftGrabSourceEntity): string | null => {
+    const seen = new Set<string>();
+    let current: XriftGrabSourceEntity | undefined = start;
+    // The guard is for a malformed document: a parent cycle must not hang a
+    // published world.
+    while (current && !seen.has(current.id)) {
+      if (current.grabbable) return current.id;
+      seen.add(current.id);
+      current = current.parentId ? byId.get(current.parentId) : undefined;
+    }
+    return null;
+  };
+
+  const sourceByEntity = new Map<string, string>();
+  const usageBySource = new Map<string, XriftGrabEventUsage>();
+  for (const entity of byId.values()) {
+    const wanted: XriftGrabEventUsage = { hold: false, use: false };
+    for (const graph of entity.graphs) {
+      const next = getXriftGrabEventUsage(graph);
+      wanted.hold = wanted.hold || next.hold;
+      wanted.use = wanted.use || next.use;
+    }
+    // A graph that waits for nothing a `Grabbable` reports is not paired with
+    // one. A button on a held object is pressed, not picked up, and pairing it
+    // anyway would write a link nobody reads into its published trigger.
+    if (!wanted.hold && !wanted.use) continue;
+    const source = nearest(entity);
+    if (!source) continue;
+    sourceByEntity.set(entity.id, source);
+    const usage = usageBySource.get(source) ?? { hold: false, use: false };
+    usage.hold = usage.hold || wanted.hold;
+    usage.use = usage.use || wanted.use;
+    usageBySource.set(source, usage);
+  }
+  return { sourceByEntity, usageBySource };
+}
+
+/**
  * Every action node in the Asset, whether or not a flow reaches it.
  *
- * `collectXriftInteractionPrograms` walks forward from `xrift/onInteract`,
- * which is the right question for「押したら何が起きるか」and the wrong one for
+ * `collectXriftInteractionPrograms` walks forward from the player-event entry
+ * points, which is the right question for「押したら何が起きるか」and the wrong one for
  * dependencies: a timeline that starts itself, or a chain behind
  * `event/receive`, writes to Entities and Assets the walk never visits. What
  * the world has to ship is decided by what the graph *can* write, so this
@@ -1343,11 +1595,11 @@ export function collectXriftInteractionAssetIds(value: unknown): string[] {
 
 /** True when the graph has at least one interact entry point. */
 export function hasXriftInteractionTrigger(value: unknown): boolean {
-  return collectXriftInteractionPrograms(value).length > 0;
+  return collectXriftInteractionEventKinds(value).includes("interact");
 }
 
 /**
- * Entry points that run without anyone pressing anything.
+ * Entry points that run without a player doing anything to the Entity.
  *
  * A timeline graph starts itself. Judging every Asset by whether it has an
  * `xrift/onInteract` was right while the only thing a graph could express was
@@ -1404,11 +1656,12 @@ function collectGraphIssues(parsed: ParsedGraph): XriftInteractionIssue[] {
     ) {
       return;
     }
+    const entityId = configurationString(node, "entity");
     const target = configurationString(node, "targetKind");
     const property = configurationString(node, "property");
     const descriptor =
       target && property ? getXriftInteractionProperty(target, property) : undefined;
-    if (!configurationString(node, "entity") || !target || !property) {
+    if (!entityId || !target || !property) {
       issues.push({
         graphIndex: parsed.graphIndex,
         nodeIndex,
@@ -1427,8 +1680,8 @@ function collectGraphIssues(parsed: ParsedGraph): XriftInteractionIssue[] {
       return;
     }
     if (
-      !isXriftInteractionEntityScoped(descriptor.target) &&
-      !configurationString(node, "component")
+      !configurationString(node, "component") &&
+      !xriftInteractionAllowsUnnamedComponent(entityId, descriptor.target)
     ) {
       issues.push({
         graphIndex: parsed.graphIndex,

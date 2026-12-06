@@ -2,7 +2,10 @@ import { linearRgbToTint, tintToLinearRgb } from "./glow-material-catalog";
 import {
   cloneKhrInteractivityExtension,
   collectInteractivityRuntimeDiagnostics,
+  collectXriftInteractionEventKinds,
+  collectXriftInteractionPrograms,
   createDefaultKhrInteractivityExtension,
+  dryRunInteractivityGraph,
   getInteractivityOperationTemplate,
   getInteractivityRuntimeSupport,
   getKhrInteractivityOnStartAnimationCues,
@@ -26,8 +29,10 @@ import {
 import {
   appendInteractivityOperation,
   connectInteractivityFlow,
+  createInteractionTriggerGraphExtension,
   createModelAnimationGraphExtension,
   ensureInteractivityTypes,
+  getInteractivityRecipeEventKinds,
   getInteractivityRecipeRuntimeSupport,
   INTERACTIVITY_RECIPE_COLOR,
   INTERACTIVITY_RECIPES,
@@ -72,14 +77,24 @@ export function runInteractivityRecipeFixtureAssertions(): void {
     );
 
     // The chain has to be connected. Two loose nodes look identical to a
-    // connected pair until the world runs and nothing happens.
+    // connected pair until the world runs and nothing happens. A recipe may
+    // have more than one entry point - 「掴むと光り、離すと消える」is two chains -
+    // so the rule is per node: one that takes a flow has to be given one.
     const nodes = graph.nodes ?? [];
     assert(nodes.length >= 2, `Recipe ${recipe.id} placed fewer than two nodes`);
     const flowTargets = new Set(
       nodes.flatMap((node) => Object.values(node.flows ?? {}).map((flow) => flow.node)),
     );
+    const takesFlow = nodes.map((node) => {
+      const op = graph.declarations?.[node.declaration]?.op ?? "";
+      return (getInteractivityOperationTemplate(op)?.flowInputs.length ?? 0) > 0;
+    });
     assert(
-      flowTargets.size === nodes.length - 1,
+      takesFlow.some((taken) => !taken),
+      `Recipe ${recipe.id} has no entry point, so nothing would start it`,
+    );
+    assert(
+      nodes.every((_, index) => takesFlow[index] === flowTargets.has(index)),
       `Recipe ${recipe.id} left a node with no incoming flow`,
     );
 
@@ -597,12 +612,109 @@ export function runInteractivityRuntimeAdapterFixtureAssertions(): void {
       `The add panel offers ${recipe.id}, which Play does not run`,
     );
   }
-  for (const id of ["interact-teleport", "interact-toggle-visibility", "interact-move-self"]) {
+  for (const id of [
+    "interact-teleport",
+    "interact-toggle-visibility",
+    "interact-move-self",
+    "grab-set-color",
+    "grab-glow-while-held",
+    "use-glow-while-pressed",
+  ]) {
     assert(
       RUNNABLE_INTERACTIVITY_RECIPES.some((recipe) => recipe.id === id),
       `The ${id} recipe is no longer offered in the add panel`,
     );
   }
+
+  // An item is held, not pressed, so「掴んだら」has to exist as a recipe and it
+  // has to start from the grab. A recipe that said "grab" and seeded a press
+  // would land on an item as a chain nothing can start: a held object cannot be
+  // pressed.
+  assert(
+    getInteractivityRecipeEventKinds(recipeById("grab-set-color")).join() ===
+      "grab",
+    "The grab recipe does not start from being picked up",
+  );
+  assert(
+    getInteractivityRecipeEventKinds(recipeById("grab-glow-while-held")).join() ===
+      "grab,release",
+    "The while-held recipe does not pair the grab with the release",
+  );
+  assert(
+    getInteractivityRecipeEventKinds(recipeById("use-glow-while-pressed")).join() ===
+      "use-start,use-end",
+    "The while-used recipe does not pair the two halves of「使う」",
+  );
+  assert(
+    getInteractivityRecipeEventKinds(recipeById("interact-teleport")).join() ===
+      "interact",
+    "A press recipe no longer starts from a press",
+  );
+
+  // The two halves of a paired recipe have to undo each other. Building only
+  // the first would leave the item glowing for the rest of the session the
+  // first time anybody touched it.
+  const held = emptyExtension();
+  recipeById("grab-glow-while-held").build(
+    held.graphs[0] as KhrInteractivityGraph,
+    { x: 0, y: 0 },
+    0,
+  );
+  const heldPrograms = collectXriftInteractionPrograms(held);
+  const emissiveOf = (event: string) => {
+    const action = heldPrograms.find((program) => program.event === event)
+      ?.actions[0];
+    return action?.property === "emissive" && action.value?.kind === "color"
+      ? action.value.value
+      : null;
+  };
+  const glowOn = emissiveOf("grab");
+  const glowOff = emissiveOf("release");
+  assert(
+    glowOn !== null && glowOn.some((channel) => channel > 0),
+    "Picking the item up does not light it",
+  );
+  assert(
+    glowOff !== null && glowOff.every((channel) => channel === 0),
+    "Letting the item go does not put the light out",
+  );
+  // Each chain runs from its own entry and from no other: the timeline for
+  // 「掴んだとき」must not also show what letting go does.
+  const heldGraph = held.graphs[0] as KhrInteractivityGraph;
+  const heldGrabRun = dryRunInteractivityGraph(held, { entry: "grab" });
+  const heldReleaseRun = dryRunInteractivityGraph(held, { entry: "release" });
+  const heldStartRun = dryRunInteractivityGraph(held, { entry: "start" });
+  assert(
+    heldGrabRun.visitedNodes.size === 2 &&
+      heldReleaseRun.visitedNodes.size === 2 &&
+      [...heldGrabRun.visitedNodes.keys()].every(
+        (index) => !heldReleaseRun.visitedNodes.has(index),
+      ),
+    "The grab and release chains of the while-held recipe are not separate",
+  );
+  assert(
+    heldStartRun.visitedNodes.size === 0,
+    "A graph that waits to be picked up ran on its own at the start",
+  );
+  assert(
+    (heldGraph.nodes ?? []).length === 4,
+    "The while-held recipe is no longer two chains of two nodes",
+  );
+
+  // A new Interaction Trigger on an item starts from the grab, and one on a
+  // button still starts from the press.
+  assert(
+    collectXriftInteractionEventKinds(
+      createInteractionTriggerGraphExtension("grab"),
+    ).join() === "grab",
+    "A graph seeded for an item does not start from being picked up",
+  );
+  assert(
+    collectXriftInteractionEventKinds(
+      createInteractionTriggerGraphExtension(),
+    ).join() === "interact",
+    "A graph seeded for a button no longer starts from a press",
+  );
 
   // The interaction recipes are the answer to「押したら何かする、はどう作るのか」,
   // so a recipe that lands as a graph Play quietly ignores would be worse than

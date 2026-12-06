@@ -2,6 +2,7 @@ import {
   cloneKhrInteractivityExtension,
   coerceInteractivityLiteralValue,
   collectInteractivityRuntimeDiagnostics,
+  collectXriftInteractionEventKinds,
   createDefaultKhrInteractivityExtension,
   estimateInteractivityNodeHeight,
   fixedInteractivitySocketSignature,
@@ -20,6 +21,7 @@ import {
   type KhrInteractivityGraph,
   type KhrInteractivityJsonValue,
   type KhrInteractivityNode,
+  type XriftInteractionEventKind,
   type XriftInteractionPropertyDescriptor,
   type XriftInteractionTargetKind,
 } from "./interactivity-graph";
@@ -183,14 +185,27 @@ export function setInteractivityLiteralSignature(
 }
 
 /**
- * A graph that starts from the interaction, not from `event/onStart`.
+ * What a new Interaction Trigger's graph starts from.
+ *
+ * `interact` is a press and needs an Interactable; `grab` is a pick-up and
+ * needs a Grabbable. The caller chooses from what the Entity already is: an
+ * Entity a player carries is not pressed, so seeding「押したら」on one hands the
+ * author a graph that can never fire.
+ */
+export type InteractionTriggerGraphEntry = "interact" | "grab";
+
+/**
+ * A graph that starts from what a player does, not from `event/onStart`.
  *
  * The default Interactivity Asset is an animation-on-start example, which is
  * the wrong first node for a trigger: an author who adds an Interaction Trigger
  * has already said what starts it. Seeding the entry point means the first
- * thing they do in the editor is choose what the button changes.
+ * thing they do in the editor is choose what the button - or the item in their
+ * hand - changes.
  */
-export function createInteractionTriggerGraphExtension(): KhrInteractivityExtension {
+export function createInteractionTriggerGraphExtension(
+  entry: InteractionTriggerGraphEntry = "interact",
+): KhrInteractivityExtension {
   const extension = cloneKhrInteractivityExtension(
     createDefaultKhrInteractivityExtension(),
   );
@@ -201,7 +216,9 @@ export function createInteractionTriggerGraphExtension(): KhrInteractivityExtens
   graph.nodes = [];
   appendInteractivityOperation(
     graph,
-    XRIFT_INTERACTION_OPERATIONS.onInteract,
+    entry === "grab"
+      ? XRIFT_INTERACTION_OPERATIONS.onGrab
+      : XRIFT_INTERACTION_OPERATIONS.onInteract,
     { x: 80, y: 160 },
   );
   return extension;
@@ -260,6 +277,67 @@ function configureSelfAction(
     property,
   });
   return ok ? getXriftInteractionProperty(targetKind, property) ?? null : null;
+}
+
+/**
+ * An entry point wired to one emissive write on the Entity itself.
+ *
+ * Returns both node indices so a recipe with a second chain can place it under
+ * whichever card of the first is taller.
+ */
+function appendSelfEmissiveChain(
+  graph: KhrInteractivityGraph,
+  entryOperation: string,
+  origin: { x: number; y: number },
+  color: KhrInteractivityJsonValue[],
+): { entry: number; action: number } {
+  const entry = appendInteractivityOperation(graph, entryOperation, origin);
+  const action = appendInteractivityOperation(
+    graph,
+    XRIFT_INTERACTION_OPERATIONS.setProperty,
+    { x: origin.x + 320, y: origin.y },
+  );
+  const descriptor = configureSelfAction(graph, action, "material", "emissive");
+  if (descriptor) {
+    setInteractivityTriggerActionValue(graph, action, descriptor, color);
+  }
+  connectInteractivityFlow(graph, entry, "out", action);
+  return { entry, action };
+}
+
+/** Air between the two chains of a paired recipe. */
+const RECIPE_CHAIN_GAP = 40;
+
+/**
+ * Two entry points that undo each other: on while one holds, off after.
+ *
+ * Picking something up and putting it down, or pressing「使う」and letting go,
+ * come in pairs, and the useful shape is nearly always "while". Building only
+ * the first half would leave the item glowing for the rest of the session the
+ * first time anybody touched it.
+ */
+function buildSelfEmissivePair(
+  graph: KhrInteractivityGraph,
+  origin: { x: number; y: number },
+  startOperation: string,
+  endOperation: string,
+): void {
+  const first = appendSelfEmissiveChain(
+    graph,
+    startOperation,
+    origin,
+    recipeColorValue(null),
+  );
+  const firstHeight = Math.max(
+    estimateInteractivityNodeHeight(graph, first.entry),
+    estimateInteractivityNodeHeight(graph, first.action),
+  );
+  appendSelfEmissiveChain(
+    graph,
+    endOperation,
+    { x: origin.x, y: origin.y + firstHeight + RECIPE_CHAIN_GAP },
+    [0, 0, 0],
+  );
 }
 
 /**
@@ -346,6 +424,60 @@ export const INTERACTIVITY_RECIPES: readonly InteractivityRecipe[] = [
       setInteractivityTriggerActionDuration(graph, move, 1);
       connectInteractivityFlow(graph, interact, "out", move);
     },
+  },
+  // The one-step recipe first: it is the smallest graph that answers "when it
+  // is picked up, something happens". The two after it pair an entry point
+  // with the one that undoes it.
+  {
+    id: "grab-set-color",
+    label: "掴んだら色を変える",
+    description: "掴まれたときに、このEntityの基本色を変えます",
+    focusOffset: 1,
+    build: (graph, origin) => {
+      const grab = appendInteractivityOperation(
+        graph,
+        XRIFT_INTERACTION_OPERATIONS.onGrab,
+        origin,
+      );
+      const set = appendInteractivityOperation(
+        graph,
+        XRIFT_INTERACTION_OPERATIONS.setProperty,
+        { x: origin.x + 320, y: origin.y },
+      );
+      const descriptor = configureSelfAction(graph, set, "material", "baseColor");
+      if (descriptor) {
+        setInteractivityTriggerActionValue(graph, set, descriptor, recipeColorValue(null));
+      }
+      connectInteractivityFlow(graph, grab, "out", set);
+    },
+  },
+  {
+    id: "grab-glow-while-held",
+    label: "掴んでいる間だけ光らせる",
+    description:
+      "掴むと発光し、離すと消えます。シーンのBloomを有効にすると、明るい部分がにじみます",
+    focusOffset: 1,
+    build: (graph, origin) =>
+      buildSelfEmissivePair(
+        graph,
+        origin,
+        XRIFT_INTERACTION_OPERATIONS.onGrab,
+        XRIFT_INTERACTION_OPERATIONS.onRelease,
+      ),
+  },
+  {
+    id: "use-glow-while-pressed",
+    label: "使っている間だけ光らせる",
+    description:
+      "掴んだまま「使う」を押している間だけ発光します。パソコンではクリックです",
+    focusOffset: 1,
+    build: (graph, origin) =>
+      buildSelfEmissivePair(
+        graph,
+        origin,
+        XRIFT_INTERACTION_OPERATIONS.onUseStart,
+        XRIFT_INTERACTION_OPERATIONS.onUseEnd,
+      ),
   },
   {
     id: "start-hide",
@@ -484,6 +616,28 @@ export function getInteractivityRecipeRuntimeSupport(
   return collectInteractivityRuntimeDiagnostics(extension).length === 0
     ? "executed"
     : "ignored";
+}
+
+/**
+ * The player events a recipe's graph starts from.
+ *
+ * Read from the graph the recipe builds rather than declared beside it, so a
+ * recipe cannot say it waits for a grab while its entry node is a press. This
+ * is what tells a caller which official Component the Entity needs:
+ * `Interactable` for `interact`, `Grabbable` for the rest.
+ */
+export function getInteractivityRecipeEventKinds(
+  recipe: InteractivityRecipe,
+): XriftInteractionEventKind[] {
+  const extension = cloneKhrInteractivityExtension(
+    createDefaultKhrInteractivityExtension(),
+  );
+  const graph = extension.graphs[0] as KhrInteractivityGraph;
+  graph.nodes = [];
+  graph.declarations = [];
+  graph.types = [];
+  recipe.build(graph, { x: 0, y: 0 }, 0);
+  return collectXriftInteractionEventKinds(extension);
 }
 
 /**

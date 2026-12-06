@@ -99,15 +99,15 @@
 
 ## F-38 操作のトリガーの状態設計
 
-参照: MI-05, MI-09, MI-11, MI-14, MI-25, MI-60, MI-89
+参照: MI-05, MI-09, MI-11, MI-14, MI-25, MI-60, MI-77, MI-89, MI-102
 
 `Interactable` で包む GLB は、読み込み完了後やモデルの差し替え後も照準の判定対象へ追加する。編集・Play・公開出力で共通のレイヤー追従処理を使い、公式 `Interactable` の登録・`enabled`・コールバックを維持する。未読み込み中は反応せず、読み込み後は届く距離で照準が反応してクリックできる。無効化や取り外し後は反応を解除する。モデルの当たり判定は描画メッシュを使うため、インタラクトのためだけに Collider を追加する必要はない。
 
 ### 操作前
 
-- Component 追加メニューの Interaction カテゴリに「Interaction Trigger」を配置する。Node Graph が 1 つもない場合は Component 追加と同時に新規作成し、「On Interact」だけを配置した状態でノードエディターを開く。
-- Inspector のカードには対象 Graph の選択、Graph を開く操作、押したときの処理一覧を表示する。`Interactable` が付いていない Entity では、操作できない理由と追加操作を Play 前に示す。
-- ノードエディターのパレットでは「On Interact」を Event、「Set Property」「Toggle Property」を Entity の Category に並べる。追加直後の処理ノードは対象未設定であることを診断に表示する。
+- Component 追加メニューの Interaction カテゴリに「Interaction Trigger」を配置する。Node Graph が 1 つもない場合は Component 追加と同時に新規作成し、「On Interact」だけを配置した状態でノードエディターを開く。Entity 自身か親が `Grabbable` を持ち、Entity に `Interactable` がない場合は、「On Grab」だけを配置する。手に持つ物は押せないためである。
+- Inspector のカードには対象 Graph の選択、Graph を開く操作、きっかけごとの処理一覧（押したとき・掴んだとき・離したとき・使い始めたとき・使い終えたとき）を表示する。グラフのきっかけに必要な公式 Component がない Entity では、動かない理由と追加操作を Play 前に示す。押す操作には同じ Entity の `Interactable`、掴む操作には Entity 自身か親の `Grabbable` を案内し、掴むだけのグラフに `Interactable` は案内しない。親の `Grabbable` で動く場合は、その Entity の名前を添える。
+- ノードエディターのパレットでは「On Interact」「On Grab」「On Release」「On Use Start」「On Use End」を Event、「Set Property」「Toggle Property」を Entity の Category に並べる。追加直後の処理ノードは対象未設定であることを診断に表示する。グラフの取り付け先が掴まれる Entity のときは、「よく作るもの」で掴む操作のレシピを先に並べる。
 
 ### 処理中
 
@@ -119,6 +119,8 @@
 
 - ノードカードには「SpeakerのAudio Sourceを再生する」のように対象と結果を自然な文で表示する。Inspector の一覧にも同じ文を並べ、Node Graph を開かなくても動作を把握できるようにする。
 - Play では公式 `Interactable` の登録対象へ Studio がレイキャストを行い、押したときの処理を音源・ライト・Entity 表示へ適用する。公開ワールドにも同じ実行環境モジュールと正規形式の Graph を出力する。
+- 掴む操作は公式 `Grabbable` のコールバックから始める。ワールドの Play でもアイテムの Play でも、公式の掴み操作（G キーで掴む・離す、掴んでいる間のクリックが「使う」）で試せる。「使う」のコールバックは、`On Use Start` か `On Use End` を持つグラフがあるときだけ `Grabbable` へ渡す。
+- 掴んだとき・離したときの処理は、掴んだ本人の画面だけで動かす。全員に反映したい変更は「同じ部屋の全員に反映する」で共有する。
 - Trigger で後から表示する Entity は、初期状態が無効（非表示）であっても公開ワールドへ出力する。
 
 ### 失敗時
@@ -131,7 +133,7 @@
 - ノードエディターを閉じると元の Entity の Inspector へ戻り、「開く」からいつでも同じ Graph を開き直せる。
 - 変更は元に戻す履歴と自動保存の対象にする。Graph は素材として保存し、同じ Graph を参照する他の Entity にも変更を反映する。
 
-完了条件: Entity へ「Interaction Trigger」を追加し、公式 `Interactable` を押したときに別 Entity やその Component のプロパティを変更できる。対象・Component・プロパティ・値をノードエディター上でシーンから選べ、Inspector に動作一覧が表示される。Play・公開ワールド・MCP が同じ正規形式の Graph と適用経路を使う。
+完了条件: Entity へ「Interaction Trigger」を追加し、公式 `Interactable` を押したときに別 Entity やその Component のプロパティを変更できる。公式 `Grabbable` で掴んだとき・離したとき・使ったときにも同じ処理を始められ、`Grabbable` が親にあるアイテムでも動く。対象・Component・プロパティ・値をノードエディター上でシーンから選べ、Inspector に動作一覧が表示される。Play・公開ワールド・MCP が同じ正規形式の Graph と適用経路を使う。
 
 ### F-28 Vehicle / Seat の追加と確認（MI-69、MI-72）
 
