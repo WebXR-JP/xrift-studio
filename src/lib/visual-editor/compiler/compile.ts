@@ -198,7 +198,11 @@ import {
   type VisualCompilerOptions,
 } from "./types";
 import { compileXriftComponent } from "./xrift-component-registry";
-import { compileRuntimeManifest } from "./runtime-manifest";
+import {
+  compileRuntimeManifest,
+  INTERACTION_TRIGGER_GRAPH_MISSING_CODE,
+  INTERACTION_TRIGGER_GRAPH_MISSING_MESSAGE,
+} from "./runtime-manifest";
 import {
   publishedClassicShader,
   publishedSceneClassicShader,
@@ -1328,9 +1332,9 @@ function resolveInteractionTriggers(
         componentDiagnostic(
           entity,
           component.id,
-          "interaction-trigger-asset-missing",
-          "Interaction Triggerが参照するNode Graph素材がありません",
-          component.interactivityAssetId,
+          INTERACTION_TRIGGER_GRAPH_MISSING_CODE,
+          INTERACTION_TRIGGER_GRAPH_MISSING_MESSAGE,
+          component.interactivityAssetId || undefined,
         ),
       );
       continue;
@@ -2609,7 +2613,9 @@ function renderEntity(
       addDiagnostic(context, {
         severity: "blocking",
         code: "xrift-wrapper-children-required",
-        message: `${wrapper.importName}には描画対象の子要素が必要です`,
+        // The Entity's own Mesh Renderer counts as well as its children, so
+        // the author is told both ways to give the wrapper something to hold.
+        message: `${wrapper.importName}の対象になる見た目がありません。このEntityにMesh Rendererを追加するか、見た目のあるEntityを子にしてください`,
         sceneId: context.scene.sceneId,
         entityId: entity.id,
         componentId: wrapper.componentId,

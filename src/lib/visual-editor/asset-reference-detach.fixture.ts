@@ -3,6 +3,7 @@ import {
   normalizeMaterialProperties,
   updateMaterialAsset,
   type AssetManifest,
+  type InteractivityAsset,
   type MaterialAsset,
   type ModelAsset,
   type TextureAsset,
@@ -10,6 +11,7 @@ import {
 import {
   analyzeAssetDeletion,
   assetReferenceKey,
+  assetReferenceKindLabel,
   collectAssetReferences,
   deleteAssetIfUnreferenced,
   detachAssetReferences,
@@ -18,6 +20,7 @@ import { PREFAB_DOCUMENT_SCHEMA_VERSION, type PrefabDocument } from "./prefab-do
 import {
   SCENE_DOCUMENT_SCHEMA_VERSION,
   createTransformComponent,
+  type InteractionTriggerComponent,
   type MeshComponent,
   type SceneDocument,
   type ScriptComponent,
@@ -203,6 +206,7 @@ function meshOf(scene: SceneDocument, entityId: string): MeshComponent | undefin
 export function runAssetReferenceDetachFixtureAssertions(): void {
   assertSavedMToonTextureProtection();
   assertScriptDeletionProtection();
+  assertInteractionTriggerGraphProtection();
   const documents = fixtureDocuments();
 
   // The Material is referenced from a Scene Mesh, a Prefab Mesh and a Model's
@@ -437,4 +441,77 @@ function assertScriptDeletionProtection(): void {
     JSON.stringify(remainingScript.assetReferences) === JSON.stringify([TEXTURE_ID]),
     "Detaching a Script Asset dependency must preserve the source, properties and other references");
   assert(JSON.stringify(documents) === before, "Script reference operations mutated their source documents");
+}
+
+/**
+ * Deleting a Node Graph used to skip Interaction Triggers entirely. The graph
+ * was removed, its triggers kept pointing at nothing, and the next publish
+ * stopped on a problem the author never saw coming.
+ */
+function assertInteractionTriggerGraphProtection(): void {
+  const documents = fixtureDocuments();
+  const graphId = "trigger-graph-asset";
+  const graph: InteractivityAsset = {
+    id: graphId,
+    name: "Door Animation",
+    kind: "interactivity",
+    status: "ready",
+    source: { kind: "document" },
+    extensionName: "KHR_interactivity",
+    specStatus: "release-candidate-2026-07-16",
+    extension: { graphs: [] },
+  } as InteractivityAsset;
+  documents.assets.assets[graphId] = graph;
+  const trigger = (id: string, enabled: boolean): InteractionTriggerComponent => ({
+    id,
+    type: "interaction-trigger",
+    enabled,
+    interactivityAssetId: graphId,
+    entityReferences: [],
+    assetReferences: [],
+  });
+  documents.scene.entities["mesh-entity"].components.push(
+    trigger("trigger-first", true),
+    trigger("trigger-second", false),
+  );
+  documents.prefabs["prefab-1"].entities["prefab-entity"].components.push(
+    trigger("prefab-trigger", true),
+  );
+  const before = JSON.stringify(documents);
+
+  const analysis = analyzeAssetDeletion(documents, graphId);
+  assert(!analysis.canDelete && analysis.references.length === 3,
+    "Node Graph deletion must detect every Interaction Trigger, including disabled and Prefab uses");
+  assert(
+    JSON.stringify(analysis.references.map((reference) => reference.kind).sort()) ===
+      JSON.stringify(["prefab-interaction-trigger", "scene-interaction-trigger", "scene-interaction-trigger"]),
+    "Interaction Trigger references must say whether they live in the Scene or a Prefab",
+  );
+  assert(analysis.references.every((reference) => reference.detachEffect === "remove-component"),
+    "Unlinking a Node Graph must explain that its Interaction Trigger is removed");
+  assert(analysis.references.every((reference) => assetReferenceKindLabel(reference.kind).includes("Interaction Trigger")),
+    "The delete dialog must name the Interaction Trigger that uses the Node Graph");
+  const blocked = deleteAssetIfUnreferenced(documents, graphId);
+  assert(!blocked.changed && blocked.assets === documents.assets,
+    "A Node Graph used by an Interaction Trigger was removed from the manifest");
+
+  const one = detachAssetReferences(documents, graphId,
+    analysis.references.find((reference) => reference.kind === "scene-interaction-trigger"));
+  assert(one.detached.length === 1 && collectAssetReferences(one, graphId).length === 2,
+    "Detaching one Interaction Trigger row must keep the other trigger and the Prefab's");
+
+  const detached = detachAssetReferences(documents, graphId);
+  assert(deleteAssetIfUnreferenced(detached, graphId).changed,
+    "A Node Graph must be deletable once every Interaction Trigger is detached");
+  const sceneComponents = detached.scene.entities["mesh-entity"].components;
+  const prefabComponents = detached.prefabs["prefab-1"].entities["prefab-entity"].components;
+  assert(
+    !sceneComponents.some((component) => component.type === "interaction-trigger") &&
+      !prefabComponents.some((component) => component.type === "interaction-trigger") &&
+      sceneComponents.some((component) => component.type === "mesh") &&
+      prefabComponents.some((component) => component.type === "mesh"),
+    "Detaching a Node Graph must remove its triggers and keep the Entities' other Components",
+  );
+  assert(JSON.stringify(documents) === before,
+    "Interaction Trigger reference operations mutated their source documents");
 }

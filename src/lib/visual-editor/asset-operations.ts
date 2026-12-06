@@ -13,29 +13,17 @@ import type {
   SceneEntity,
 } from "./scene-document";
 
+/**
+ * Spelled from the Component suffixes, so a new kind of Component reference
+ * cannot reach the delete dialog without a label.
+ */
 export type AssetReferenceKind =
-  | "scene-geometry"
-  | "scene-material"
-  | "scene-particle"
-  | "scene-audio"
-  | "scene-prefab"
-  | "scene-script"
-  | "scene-script-asset"
-  | "scene-text"
-  | "scene-xrift"
+  | `scene-${ComponentReferenceSuffix}`
+  | `prefab-${ComponentReferenceSuffix}`
   | "material-texture"
   | "model-material"
   | "particle-material"
-  | "particle-texture"
-  | "prefab-geometry"
-  | "prefab-material"
-  | "prefab-particle"
-  | "prefab-audio"
-  | "prefab-prefab"
-  | "prefab-script"
-  | "prefab-script-asset"
-  | "prefab-text"
-  | "prefab-xrift";
+  | "particle-texture";
 
 /** What unlinking one reference does to the owner it is stored on. */
 export type AssetReferenceDetachEffect = "clear-slot" | "remove-component";
@@ -121,6 +109,10 @@ const ASSET_REFERENCE_LABELS: Record<AssetReferenceKind, string> = {
   "scene-script": "スクリプトComponent",
   "scene-script-asset": "スクリプトの素材参照",
   "scene-text": "テキストの背景",
+  "scene-collision-model": "Collider用の軽量Mesh",
+  "scene-image": "Imageの画像",
+  "scene-spot-map": "Spot Lightの投影画像",
+  "scene-interaction-trigger": "Interaction TriggerのNode Graph",
   "scene-xrift": "XRift公式Component",
   "material-texture": "マテリアルのテクスチャ",
   "model-material": "モデルの既定マテリアルスロット",
@@ -134,6 +126,10 @@ const ASSET_REFERENCE_LABELS: Record<AssetReferenceKind, string> = {
   "prefab-script": "プレハブ内のスクリプトComponent",
   "prefab-script-asset": "プレハブ内のスクリプトの素材参照",
   "prefab-text": "プレハブ内テキストの背景",
+  "prefab-collision-model": "プレハブ内Collider用の軽量Mesh",
+  "prefab-image": "プレハブ内Imageの画像",
+  "prefab-spot-map": "プレハブ内Spot Lightの投影画像",
+  "prefab-interaction-trigger": "プレハブ内Interaction TriggerのNode Graph",
   "prefab-xrift": "プレハブ内のXRift公式Component",
 };
 
@@ -461,6 +457,7 @@ type ComponentReferenceSuffix =
   | "text"
   | "image"
   | "spot-map"
+  | "interaction-trigger"
   | "xrift";
 
 type ComponentReferenceMatch = {
@@ -514,7 +511,7 @@ function visitAssetReferences(
       )) {
         emit(
           {
-            kind: `scene-${match.suffix}` as AssetReferenceKind,
+            kind: `scene-${match.suffix}` as const,
             ownerId: entity.id,
             ownerName: entity.name,
             detail: match.detail,
@@ -541,7 +538,7 @@ function visitAssetReferences(
         )) {
           emit(
             {
-              kind: `prefab-${match.suffix}` as AssetReferenceKind,
+              kind: `prefab-${match.suffix}` as const,
               ownerId: `${prefab.prefabId}/${entity.id}`,
               ownerName: `${prefab.name} / ${entity.name}`,
               detail: match.detail,
@@ -732,6 +729,25 @@ function describeComponentReferences(
         return rest;
       },
     }];
+  }
+
+  if (
+    component.type === "interaction-trigger" &&
+    component.interactivityAssetId === assetId
+  ) {
+    // A trigger does nothing without its Node Graph, and one left pointing at a
+    // deleted graph stops the publish, so unlinking takes the Component with
+    // it. Like a Script, a disabled trigger still counts: enabling it later
+    // must not find the graph gone. The Component ID tells two triggers on one
+    // Entity apart.
+    return [
+      {
+        suffix: "interaction-trigger",
+        detail: `Interaction Trigger: ${component.id}`,
+        detachEffect: "remove-component",
+        detach: () => null,
+      },
+    ];
   }
 
   if (

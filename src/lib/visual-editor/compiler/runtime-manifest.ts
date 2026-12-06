@@ -34,6 +34,13 @@ import { resolveRenderedTextFontId } from "../../../../packages/xrift-studio-run
 import { isXriftExtrudeProfile } from "../../../../packages/xrift-studio-runtime/src/extrude-profile";
 import { publishedSceneClassicShader } from "./classic-shader-publish";
 
+/** Reported by the classic pass for an enabled trigger whose graph is gone. */
+export const INTERACTION_TRIGGER_GRAPH_MISSING_CODE = "interaction-trigger-asset-missing";
+
+/** Both passes say the same thing: the Inspector shows such a graph as unset. */
+export const INTERACTION_TRIGGER_GRAPH_MISSING_MESSAGE =
+  "Interaction TriggerのNode Graphが見つかりません。Inspectorの「Node Graph」で選び直すか、このInteraction Triggerを削除してください";
+
 export function compileRuntimeManifest(
   documents: VisualCompilerDocuments,
   entryScene: SceneDocument | null,
@@ -172,16 +179,29 @@ function compileRuntimeEntity(
     if (component.type === "interaction-trigger") {
       const asset = assets.assets[component.interactivityAssetId];
       if (asset?.kind !== "interactivity") {
-        diagnostics.push({
-          severity: "blocking",
-          code: "runtime-interaction-trigger-graph-missing",
-          message:
-            "Interaction Triggerが参照するNode Graph素材が見つかりません",
-          sceneId,
-          entityId: entity.id,
-          componentId: component.id,
-          fieldPath: "interactivityAssetId",
-        });
+        // The classic pass runs first and has already reported an enabled
+        // trigger's missing graph. The author has one thing to fix, so the
+        // publish dialog must count it once.
+        const reported = diagnostics.some(
+          (diagnostic) =>
+            diagnostic.code === INTERACTION_TRIGGER_GRAPH_MISSING_CODE &&
+            diagnostic.entityId === entity.id &&
+            diagnostic.componentId === component.id,
+        );
+        if (!reported) {
+          diagnostics.push({
+            severity: "blocking",
+            code: "runtime-interaction-trigger-graph-missing",
+            message: INTERACTION_TRIGGER_GRAPH_MISSING_MESSAGE,
+            sceneId,
+            entityId: entity.id,
+            componentId: component.id,
+            ...(component.interactivityAssetId
+              ? { assetId: component.interactivityAssetId }
+              : {}),
+            fieldPath: "interactivityAssetId",
+          });
+        }
         continue;
       }
       components.push({
