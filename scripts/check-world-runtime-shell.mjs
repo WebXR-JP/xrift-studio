@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { CodeSecurityService, determineFileContext } from "@xrift/code-security";
 import { directRelativeModuleImports } from "./world-runtime-shell-imports.mjs";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -245,5 +246,29 @@ for (const file of [...manifest.files].sort()) {
 const version = digest.digest("hex").slice(0, 12);
 if (manifest.version !== version) {
   throw new Error(`Runtime shell content differs from its manifest version. expected=${version} detected=${manifest.version ?? "missing"}`);
+}
+// Every world published from the browser ships these files unchanged, and
+// the browser checks only the Script modules it adds. XRift's own checker, as
+// `xrift check` runs it on a built world, has to approve the shell under the
+// one permission every browser upload declares; anything it would refuse or
+// flag here would be refused or flagged in every such world.
+const shellNetworkRule = webUpload.match(/const SHELL_NETWORK_RULE = "([^"]+)"/)?.[1];
+if (!shellNetworkRule) throw new Error(`The shell's network rule is missing from ${webUploadPath}`);
+const codeSecurity = new CodeSecurityService();
+const codeCheckFindings = [];
+for (const file of modules) {
+  const source = await fs.readFile(path.join(repoRoot, "public", "xrift-runtime-shell", file), "utf8");
+  const { violations } = codeSecurity.validate({
+    code: source,
+    packageJson: { dependencies: {} },
+    fileContext: determineFileContext(file),
+    worldPermissions: { allowedCodeRules: [shellNetworkRule] },
+  });
+  for (const violation of [...violations.critical, ...violations.warnings]) {
+    codeCheckFindings.push(`${file}: [${violation.severity}] ${violation.rule} ${violation.message}`);
+  }
+}
+if (codeCheckFindings.length > 0) {
+  throw new Error(`XRift's code check does not approve the runtime shell:\n${codeCheckFindings.join("\n")}`);
 }
 process.stdout.write(`Runtime shell contract ready: ${expected}\n`);

@@ -16,7 +16,10 @@
 
 ```bash
 node scripts/build-world-runtime-shell.mjs --out public/xrift-runtime-shell
+node scripts/check-world-runtime-shell.mjs
 ```
+
+`check-world-runtime-shell.mjs` は、シェルの契約とファイル構成に加えて、シェルのすべての JS ファイルが XRift のコード検査（`@xrift/code-security`）を通ることを確かめる。
 
 ## スクリプト
 
@@ -31,7 +34,10 @@ node scripts/build-world-runtime-shell.mjs --out public/xrift-runtime-shell
 
 - 実行には Play と同じ `XriftScriptHost` を使う。`xrift-runtime.json` のスクリプト Component が持つのは、スクリプト Asset の ID、プロパティ、明示参照、参照するテクスチャの読み込み設定だけで、コード本文は持たない。
 - シェルが受け渡すライブラリは、シェルの生成時に `src/lib/visual-editor/scripting/specifiers.ts` の許可リストから決め、`shell-manifest.json` の `scriptModules` に記録する。シェルにないライブラリを使うスクリプトは、公開前に理由を示して止める。
-- 子 Entity を包むスクリプト（`renderMode: "wrap"`）は対象外とし、`script-wrap-unsupported-runtime-output` で公開を止める。Runtime JSON から組み立てた子は Three.js のオブジェクトで、JSX として包めないためである。テンプレートの Vehicle と Seat がこれに当たる。
+- 子 Entity を包むスクリプト（`renderMode: "wrap"`）にも対応する。テンプレートの Vehicle と Seat がこれに当たる。Runtime JSON から組み立てた Entity は Three.js のオブジェクトなので、ランタイム（`packages/xrift-studio-runtime/src/react-three-fiber/index.tsx`）は包む対象の Entity ごとに、その Entity 自身の子オブジェクトを `official-wrapper-visual:<Entity ID>` のグループへまとめる。包むスクリプトの `Render` には、このグループと子孫 Entity の React 要素を `children` として渡し、Entity のグループへポータルで描画する。これで子 Entity は Play と同じく、親の公式 Component の React コンテキスト（運転席が使う `VehicleSlotContext` など）と Three.js の座標変換の両方を受け取る。この対応に合わせてランタイム契約を `2026-12-07-browser-script-wrappers-v1` に上げたため、古いシェルは公開前に拒否する。
+- 送信前に、生成したモジュール（スクリプト、ライブラリ用モジュール、`xrift-world-scripts.js`）を、公式 CLI の `xrift check` と同じ `@xrift/code-security` で検査する（`src/lib/visual-editor/web-script-security.ts`）。拒否される書き方（`critical`）は `script-code-check-rejected` で公開を止め、確認が必要な書き方（`warnings`）は `script-code-check-review` の注意として示す。構文を解析できないモジュールは `script-code-check-failed` で止める。公開画面の「公開前のチェック」でも同じ生成と検査を行い（`src/lib/visual-editor/web-script-review.ts`）、問題を該当するスクリプト Asset と一緒に一覧にする。
+- 検査ではスクリプトのモジュールを利用者のコードとして扱う。公式の検査はファイル名で扱いを決めるため、`xrift-script-*.js` を同梱ライブラリとみなして緩く判定する。デスクトップ版はスクリプトを `__federation_expose_World-*.js` に含め、利用者のコードとして検査を受けるので、ブラウザ版も同じ基準に合わせる。ワールドが宣言した `allowedCodeRules` は反映するが、`no-eval` のように XRift が許可しない規則は宣言しても止める。
+- XRift Studio が生成するライブラリ用モジュールと一覧では、`_` や `$` で始まる変数名を使わない。公式の検査は、`_` や `$` で始まる長い変数名を難読化（`no-obfuscation`）とみなすためである。生成物全体がこの検査を通ることは `web-script-security.fixture.ts` で確かめている。
 - 型検査は行わない。デスクトップ版はステージングのビルドで型エラーを見つけて公開を止めるが、ブラウザ版は Play と同じく型を確かめずに変換する。
 
 ## 制約と未確認事項
@@ -40,7 +46,7 @@ node scripts/build-world-runtime-shell.mjs --out public/xrift-runtime-shell
 | --- | --- |
 | CORS | [Issue #12](https://github.com/WebXR-JP/xrift-studio/issues/12) への開発元対応後、2026-09-24 に localhost のブラウザから SDK の署名付き URL を含む送信を完了した。GitHub Pages オリジンから API への OPTIONS も通る。GitHub Pages 上からの実送信は別途確認する。 |
 | 素材 | ブラウザの素材は IndexedDB に保存する。公開時に `readBrowserFile` で必要なファイルを読み込み、送信したファイルが XRift 上でも読み込めるか確認する。 |
-| スクリプト | 2026-12-07 に、回転スクリプト付きアイテムを SDK の送信先を隔離した E2E で送信し、公開された `./Item` でスクリプトが動くことを確認した。回転と UIKit Panel のスクリプトを持つワールドの生成物では、回転の速度と UIKit の文字描画を確かめ、公式 CLI 0.26.0 の `check` で 46 個の JS ファイルすべてが APPROVE となった。実サービスへの送信・審査・動作は未確認。 |
+| スクリプト | 2026-12-07 に、回転スクリプト付きアイテムを SDK の送信先を隔離した E2E で送信し、公開された `./Item` でスクリプトが動くことを確認した。Vehicle と運転席の Seat を持つワールドも同じ方法で送信し、公開された `./World` で運転席が Vehicle の ID を受け取り、操縦入力で車体と座席が一緒に動くことを確かめた。`eval` を含むスクリプトは公開前のチェックで止まり、送信されないことも確認した。回転、UIKit Panel、Vehicle、Seat のスクリプトを持つワールドの生成物では、回転・UIKit の文字描画・運転席の登録を確かめ、公式 CLI 0.26.0 の `check` で 50 個の JS ファイルすべてが APPROVE となった。実サービスへの送信・審査・動作は未確認。 |
 | アイテム | `./Item` を同梱し、SDK のアイテム用作成・署名付き URL 取得・ファイル送信・完了経路を使う。新規送信後の Item ID は制作データに保存し、再読み込み後も同じアイテムを更新する。2026-10-13 に GLSL 付きアイテムの生成物を公式 CLI 0.25.0 の `check item` で検査し、34 個の JS ファイルすべてが APPROVE となった。実サービスへの送信・審査・利用は未確認。 |
 | シェルの再利用 | Module Federation のリモート名を複数ワールドで共用できるか、公開先での確認が必要。シェルが読む `xrift-runtime.json` はアップロード先ワールドの直下に置く。 |
 | 公開結果 | SDK の `upload()` は送信結果の ID を返すが、後続の審査状態までは返さないため、送信完了を「再生可能」とは表示しない。2026-09-24 の実機試験では権限宣言、Federation の直接参照ファイル、Vite が返した HTML の混入を順に修正した。v8 は XRift 側で審査通過・使用中となり、`xrift-runtime.json`、モデル、テクスチャ、DRACO / KTX2 の応答とシーン描画を確認した。その後の Collider 修正は別途再送と衝突確認が必要。URL を推測せず、結果不明の送信は即座に繰り返さない。 |

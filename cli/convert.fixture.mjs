@@ -129,6 +129,7 @@ import { runScriptMaterialUniformFixtureAssertions } from "../packages/xrift-stu
 import { runScriptTrustFixtureAssertions } from "../src/lib/visual-editor/scripting/script-trust.fixture.ts";
 import { runScriptRuntimeReportFixtureAssertions } from "../src/lib/visual-editor/scripting/runtime-report.fixture.ts";
 import { runScriptEmitFixtureAssertions } from "../src/lib/visual-editor/compiler/script-emit.fixture.ts";
+import { runWebScriptSecurityFixtureAssertions } from "../src/lib/visual-editor/web-script-security.fixture.ts";
 import { runBasisTranscoderFixtureAssertions } from "../src/lib/visual-editor/basis-transcoder.fixture.ts";
 import { runTerrainSurfaceFixtureAssertions } from "../src/lib/visual-editor/terrain-surface.fixture.ts";
 import { runTextureProcessingFixtureAssertions } from "../src/lib/visual-editor/texture-processing.fixture.ts";
@@ -455,6 +456,7 @@ try {
     ["script trust", runScriptTrustFixtureAssertions],
     ["script runtime report", runScriptRuntimeReportFixtureAssertions],
     ["script emit", runScriptEmitFixtureAssertions],
+    ["web Script code check", runWebScriptSecurityFixtureAssertions],
     ["basis transcoder", runBasisTranscoderFixtureAssertions],
     ["starter templates", runStarterTemplateFixtureAssertions],
     ["prepared official starter", verifyPreparedOfficialStarter],

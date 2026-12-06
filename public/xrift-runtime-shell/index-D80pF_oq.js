@@ -1,5 +1,5 @@
 import { importShared } from './__federation_fn_import-DoFQjxz0.js';
-import { a3 as HDRLoader, a4 as EXRLoader, a5 as InteractivityEngine, a6 as INTERACTIVITY_EXECUTED_OPERATIONS, a7 as INTERACTIVITY_VALUE_OPERATIONS, a8 as XRIFT_PLAYER_RUNTIME_USER_DATA_KEY, a9 as XRIFT_INSTANCE_STATE_RUNTIME_USER_DATA_KEY, v as XriftShadowMapSettings, aa as createXriftAnimationRuntimeBridge, ab as XRIFT_ANIMATION_RUNTIME_USER_DATA_KEY, t as XriftScriptParticleEmitter, p as XriftAudioSource, q as XriftInteractionTriggerRuntime, ac as XriftSceneRuntime, u as XriftScriptRoot, K as emitXriftInteraction, T as isCompiledScript, r as XriftScriptHost } from './interaction-trigger-runtime-Bhmk9ttD.js';
+import { a3 as HDRLoader, a4 as EXRLoader, a5 as InteractivityEngine, a6 as INTERACTIVITY_EXECUTED_OPERATIONS, a7 as INTERACTIVITY_VALUE_OPERATIONS, a8 as XRIFT_PLAYER_RUNTIME_USER_DATA_KEY, a9 as XRIFT_INSTANCE_STATE_RUNTIME_USER_DATA_KEY, v as XriftShadowMapSettings, aa as createXriftAnimationRuntimeBridge, ab as XRIFT_ANIMATION_RUNTIME_USER_DATA_KEY, t as XriftScriptParticleEmitter, p as XriftAudioSource, q as XriftInteractionTriggerRuntime, ac as XriftSceneRuntime, u as XriftScriptRoot, T as isCompiledScript, r as XriftScriptHost, K as emitXriftInteraction } from './interaction-trigger-runtime-Bhmk9ttD.js';
 import { X as XriftInteractable } from './interactable-6MYRqISZ.js';
 import { _ as __vitePreload } from './preload-helper-Dea3Szod.js';
 import { G as GLTFLoader, c as clone } from './GLTFLoader-DYixZ5En.js';
@@ -15841,7 +15841,7 @@ function createXriftAnimationMixerController(options) {
 
 const {Fragment:_Fragment,jsx:_jsx,jsxs:_jsxs} = await importShared('react/jsx-runtime');
 const EMPTY_INSTANCING_ENTITIES = [];
-const {Fragment,useEffect,useLayoutEffect,useMemo,useRef,useState} = await importShared('react');
+const {cloneElement,Fragment,useEffect,useLayoutEffect,useMemo,useRef,useState} = await importShared('react');
 
 const {createPortal,useFrame,useThree} = await importShared('@react-three/fiber');
 
@@ -15891,9 +15891,15 @@ function XriftRuntimeScene({ manifest, assetBaseUrl, fallback = null, onLoad, on
     const physicsMode = resolveXriftRuntimePhysicsMode(physics, expectedKind);
     const physicsEnabled = physicsMode !== "off";
     const dynamicBodies = useMemo(() => (physicsEnabled && result ? collectRuntimeDynamicBodyEntries(result) : []), [physicsEnabled, result]);
+    // A wrapper holds its Entity's content in one group. It is made before any
+    // adapter renders, so each one sees the structure the wrappers will mount.
+    useMemo(() => {
+        if (result)
+            prepareRuntimeWrapperVisualRoots(result, scripts);
+    }, [result, scripts]);
     if (!result)
         return fallback;
-    const content = (_jsxs(_Fragment, { children: [_jsx("primitive", { object: result.root }), _jsx(XriftModelInstancing, { root: result.root, entityKey: "xriftStudioEntityId", entityIds: result.manifest.scenes[result.manifest.entryScene]?.modelInstancingEntityIds ?? EMPTY_INSTANCING_ENTITIES }), _jsx(XriftRuntimeSceneEnvironment, { result: result }), _jsx(XriftShadowMapSettings, { type: runtimeShadowMapType(result.manifest.scenes[result.manifest.entryScene]?.settings) }), _jsx(XriftRuntimeOfficialComponentAdapters, { result: result }), _jsx(XriftRuntimeMeshVisibility, { result: result }), _jsx(XriftRuntimePostprocessing, { result: result }), _jsx(XriftRuntimeVegetationWind, { result: result }), _jsx(XriftRuntimeAnimations, { result: result }), _jsx(XriftRuntimeTimeUniforms, { result: result }), _jsx(XriftRuntimeSpawnPointAdapter, { result: result }), _jsx(XriftRuntimeParticleAdapters, { result: result }), _jsx(XriftRuntimeAudioAdapters, { result: result }), _jsx(XriftRuntimeInteractionTriggers, { result: result }), _jsx(XriftRuntimeScripts, { result: result, modules: scripts })] }));
+    const content = (_jsxs(_Fragment, { children: [_jsx("primitive", { object: result.root }), _jsx(XriftModelInstancing, { root: result.root, entityKey: "xriftStudioEntityId", entityIds: result.manifest.scenes[result.manifest.entryScene]?.modelInstancingEntityIds ?? EMPTY_INSTANCING_ENTITIES }), _jsx(XriftRuntimeSceneEnvironment, { result: result }), _jsx(XriftShadowMapSettings, { type: runtimeShadowMapType(result.manifest.scenes[result.manifest.entryScene]?.settings) }), _jsx(XriftRuntimeOfficialComponentAdapters, { result: result }), _jsx(XriftRuntimeMeshVisibility, { result: result }), _jsx(XriftRuntimePostprocessing, { result: result }), _jsx(XriftRuntimeVegetationWind, { result: result }), _jsx(XriftRuntimeAnimations, { result: result }), _jsx(XriftRuntimeTimeUniforms, { result: result }), _jsx(XriftRuntimeSpawnPointAdapter, { result: result }), _jsx(XriftRuntimeParticleAdapters, { result: result }), _jsx(XriftRuntimeAudioAdapters, { result: result }), _jsx(XriftRuntimeInteractionTriggers, { result: result }), _jsx(XriftRuntimeWrappersAndScripts, { result: result, modules: scripts })] }));
     if (!physicsEnabled)
         return content;
     const physicsContent = (_jsxs(_Fragment, { children: [content, _jsx(XriftRuntimePhysicsBodies, { result: result, dynamicBodies: dynamicBodies })] }));
@@ -16156,7 +16162,6 @@ function collectRuntimeOfficialComponentTargets(result) {
         skyboxes: [],
         billboards: [],
         mirrors: [],
-        wrappers: collectRuntimeOfficialWrapperTargets(result),
         leaves: collectRuntimeOfficialLeafTargets(result),
     };
     result.root.traverse((object) => {
@@ -16185,30 +16190,42 @@ function collectRuntimeOfficialLeafTargets(result) {
             : [];
     });
 }
-function collectRuntimeOfficialWrapperTargets(result) {
+/**
+ * What a wrapper holds: the Entity's own content and its child Entities, moved
+ * into one group the wrapper can take in. The loader builds them as Three.js
+ * objects under the Entity, where no React element could enclose them.
+ */
+function prepareRuntimeWrapperVisualRoots(result, modules) {
     const scene = result.manifest.scenes[result.manifest.entryScene];
     if (!scene)
-        return [];
-    return Object.values(scene.entities).flatMap((entity) => {
+        return;
+    for (const entity of Object.values(scene.entities)) {
         const target = result.entities.get(entity.id);
         if (!target)
-            return [];
-        const components = entity.components.filter((component) => component.type === "xrift-component" &&
-            component.enabled &&
-            isRuntimeOfficialWrapperSchema(component.schemaId));
-        if (components.length === 0)
-            return [];
-        const existing = target.userData.xriftRuntimeOfficialVisualRoot;
-        const visual = existing instanceof Object3D ? existing : new Group();
-        if (!(existing instanceof Object3D)) {
-            visual.name = `official-wrapper-visual:${entity.id}`;
-            for (const child of [...target.children])
-                visual.add(child);
-            target.add(visual);
-            target.userData.xriftRuntimeOfficialVisualRoot = visual;
-        }
-        return [{ key: entity.id, target, visual, components }];
-    });
+            continue;
+        const wraps = entity.components.some((component) => component.enabled && ((component.type === "xrift-component" &&
+            isRuntimeOfficialWrapperSchema(component.schemaId)) ||
+            (component.type === "script" &&
+                isWrappingScriptModule(modules?.[component.scriptAssetId]))));
+        if (wraps)
+            runtimeWrapperVisualRoot(target, entity.id);
+    }
+}
+/** A Script whose `renderMode` is `"wrap"`, such as Vehicle or Seat. */
+function isWrappingScriptModule(module) {
+    return Boolean(module && isCompiledScript(module.default) && module.default.renderMode === "wrap");
+}
+function runtimeWrapperVisualRoot(target, entityId) {
+    const existing = target.userData.xriftRuntimeOfficialVisualRoot;
+    if (existing instanceof Object3D)
+        return existing;
+    const visual = new Group();
+    visual.name = `official-wrapper-visual:${entityId}`;
+    for (const child of [...target.children])
+        visual.add(child);
+    target.add(visual);
+    target.userData.xriftRuntimeOfficialVisualRoot = visual;
+    return visual;
 }
 function XriftRuntimeOfficialComponentAdapters({ result, }) {
     const camera = useThree((state) => state.camera);
@@ -16257,9 +16274,9 @@ function XriftRuntimeOfficialComponentAdapters({ result, }) {
             }
         }
     });
-    return (_jsxs(_Fragment, { children: [targets.mirrors.map((anchor) => (_jsx(Fragment, { children: createPortal(_jsx(Mirror, { ...anchor.userData.xriftMirrorProps }), anchor) }, anchor.uuid))), targets.wrappers.map((target) => (_jsx(Fragment, { children: createPortal(_jsx(XriftRuntimeOfficialWrappers, { entityId: target.key, components: target.components, visual: target.visual }), target.target) }, target.key))), targets.leaves.map((target) => (_jsx(Fragment, { children: createPortal(_jsx(XriftRuntimeOfficialLeaves, { components: target.components }), target.target) }, `leaf:${target.key}`)))] }));
+    return (_jsxs(_Fragment, { children: [targets.mirrors.map((anchor) => (_jsx(Fragment, { children: createPortal(_jsx(Mirror, { ...anchor.userData.xriftMirrorProps }), anchor) }, anchor.uuid))), targets.leaves.map((target) => (_jsx(Fragment, { children: createPortal(_jsx(XriftRuntimeOfficialLeaves, { components: target.components }), target.target) }, `leaf:${target.key}`)))] }));
 }
-function XriftRuntimeOfficialWrappers({ components, visual, entityId, }) {
+function XriftRuntimeOfficialWrappers({ components, entityId, children, }) {
     const [grabbableTransforms, setGrabbableTransforms] = useState(() => Object.fromEntries(components
         .filter((component) => component.schemaId === "xrift.grabbable")
         .map((component) => [component.id, parseRuntimeGrabbableTransform(component.properties.transform)])));
@@ -16319,7 +16336,7 @@ function XriftRuntimeOfficialWrappers({ components, visual, entityId, }) {
             return (_jsx(TextInput, { ...props, onSubmit: (value) => setTextValues((current) => ({ ...current, [id]: value })), children: children }));
         }
         return children;
-    }, _jsx("primitive", { object: visual }));
+    }, children);
     return content;
 }
 function isRuntimeOfficialWrapperSchema(schemaId) {
@@ -16434,75 +16451,118 @@ function XriftRuntimeInteractionTriggers({ result }) {
     return (_jsxs(_Fragment, { children: [_jsx(XriftSceneRuntime, {}), _jsx(XriftPlayerRuntime, {}), _jsx(XriftInstanceStateRuntime, {}), triggers] }));
 }
 /**
- * Runs the Scene's Script Components through the host Studio's Play uses.
+ * Runs the Scene's Script Components through the host Studio's Play uses, and
+ * mounts the official Components that wrap an Entity's content.
  *
  * The modules come from the world's entry, which imports each one statically;
  * the manifest contributes only which Entity runs which script, in what order
  * and with which values. Order follows the same walk as Play and the generated
  * world: Entity hierarchy first, then Component order inside an Entity.
+ *
+ * A wrapper, an official one such as Seat or a Script whose `renderMode` is
+ * `"wrap"` such as Vehicle, holds the Entity's content and every child Entity.
+ * Each is mounted inside its nearest wrapping ancestor, as Play and the
+ * generated world nest them in JSX, so a Seat inside a Vehicle finds that
+ * Vehicle through React context. Official wrappers enclose the Entity's
+ * wrapping Scripts, as they do in Play.
  */
-function XriftRuntimeScripts({ result, modules, }) {
+function XriftRuntimeWrappersAndScripts({ result, modules, }) {
     const scene = result.manifest.scenes[result.manifest.entryScene];
-    const mounts = useMemo(() => {
-        if (!scene || !modules)
-            return [];
+    const plan = useMemo(() => {
+        const mounted = [];
+        let scriptCount = 0;
+        if (!scene)
+            return { mounted, scriptCount };
         const urls = runtimeScriptAssetUrls(result);
         const resolveEntity = (entityId) => result.entities.get(entityId) ?? null;
-        const mounted = [];
         const visited = new Set();
-        let order = 0;
-        const visit = (entityId) => {
+        const visit = (entityId, scope, active) => {
             const entity = scene.entities[entityId];
-            // A disabled Entity is left out with its subtree, as the generated world
-            // leaves it out of its JSX.
-            if (!entity || visited.has(entityId) || !entity.enabled)
+            if (!entity || visited.has(entityId))
                 return;
             visited.add(entityId);
             const target = result.entities.get(entity.id);
-            for (const component of entity.components) {
-                if (component.type !== "script" || !component.enabled || !target)
-                    continue;
-                const module = modules[component.scriptAssetId];
-                if (!module || !isCompiledScript(module.default))
-                    continue;
-                const render = typeof module.Render === "function"
-                    ? module.Render
-                    : undefined;
-                // Only the Assets this Component declares, as Play and the generated
-                // world hand them out.
-                const descriptors = new Map();
-                for (const assetId of component.assetReferences) {
-                    const url = urls.get(assetId);
-                    if (!url)
+            // A disabled Entity runs no Script, with its subtree, as the generated
+            // world leaves it out of its JSX. Official wrappers keep mounting on the
+            // hidden Entity the loader still builds, as they did before Scripts
+            // could wrap.
+            const enabled = active && entity.enabled;
+            const official = target
+                ? entity.components.filter((component) => component.type === "xrift-component" &&
+                    component.enabled &&
+                    isRuntimeOfficialWrapperSchema(component.schemaId))
+                : [];
+            const wrapping = [];
+            const appended = [];
+            if (enabled && target && modules) {
+                for (const component of entity.components) {
+                    if (component.type !== "script" || !component.enabled)
                         continue;
-                    const textureDefaults = component.assetTextureDefaults?.[assetId];
-                    descriptors.set(assetId, textureDefaults ? { url, textureDefaults } : { url });
+                    const module = modules[component.scriptAssetId];
+                    if (!module || !isCompiledScript(module.default))
+                        continue;
+                    const render = typeof module.Render === "function"
+                        ? module.Render
+                        : undefined;
+                    // Only the Assets this Component declares, as Play and the generated
+                    // world hand them out.
+                    const descriptors = new Map();
+                    for (const assetId of component.assetReferences) {
+                        const url = urls.get(assetId);
+                        if (!url)
+                            continue;
+                        const textureDefaults = component.assetTextureDefaults?.[assetId];
+                        descriptors.set(assetId, textureDefaults ? { url, textureDefaults } : { url });
+                    }
+                    const host = (_jsx(XriftScriptHost, { script: module.default, ...(render ? { render } : {}), properties: component.properties, entityId: entity.id, entityName: entity.name, componentId: component.id, order: scriptCount, assetReferences: [...component.assetReferences].sort(), entityReferences: [...component.entityReferences].sort(), resolveAsset: (assetId) => descriptors.get(assetId) ?? null, resolveAssetUrl: (assetId) => descriptors.get(assetId)?.url ?? null, resolveEntity: resolveEntity }, `${entity.id}:${component.id}`));
+                    scriptCount += 1;
+                    (module.default.renderMode === "wrap" ? wrapping : appended).push(host);
                 }
-                mounted.push(_jsx(Fragment, { children: createPortal(_jsx(XriftScriptHost, { script: module.default, ...(render ? { render } : {}), properties: component.properties, entityId: entity.id, entityName: entity.name, componentId: component.id, order: order, assetReferences: [...component.assetReferences].sort(), entityReferences: [...component.entityReferences].sort(), resolveAsset: (assetId) => descriptors.get(assetId) ?? null, resolveAssetUrl: (assetId) => descriptors.get(assetId)?.url ?? null, resolveEntity: resolveEntity }), target) }, `${entity.id}:${component.id}`));
-                order += 1;
+            }
+            let inner = scope;
+            if (target && (official.length > 0 || wrapping.length > 0)) {
+                const visual = runtimeWrapperVisualRoot(target, entity.id);
+                const held = [];
+                inner = held;
+                scope.push(_jsx(Fragment, { children: createPortal(_jsxs(XriftRuntimeEntityWrapper, { entityId: entity.id, official: official, scripts: wrapping, children: [_jsx("primitive", { object: visual }), held] }), target) }, `wrap:${entity.id}`));
+            }
+            if (target) {
+                for (const host of appended) {
+                    inner.push(_jsx(Fragment, { children: createPortal(host, target) }, host.key));
+                }
             }
             for (const childId of entity.children)
-                visit(childId);
+                visit(childId, inner, enabled);
         };
         for (const rootId of scene.rootEntityIds)
-            visit(rootId);
-        return mounted;
+            visit(rootId, mounted, true);
+        return { mounted, scriptCount };
     }, [modules, result, scene]);
     // The generated world marks its root the same way, so a script that looks
     // for its own world instance finds this one and never a neighbour's.
     useLayoutEffect(() => {
-        if (mounts.length === 0)
+        if (plan.scriptCount === 0)
             return;
         const previous = result.root.userData.xriftScriptScope;
         result.root.userData.xriftScriptScope = true;
         return () => {
             result.root.userData.xriftScriptScope = previous;
         };
-    }, [mounts.length, result]);
-    if (mounts.length === 0)
+    }, [plan.scriptCount, result]);
+    if (plan.mounted.length === 0)
         return null;
+    if (plan.scriptCount === 0)
+        return _jsx(_Fragment, { children: plan.mounted });
     const triggersMountSceneRuntime = mountsInteractionTriggers(result);
-    return (_jsxs(XriftScriptRoot, { assetBaseUrl: result.assetBaseUrl.toString(), children: [triggersMountSceneRuntime ? null : _jsx(XriftSceneRuntime, {}), mounts] }));
+    return (_jsxs(XriftScriptRoot, { assetBaseUrl: result.assetBaseUrl.toString(), children: [triggersMountSceneRuntime ? null : _jsx(XriftSceneRuntime, {}), plan.mounted] }));
+}
+/**
+ * One Entity's wrappers around what it holds: its official wrappers outside,
+ * then its wrapping Scripts in Component order, the first outermost.
+ */
+function XriftRuntimeEntityWrapper({ entityId, official, scripts, children, }) {
+    const wrapped = scripts.reduceRight((content, host) => cloneElement(host, undefined, content), children);
+    return official.length > 0 ? (_jsx(XriftRuntimeOfficialWrappers, { components: official, entityId: entityId, children: wrapped })) : wrapped;
 }
 /**
  * Whether `XriftRuntimeInteractionTriggers` mounts anything, and with it the

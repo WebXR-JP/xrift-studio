@@ -20,9 +20,11 @@ import { VisualCompilationError, type XriftUploadResult } from "./publish";
 import type { VisualPublishPipelineProgress } from "./publish";
 import {
   emitWebScriptModules,
+  webScriptSources,
   WORLD_SCRIPTS_MODULE_PATH,
   type WebScriptCompiler,
 } from "./web-script-modules";
+import { checkWebScriptModules } from "./web-script-security";
 
 /**
  * Browser upload path.
@@ -58,7 +60,7 @@ export const DEFAULT_SHELL_BASE_URL = "./xrift-runtime-shell";
 const SHELL_MANIFEST_FILE = "shell-manifest.json";
 /** The shell must be rebuilt when Runtime adapters change. */
 export const REQUIRED_RUNTIME_SHELL_CONTRACT =
-  "2026-12-07-browser-script-modules-v1" as const;
+  "2026-12-07-browser-script-wrappers-v1" as const;
 
 /**
  * One file of the prebuilt runtime shell.
@@ -276,26 +278,35 @@ async function prepareWebUpload(
         "スクリプトを公開用に変換する準備ができていません。ページを再読み込みしてから、もう一度公開してください。",
       );
     }
-    const scriptFiles = await emitWebScriptModules(
-      compilation.scriptModules.map(({ assetId }) => {
-        const asset = request.documents.assets.assets[assetId];
-        const source = request.documents.scriptSources?.[assetId];
-        // The compiler refuses a Script it could not read, so both exist here.
-        if (asset?.kind !== "script" || source === undefined) {
-          throw new Error(`スクリプト「${assetId}」の元データを読み込めませんでした。`);
-        }
-        return {
-          assetId,
-          name: asset.name,
-          fileName: asset.source.relativePath,
-          source,
-        };
-      }),
+    const scriptModules = await emitWebScriptModules(
+      webScriptSources(
+        compilation.scriptModules.map(({ assetId }) => assetId),
+        request.documents.assets,
+        request.documents.scriptSources,
+      ),
       request.scriptCompiler,
       shellPaths,
     );
     throwIfAborted(request.signal);
-    for (const [path, content] of scriptFiles) {
+    // What `xrift check` does before a desktop upload, done before anything
+    // is sent: a world XRift would refuse stops here, with the Script named.
+    // The compiler's own permissions apply, not the shell's extra network
+    // rule, so a Script is held to the desktop's standard.
+    const codeCheck = checkWebScriptModules(
+      [...scriptModules.files].map(([path, content]) => {
+        const assetId = scriptModules.assetIdByPath.get(path);
+        return assetId ? { path, content, assetId } : { path, content };
+      }),
+      config.permissions,
+    );
+    if (codeCheck.some((diagnostic) => diagnostic.severity === "blocking")) {
+      throw new VisualCompilationError(
+        { ...compilation, canStage: false, diagnostics: codeCheck },
+        request.documents,
+        "browser",
+      );
+    }
+    for (const [path, content] of scriptModules.files) {
       files.set(path, new TextEncoder().encode(content));
     }
   }
@@ -370,29 +381,7 @@ export async function loadRuntimeShell(
   onProgress?: (completed: number, total: number) => void,
 ): Promise<RuntimeShellFile[]> {
   const root = baseUrl.replace(/\/+$/, "");
-  const response = await fetch(`${root}/${SHELL_MANIFEST_FILE}`, {
-    signal,
-    cache: "no-store",
-  });
-  if (!response.ok) {
-    throw new WebUploadUnsupportedError(
-      "shell-missing",
-      `ランタイムシェルを取得できませんでした (${response.status})。node scripts/build-world-runtime-shell.mjsで生成してください。`,
-    );
-  }
-
-  let manifest: ShellManifest;
-  try {
-    manifest = parseShellManifest(await response.json(), kind);
-  } catch (error) {
-    if (signal?.aborted) throwIfAborted(signal);
-    throw new WebUploadUnsupportedError(
-      "shell-missing",
-      error instanceof Error
-        ? error.message
-        : "ランタイムシェルの契約を確認できませんでした。",
-    );
-  }
+  const manifest = await loadRuntimeShellManifest(root, signal, kind);
   let completed = 0;
   // Also stop in-flight siblings on failure so progress cannot update a closed
   // or failed dialog after this batch has already rejected.
@@ -429,6 +418,39 @@ export async function loadRuntimeShell(
     throw error;
   } finally {
     signal?.removeEventListener("abort", abortBatch);
+  }
+}
+
+/**
+ * The shell's file list alone, for a check that only needs to know which files
+ * the shell would ship.
+ */
+export async function loadRuntimeShellManifest(
+  baseUrl: string = DEFAULT_SHELL_BASE_URL,
+  signal?: AbortSignal,
+  kind: ProjectKind = "world",
+): Promise<ShellManifest> {
+  const root = baseUrl.replace(/\/+$/, "");
+  const response = await fetch(`${root}/${SHELL_MANIFEST_FILE}`, {
+    signal,
+    cache: "no-store",
+  });
+  if (!response.ok) {
+    throw new WebUploadUnsupportedError(
+      "shell-missing",
+      `ランタイムシェルを取得できませんでした (${response.status})。node scripts/build-world-runtime-shell.mjsで生成してください。`,
+    );
+  }
+  try {
+    return parseShellManifest(await response.json(), kind);
+  } catch (error) {
+    if (signal?.aborted) throwIfAborted(signal);
+    throw new WebUploadUnsupportedError(
+      "shell-missing",
+      error instanceof Error
+        ? error.message
+        : "ランタイムシェルの契約を確認できませんでした。",
+    );
   }
 }
 

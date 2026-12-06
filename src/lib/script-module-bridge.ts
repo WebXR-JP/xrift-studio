@@ -85,7 +85,7 @@ export function createScriptModuleBridgeSource(
   namespace: Readonly<Record<string, unknown>>,
 ): string {
   return [
-    `const __xriftScriptNamespace = globalThis[${JSON.stringify(registryGlobal)}][${JSON.stringify(specifier)}];`,
+    `const xriftScriptNamespace = globalThis[${JSON.stringify(registryGlobal)}][${JSON.stringify(specifier)}];`,
     ...scriptModuleBridgeBody(collectScriptModuleNamedExportNames(namespace)),
   ].join("\n");
 }
@@ -101,7 +101,7 @@ export function createStaticScriptModuleBridgeSource(
   names: readonly string[],
 ): string {
   return [
-    `import { namespace as __xriftScriptNamespace } from ${JSON.stringify(environmentModuleUrl)};`,
+    `import { namespace as xriftScriptNamespace } from ${JSON.stringify(environmentModuleUrl)};`,
     ...scriptModuleBridgeBody(names.filter(isSafeScriptModuleNamedExport)),
   ].join("\n");
 }
@@ -109,7 +109,7 @@ export function createStaticScriptModuleBridgeSource(
 function scriptModuleBridgeBody(names: readonly string[]): string[] {
   const declarations = names.map(
     (name, index) =>
-      `const __xriftScriptExport${index} = __xriftScriptRead(${JSON.stringify(name)});`,
+      `const xriftScriptExport${index} = xriftScriptRead(${JSON.stringify(name)});`,
   );
   const exports =
     names.length > 0
@@ -117,19 +117,19 @@ function scriptModuleBridgeBody(names: readonly string[]): string[] {
           "export {",
           ...names.map(
             (name, index) =>
-              `  __xriftScriptExport${index} as ${name}${index === names.length - 1 ? "" : ","}`,
+              `  xriftScriptExport${index} as ${name}${index === names.length - 1 ? "" : ","}`,
           ),
           "};",
         ]
       : [];
 
   return [
-    "const __xriftScriptDefault = __xriftScriptNamespace.default ?? __xriftScriptNamespace;",
-    "const __xriftScriptRead = (name) => Object.prototype.hasOwnProperty.call(__xriftScriptNamespace, name)",
-    "  ? __xriftScriptNamespace[name]",
-    "  : __xriftScriptDefault[name];",
+    "const xriftScriptDefault = xriftScriptNamespace.default ?? xriftScriptNamespace;",
+    "const xriftScriptRead = (name) => Object.prototype.hasOwnProperty.call(xriftScriptNamespace, name)",
+    "  ? xriftScriptNamespace[name]",
+    "  : xriftScriptDefault[name];",
     ...declarations,
     ...exports,
-    "export default __xriftScriptDefault;",
+    "export default xriftScriptDefault;",
   ];
 }

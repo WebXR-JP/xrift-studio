@@ -743,7 +743,7 @@
       "description": "作品の情報、保存状態、ログインを確認し、XRiftへ送信します。送信後は審査と公開状況を確認します。",
       "group": "publish",
       "file": "publishing.md",
-      "keywords": "公開 アップロード ログイン セットアップ 審査 更新 URL 送信保留 APIキー ブラウザ Item アイテム write:items write:worlds パスワード 保存済みキーを確認 変換できない 問題 注意 公開前のチェック 一覧 コピー 報告 書き出し バックアップ xriftstudio スクリプト",
+      "keywords": "公開 アップロード ログイン セットアップ 審査 更新 URL 送信保留 APIキー ブラウザ Item アイテム write:items write:worlds パスワード 保存済みキーを確認 変換できない 問題 注意 公開前のチェック 一覧 コピー 報告 書き出し バックアップ xriftstudio スクリプト コード検査 Vehicle Seat ライトマップ",
       "reviewedVersion": "1.0.22",
       "reviewedOn": "2026-12-07",
       "related": [

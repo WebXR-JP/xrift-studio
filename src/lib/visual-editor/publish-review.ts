@@ -38,11 +38,21 @@ function reviewDocuments({ bundle, scriptSources }: PublishReviewRequest): Visua
 
 export function analyzePublishReview(request: PublishReviewRequest) {
   let diagnostics: CompilerDiagnostic[];
+  let scriptAssetIds: string[] = [];
+  let permissions: ReviewedWorldPermissions | undefined;
   try {
-    diagnostics = compileVisualProject(
+    const compilation = compileVisualProject(
       reviewDocuments(request),
       request.outputMode ? { outputMode: request.outputMode } : {},
-    ).diagnostics;
+    );
+    diagnostics = compilation.diagnostics;
+    scriptAssetIds = compilation.scriptModules.map(({ assetId }) => assetId);
+    if (compilation.publishPermissions) {
+      permissions = {
+        allowedCodeRules: compilation.publishPermissions.allowedCodeRules,
+        allowedDomains: compilation.publishPermissions.allowedDomains,
+      };
+    }
   } catch (error) {
     if (!(error instanceof PublishModelTransformError)) throw error;
     // Keep the actionable setting error in the normal review UI. The worker's
@@ -60,8 +70,21 @@ export function analyzePublishReview(request: PublishReviewRequest) {
     vramEstimate: estimateWorldVram(request.bundle),
     /** For the copied report, which says which compiler found the problems. */
     compilerVersion: VISUAL_COMPILER_VERSION,
+    /**
+     * The Scripts the publish ships and the permissions it declares. The
+     * browser dialog checks those Scripts' code on the page, where Play's
+     * transpiler is, after this review returns.
+     */
+    scriptAssetIds,
+    permissions,
   };
 }
+
+/** The `permissions` the compiler writes into `xrift.json`. */
+export type ReviewedWorldPermissions = {
+  allowedCodeRules: string[];
+  allowedDomains: string[];
+};
 
 /**
  * The review the publish dialog shows. Each diagnostic also carries the names

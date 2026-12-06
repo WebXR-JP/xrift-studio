@@ -86,7 +86,7 @@ export function DownloadSection() {
         <div className="landing-section-heading">
           <p className="landing-eyebrow">ダウンロード</p>
           <h2>デスクトップ版を<br />ダウンロード</h2>
-          <p>VehicleやSeatのスクリプトを使う作品の公開や、ChatGPT・MCPとの連携にはデスクトップ版が必要です。お使いのOSに合うファイルを選んでください。</p>
+          <p>ライトマップを使う作品の公開や、ChatGPT・MCPとの連携にはデスクトップ版が必要です。お使いのOSに合うファイルを選んでください。</p>
           <a href={`${XRIFT_STUDIO_GUIDE_URL}installation.html`} className="landing-text-link">
             インストール手順を見る
           </a>

@@ -40,7 +40,6 @@ import {
   SCRIPT_LIGHT_OVERLAY_PATH,
   SCRIPT_LIFECYCLE_OVERLAY_PATH,
   SCRIPT_PARTICLE_OVERLAY_PATH,
-  SCRIPT_WRAP_UNSUPPORTED_RUNTIME_OUTPUT_CODE,
 } from "./script-emit";
 
 /** Filesystem-free assertions for Script emission into the staging project. */
@@ -60,7 +59,7 @@ export function runScriptEmitFixtureAssertions(): void {
   assertUseFrameBlocks();
   assertPrefabScriptReferencesAreRemapped();
   assertRuntimeOutputCarriesScripts();
-  assertRuntimeOutputBlocksWrappingScripts();
+  assertRuntimeOutputCarriesWrappingScripts();
   assertMissingSourceBlocks();
 }
 
@@ -713,7 +712,7 @@ function assertRuntimeOutputCarriesScripts(): void {
   );
 }
 
-function assertRuntimeOutputBlocksWrappingScripts(): void {
+function assertRuntimeOutputCarriesWrappingScripts(): void {
   const documents = buildDocuments(getScriptTemplate("seat")!.source);
   const asset = documents.assets.assets.asset_script_spinner;
   if (asset.kind !== "script") throw new Error("Expected a Script Asset");
@@ -723,14 +722,18 @@ function assertRuntimeOutputBlocksWrappingScripts(): void {
     generatedAt: "2026-07-25T00:00:00.000Z",
     outputMode: "classic-runtime",
   });
+  // The runtime nests a wrapping Script around its Entity's content and
+  // children, so Runtime JSON output carries it like any other Script.
   assert(
-    result.diagnostics.some(
-      (entry) =>
-        entry.severity === "blocking" &&
-        entry.code === SCRIPT_WRAP_UNSUPPORTED_RUNTIME_OUTPUT_CODE &&
-        entry.assetId === "asset_script_spinner",
-    ),
-    "runtime JSON output accepted a Script that wraps its children, which the runtime cannot do",
+    result.canStage &&
+      !result.diagnostics.some(
+        (entry) => entry.severity === "blocking" && entry.assetId === "asset_script_spinner",
+      ),
+    `runtime JSON output refused a Script that wraps its children: ${result.diagnostics.map((entry) => entry.message).join("; ")}`,
+  );
+  assert(
+    result.scriptModules.some((module) => module.assetId === "asset_script_spinner"),
+    "runtime JSON output did not list the wrapping Script the browser upload has to ship",
   );
 }
 

@@ -68,6 +68,9 @@ importers:
       '@tauri-apps/plugin-updater':
         specifier: ^2.12.0
         version: 2.12.0
+      '@xrift/code-security':
+        specifier: 0.4.0
+        version: 0.4.0
       '@xrift/sdk':
         specifier: ^0.2.1
         version: 0.2.1
@@ -1346,6 +1349,9 @@ packages:
       oxc-transform-react:
         optional: true
 
+  '@xrift/code-security@0.4.0':
+    resolution: {integrity: sha512-VmMa0AXkv+aYhNCF28+gWngcVAPtNdsMuGxUadYlJdOxz4TfGK21vARdKjzzzLgI/PYPsiZj8vXP2OkWWHdR3g==}
+
   '@xrift/sdk@0.2.1':
     resolution: {integrity: sha512-J6quGd7PtQQC9l8WFM2EVEJD7prFophkXVtDWftdeZKdU6La6nvHzp/l9HhMyyTzhyHGHdSzhAodkLJtKtq65Q==}
     engines: {node: '>=18.0.0'}
@@ -1387,6 +1393,15 @@ packages:
   '@zappar/msdf-generator@1.2.4':
     resolution: {integrity: sha512-6S/MCk0Ky0ipewZJw4xFEzH/2aYfWmPXEkTdBtNyDDfkbicrNwgJgtxZ4SnTDyNe9XHMqDA4sL9srRsgDLRMqA==}
     engines: {node: '>=18'}
+
+  acorn-walk@8.3.5:
+    resolution: {integrity: sha512-HEHNfbars9v4pgpW6SO1KSPkfoS0xVOM/9UzkJltjlsHZmJasxg8aXkuZa7SMf8vKGIBhpUsPluQSqhJFCqebw==}
+    engines: {node: '>=0.4.0'}
+
+  acorn@8.19.0:
+    resolution: {integrity: sha512-oJlA3XiRm7Cyk6qFD2Jn8ak9B7jSy0qy00ADO3+8dpT0LSjFihQYv4C02LFCSYJV3Q37xYwwRy5m+IpIiUzqWw==}
+    engines: {node: '>=0.4.0'}
+    hasBin: true
 
   agent-base@7.1.4:
     resolution: {integrity: sha512-MnA+YT8fwfJPgBx3m60MNqakm30XOkyIoH1y6huTQvC0PwZG7ki8NacLBcrPbNoo8vEZy7Jpuk7+jMO+CUovTQ==}
@@ -3785,6 +3800,11 @@ snapshots:
       '@rolldown/pluginutils': 1.0.1
       vite: 8.3.0(@types/node@26.6.2)(jiti@2.7.0)(yaml@2.9.1)
 
+  '@xrift/code-security@0.4.0':
+    dependencies:
+      acorn: 8.19.0
+      acorn-walk: 8.3.5
+
   '@xrift/sdk@0.2.1': {}
 
   '@xrift/world-components@0.74.0(@react-three/drei@10.7.8(@react-three/fiber@9.7.0(@types/react@19.2.18)(react-dom@19.2.9(react@19.2.9))(react@19.2.9)(three@0.185.1))(@types/react@19.2.18)(@types/three@0.185.1)(react-dom@19.2.9(react@19.2.9))(react@19.2.9)(three@0.185.1))(@react-three/fiber@9.7.0(@types/react@19.2.18)(react-dom@19.2.9(react@19.2.9))(react@19.2.9)(three@0.185.1))(@react-three/rapier@2.2.0(@react-three/fiber@9.7.0(@types/react@19.2.18)(react-dom@19.2.9(react@19.2.9))(react@19.2.9)(three@0.185.1))(react@19.2.9)(three@0.185.1))(@react-three/uikit@1.0.77(@react-three/fiber@9.7.0(@types/react@19.2.18)(react-dom@19.2.9(react@19.2.9))(react@19.2.9)(three@0.185.1))(@types/react@19.2.18)(react@19.2.9)(three@0.185.1)(use-sync-external-store@1.6.0(react@19.2.9)))(@types/react@19.2.18)(hls.js@1.7.3)(react-dom@19.2.9(react@19.2.9))(react@19.2.9)(three@0.185.1)(use-sync-external-store@1.6.0(react@19.2.9))':
@@ -3836,6 +3856,12 @@ snapshots:
   '@zappar/msdf-generator@1.2.4':
     dependencies:
       comlink: 4.4.2
+
+  acorn-walk@8.3.5:
+    dependencies:
+      acorn: 8.19.0
+
+  acorn@8.19.0: {}
 
   agent-base@7.1.4: {}
 

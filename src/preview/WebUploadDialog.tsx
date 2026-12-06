@@ -18,7 +18,7 @@ import {
   sortPublishProblems,
   type PublishProblem,
 } from "../lib/visual-editor/publish-problems";
-import type { PublishReviewRequest } from "../lib/visual-editor/publish-review";
+import type { PublishReviewRequest, PublishReviewResult } from "../lib/visual-editor/publish-review";
 import { listScriptAssets } from "../lib/visual-editor/scripting/script-files";
 import { usePublishReview } from "../lib/visual-editor/use-publish-review";
 import { PublishProblemList } from "./PublishProblemList";
@@ -125,12 +125,45 @@ export function WebUploadDialog({ bundle, projectPath, thumbnailRefreshKey, thum
     [bundle, scriptSources],
   );
   const review = usePublishReview(reviewRequest);
-  const reviewChecking = review.checking || reviewRequest === null;
+  // The review worker only says which Scripts ship. Turning them into modules
+  // and running XRift's code check needs Play's transpiler, which lives on the
+  // page, so that part runs here once the review is back.
+  const [scriptReview, setScriptReview] = useState<{
+    result: PublishReviewResult;
+    problems?: PublishProblem[];
+    failed?: boolean;
+  } | null>(null);
+  useEffect(() => {
+    const result = review.result;
+    if (!result || !reviewRequest || result.scriptAssetIds.length === 0) return;
+    let active = true;
+    void import("../lib/visual-editor/web-script-review")
+      .then(({ reviewWebScripts }) => reviewWebScripts({
+        kind,
+        documents: {
+          project: reviewRequest.bundle.project,
+          scenes: { [reviewRequest.bundle.scene.sceneId]: reviewRequest.bundle.scene },
+          assets: reviewRequest.bundle.assets,
+          prefabs: reviewRequest.bundle.prefabs,
+          scriptSources: reviewRequest.scriptSources,
+        },
+        scriptAssetIds: result.scriptAssetIds,
+        permissions: result.permissions,
+      }))
+      .then((problems) => { if (active) setScriptReview({ result, problems }); })
+      .catch(() => { if (active) setScriptReview({ result, failed: true }); });
+    return () => { active = false; };
+  }, [review.result, reviewRequest, kind]);
+  const currentScriptReview = review.result && scriptReview?.result === review.result ? scriptReview : null;
+  const scriptReviewPending = Boolean(review.result && review.result.scriptAssetIds.length > 0 && !currentScriptReview);
+  const reviewChecking = review.checking || reviewRequest === null || scriptReviewPending;
+  const reviewFailed = review.failed || Boolean(currentScriptReview?.failed);
   const precheck = useMemo(() => {
-    if (!review.result) return null;
-    const problems = sortPublishProblems(
-      review.result.diagnostics.map(publishProblemFromDiagnostic),
-    );
+    if (!review.result || scriptReviewPending) return null;
+    const problems = sortPublishProblems([
+      ...review.result.diagnostics.map(publishProblemFromDiagnostic),
+      ...(currentScriptReview?.problems ?? []),
+    ]);
     return {
       problems,
       report: formatPublishProblemReport(problems, {
@@ -141,7 +174,7 @@ export function WebUploadDialog({ bundle, projectPath, thumbnailRefreshKey, thum
       }),
       blocking: problems.some((problem) => problem.severity === "blocking"),
     };
-  }, [review.result, bundle, kind]);
+  }, [review.result, scriptReviewPending, currentScriptReview, bundle, kind]);
   const precheckBlocks = precheck?.blocking ?? false;
 
   useEffect(() => {
@@ -445,8 +478,8 @@ export function WebUploadDialog({ bundle, projectPath, thumbnailRefreshKey, thum
         <section aria-label="公開前のチェック" className="space-y-2 border-t border-zinc-200 pt-4">
           <p className="text-xs font-semibold text-zinc-700">公開前のチェック</p>
           {reviewChecking ? <p role="status" className="text-xs text-zinc-500">作品をチェックしています…</p> : null}
-          {review.failed ? <p className="text-xs leading-relaxed text-zinc-500">チェックを完了できませんでした。アップロード時にもう一度確認します。</p> : null}
-          {precheck && precheck.problems.length === 0 ? <p className="text-xs text-zinc-600">問題は見つかりませんでした。</p> : null}
+          {reviewFailed ? <p className="text-xs leading-relaxed text-zinc-500">チェックを完了できませんでした。アップロード時にもう一度確認します。</p> : null}
+          {precheck && precheck.problems.length === 0 && !reviewFailed ? <p className="text-xs text-zinc-600">問題は見つかりませんでした。</p> : null}
           {precheck && precheck.problems.length > 0 && !(state.phase === "failed" && state.problems?.length)
             ? <PublishProblemList key={precheck.report} problems={precheck.problems} report={precheck.report} />
             : null}
