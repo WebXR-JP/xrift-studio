@@ -88,7 +88,7 @@ function Fixture({ vehicle, seat }: { vehicle: TemplateModule; seat: TemplateMod
         <Suspense fallback={null}>
           <Physics>
             <XRiftProvider baseUrl="" seatImplementation={store.contextValue} usersImplementation={users.implementation}>
-              <PlayInteractionHost active={playing} mode="crosshair" onAimChange={setAimHit} />
+              <PlayInteractionHost active={playing} onAimChange={setAimHit} />
               <RigidBody type="fixed"><mesh position={[0, -0.1, 0]}><boxGeometry args={[100, 0.2, 100]} /><meshStandardMaterial /></mesh></RigidBody>
               {playing && <>
                 <XriftScriptRoot>

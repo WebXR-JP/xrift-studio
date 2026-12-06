@@ -146,6 +146,7 @@ import { runSceneViewCaptureFixtureAssertions } from "../src/components/visual-e
 import { runSceneVramEstimateFixtureAssertions } from "../src/components/visual-editor/scene-vram-estimate.fixture.ts";
 import { runVramEstimateFixtureAssertions } from "../src/lib/visual-editor/vram-estimate.fixture.ts";
 import { runWorldPlaySpawnFixtureAssertions } from "../src/components/visual-editor/world-play-spawn.fixture.ts";
+import { runItemPlaySampleFieldFixtureAssertions } from "../src/components/visual-editor/item-play-sample-field.fixture.ts";
 import { runEditorLibraryDragFixture } from "../src/components/visual-editor/editor-library-drag.fixture.ts";
 import { runMaterialDragFixtureAssertions } from "../src/components/visual-editor/material-drag.fixture.ts";
 import { runProjectModelMaterialPreviewFixtureAssertions } from "../src/components/visual-editor/ProjectModelVisual.fixture.ts";
@@ -478,6 +479,7 @@ try {
     ["Scene View capture without editing helpers", runSceneViewCaptureFixtureAssertions],
     ["scene VRAM estimate", runSceneVramEstimateFixtureAssertions],
     ["world play spawn", runWorldPlaySpawnFixtureAssertions],
+    ["item play sample field", runItemPlaySampleFieldFixtureAssertions],
     ["script execution scope", runScriptExecutionScopeFixtureAssertions],
     ["model hierarchy", runModelHierarchyFixtureAssertions],
     ["model reimport impact", runModelReimportImpactFixtureAssertions],

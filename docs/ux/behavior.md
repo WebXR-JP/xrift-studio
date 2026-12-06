@@ -42,7 +42,7 @@
 - 1 つの Entity に複数の Script Component を追加できる。実行順は Entity の階層順と Component の並び順で決まり、その順序を Inspector にも表示する。
 - スクリプトを選ぶと、宣言されたプロパティが型どおりに Inspector へ並ぶ。テクスチャなどの素材プロパティと Entity プロパティの選択結果は、`assetReferences` / `entityReferences` にも反映する。宣言を読み取れない場合は値を推測せず、「プロパティを読み取れません」と理由を表示する。
 - MCP クライアントは `get_scripting_capabilities` を使って、利用可能な `ctx.assets` / `ctx.audioSources` / `ctx.lights` / `ctx.materials` / `ctx.particles`、実行時イベント、ワールド座標と編集データの Entity 参照の境界、テクスチャ・音声ローダー、各セレクター、実行時一時操作と永続編集ツールの区別、近接送信からライト受信までの設定手順を取得できる。`list_script_templates`、`create_script_asset(templateId)`、`apply_script_template` は UI と同じバージョン 5 のカタログを使う。
-- アイテムプロジェクトでは重力と Rigid Body を実行しない。物理演算 API が未対応である旨をスクリプトのドキュメントと Inspector に明記する。
+- アイテムプロジェクトの Play では、サンプルフィールド上で重力と Rigid Body を実行する。重力とジャンプには新しいワールドの既定値を使う。物理演算 API が未対応である旨をスクリプトのドキュメントと Inspector に明記する。
 
 ### 操作中
 

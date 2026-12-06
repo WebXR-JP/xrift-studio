@@ -186,7 +186,7 @@ export function SceneRecipeStore({
               </p>
               {shelf === "gimmicks" && projectKind === "item" ? (
                 <p className="mt-1 text-xs leading-5 text-slate-500">
-                  アイテムにも追加できます。移動・乗車・同期など、プレイヤーやルームが必要な動作は配置先のワールドで確認してください。
+                  アイテムにも追加できます。移動や乗車はPlayのサンプルフィールドで試せます。複数人での同期は配置先のワールドで確認してください。
                 </p>
               ) : null}
             </div>

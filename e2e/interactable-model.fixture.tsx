@@ -35,7 +35,7 @@ function Sample() {
     >
       <group>{model ? <primitive object={model} /> : null}</group>
     </OfficialXriftEntityWrappers>
-    <PlayInteractionHost active mode="crosshair" onAimChange={value => { state.aimed = value; }} />
+    <PlayInteractionHost active onAimChange={value => { state.aimed = value; }} />
   </>;
 }
 

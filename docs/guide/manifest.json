@@ -533,10 +533,10 @@
     {
       "slug": "play-mode",
       "title": "Playで動作を確かめる",
-      "description": "Playで歩いたり仕掛けを試したりし、Stopで編集に戻れます。Play中に保存される変更も説明します。",
+      "description": "ワールドやアイテムをPlayで歩いて試し、Stopで編集に戻れます。アイテム用のサンプルフィールドと、Play中に保存される変更も説明します。",
       "group": "basics",
       "file": "play-mode.md",
-      "keywords": "Play Stop プレイ 動作確認 歩く 移動 Esc マウス固定 落ちる 選択 Hierarchy Inspector クリック",
+      "keywords": "Play Stop プレイ 動作確認 歩く 移動 Esc マウス固定 落ちる 選択 Hierarchy Inspector クリック アイテム Item サンプルフィールド 掴む Grab インタラクト 操作方法 Vehicle Seat",
       "reviewedVersion": "1.0.22",
       "reviewedOn": "2026-12-07",
       "related": [

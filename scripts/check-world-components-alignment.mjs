@@ -97,11 +97,13 @@ if (editorManifest.dependencies.react !== editorManifest.dependencies["react-dom
 // symptom is a Play session with no player in it.
 const PLAY_PLAYER_MODULES = [
   "components/DevEnvironment/constants",
+  "components/DevEnvironment/utils",
   "components/DevEnvironment/components/PhysicsPlayer",
   "components/DevEnvironment/components/DevSeat/store",
   "components/DevEnvironment/components/DevTeleport/store",
   "components/DevEnvironment/components/Crosshair",
   "components/DevEnvironment/components/GrabSystem/index",
+  "components/DevEnvironment/components/GrabSystem/constants",
   "components/DevEnvironment/components/GrabSystem/store",
 ];
 

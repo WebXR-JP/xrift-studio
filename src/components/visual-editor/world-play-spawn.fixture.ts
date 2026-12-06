@@ -1,10 +1,14 @@
 import {
+  CAMERA_Y_OFFSET,
+  DEV_EYE_HEIGHT,
   PLAYER_HALF_HEIGHT,
   PLAYER_RADIUS,
 } from "@xrift/world-components/dist/components/DevEnvironment/constants";
 
 import {
+  WORLD_PLAY_CAMERA_Y_OFFSET,
   WORLD_PLAY_CAPSULE_GROUND_OFFSET,
+  WORLD_PLAY_EYE_HEIGHT,
   WORLD_PLAY_PLAYER_HALF_HEIGHT,
   WORLD_PLAY_PLAYER_RADIUS,
   resolveWorldPlayCapsuleSpawn,
@@ -26,6 +30,16 @@ export function runWorldPlaySpawnFixtureAssertions(): void {
   assert(
     WORLD_PLAY_PLAYER_RADIUS === PLAYER_RADIUS,
     `Capsule radius drifted from @xrift/world-components: ${WORLD_PLAY_PLAYER_RADIUS} vs ${PLAYER_RADIUS}`,
+  );
+  // Item Play aims the player at the Item from these, so a camera the package
+  // moved would start every Item session looking past what it is checking.
+  assert(
+    WORLD_PLAY_CAMERA_Y_OFFSET === CAMERA_Y_OFFSET,
+    `Camera offset drifted from @xrift/world-components: ${WORLD_PLAY_CAMERA_Y_OFFSET} vs ${CAMERA_Y_OFFSET}`,
+  );
+  assert(
+    WORLD_PLAY_EYE_HEIGHT === DEV_EYE_HEIGHT,
+    `Eye height drifted from @xrift/world-components: ${WORLD_PLAY_EYE_HEIGHT} vs ${DEV_EYE_HEIGHT}`,
   );
 
   const spawn = resolveWorldPlayCapsuleSpawn([1.5, 2, -3.25]);
