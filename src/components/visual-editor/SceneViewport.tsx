@@ -24,7 +24,7 @@ import { materialSurfaceProps } from "../../lib/visual-editor/material-surface";
 import { XriftMToonMaterial } from "../../../packages/xrift-studio-runtime/src/mtoon-material";
 import { XriftModelInstancing } from "../../../packages/xrift-studio-runtime/src/script/model-instancing";
 import { collectModelInstancingEntities } from "../../lib/visual-editor/model-instancing";
-import { colliderModelNode } from "../../lib/visual-editor/mesh-collision-actions";
+import { colliderModelNode, collisionOnlyMeshComponents } from "../../lib/visual-editor/mesh-collision-actions";
 import { TerrainBrushCursor } from "./TerrainBrushCursor";
 import { getModelNodeMaterialSlots } from "./model-node-materials";
 import { SceneVramMetrics } from "./SceneDebugCapture";
@@ -525,6 +525,13 @@ const SCENE_VIEW_ENTITY_ORIGIN_HIT_RADIUS_PX = 18;
 const WORLD_CAMERA_TARGET: Vec3 = [0, 0.7, 0];
 const ITEM_CAMERA_TARGET: Vec3 = [0, 0, 0];
 const EDITOR_SELECTION_COLOR = "#7c3aed";
+/**
+ * On the group around a Mesh Renderer that is assembled for its Entity's Mesh
+ * Collider and not drawn. A published world marks the same thing the same way.
+ */
+const COLLISION_ONLY_MESH_USER_DATA = Object.freeze({
+  xriftCollisionOnlyMesh: true,
+});
 const MUTED_GIZMO_COLOR = new Color("#64748b");
 const gizmoMaterialDefaults = new WeakMap<TransformGizmoMaterial, { color: Color; opacity: number }>();
 
@@ -671,7 +678,7 @@ function RenderDistanceGate({
 }
 
 export function MeshVisual({
-  component,
+  component: authoredComponent,
   graphAnimationCues,
   playing,
   assets,
@@ -679,6 +686,7 @@ export function MeshVisual({
   materialDropHighlighted,
   viewportMaterialStyle,
   projectPath,
+  collisionOnly = false,
 }: {
   component: MeshComponent;
   graphAnimationCues: readonly InteractivityAnimationCue[];
@@ -688,7 +696,24 @@ export function MeshVisual({
   materialDropHighlighted: boolean;
   viewportMaterialStyle: SceneViewportMaterialStyle;
   projectPath?: string;
+  /**
+   * The Mesh Renderer is switched off and the Entity's Mesh Collider still
+   * reads its shape. It is assembled by the same code as a drawn one, so the
+   * collision is the shape the author saw before hiding it; the caller keeps
+   * it out of the picture.
+   */
+  collisionOnly?: boolean;
 }) {
+  // A collider's outline must not shade the Scene it is drawn over, and its
+  // draw distance is not a reason to stop showing where the collision is.
+  const component = useMemo(
+    () =>
+      collisionOnly
+        ? { ...authoredComponent, castShadow: false, receiveShadow: false, maxDistance: undefined }
+        : authoredComponent,
+    [authoredComponent, collisionOnly],
+  );
+  const mounted = component.enabled || collisionOnly;
   // Play waits for this: a model that is still loading has no Collider yet, and
   // a player dropped into a floorless Scene starts the session inside the
   // ground the model was about to bring with it.
@@ -722,16 +747,16 @@ export function MeshVisual({
   // Register async models as pending in the layout phase; do not rely on
   // their first passive load-state callback arriving before the quiet timer.
   const reportModelLoad = useSceneModelLoadReport({
-    status: !component.enabled || primitive || terrain || extrude ? "ready" : "loading",
+    status: !mounted || primitive || terrain || extrude ? "ready" : "loading",
   });
   useEffect(() => {
-    if (!component.enabled || primitive || terrain || extrude) {
+    if (!mounted || primitive || terrain || extrude) {
       reportModelLoad({ status: "ready" });
     } else if (!projectModelSource || !projectPath) {
       reportModelLoad({ status: "error", message: "描画とColliderに使う3Dモデルを読み込めません" });
     }
     // Valid project models report their asynchronous load through the child.
-  }, [component.enabled, primitive, terrain, extrude, projectModelSource, projectPath, reportModelLoad]);
+  }, [mounted, primitive, terrain, extrude, projectModelSource, projectPath, reportModelLoad]);
   const assignedModelMaterials = useMemo(
     () => {
       if (geometry?.kind !== "model") return [];
@@ -777,7 +802,7 @@ export function MeshVisual({
     [assets, component.materialBindings, component.geometry, geometry],
   );
 
-  if (!component.enabled) return null;
+  if (!mounted) return null;
 
   if (projectModelSource && projectPath && geometry?.kind === "model") {
     return (
@@ -1792,6 +1817,7 @@ function ComponentVisual({
   effectivelyEnabled,
   projectPath,
   entityModelNode,
+  collisionOnly,
 }: {
   component: SceneComponent;
   graphAnimationCues: readonly InteractivityAnimationCue[];
@@ -1809,11 +1835,37 @@ function ComponentVisual({
   projectPath?: string;
   /** Set for expanded shared-Model nodes: the geometry their Model draws. */
   entityModelNode?: SceneEntity["modelNode"];
+  /** A Mesh Renderer that is switched off while the Mesh Collider reads its shape. */
+  collisionOnly: boolean;
 }) {
   switch (component.type) {
     case "transform":
       return null;
-    case "mesh":
+    case "mesh": {
+      if (collisionOnly) {
+        // The shape is shown the way a Box Collider's is: while editing, on
+        // the selected Entity and in Collider編集. Play and every capture
+        // leave it out, as the published world does. A Model node's Mesh
+        // Collider already draws its own outline from the node, so its mesh
+        // stays hidden instead of tracing the same lines twice.
+        const shapeShown =
+          !playing && !entityModelNode && (selected || showAllColliders);
+        return (
+          <group visible={shapeShown} userData={COLLISION_ONLY_MESH_USER_DATA}>
+            <MeshVisual
+              component={component}
+              collisionOnly
+              graphAnimationCues={graphAnimationCues}
+              playing={playing}
+              assets={assets}
+              selected={shapeShown && selected}
+              materialDropHighlighted={false}
+              viewportMaterialStyle="collider-wireframe"
+              projectPath={projectPath}
+            />
+          </group>
+        );
+      }
       if (!viewportMaterialStyle) return null;
       return (
         <group
@@ -1841,6 +1893,7 @@ function ComponentVisual({
           />
         </group>
       );
+    }
     case "collider":
       if (playing || !component.enabled || (!selected && !showAllColliders)) {
         return null;
@@ -2463,6 +2516,12 @@ function EntityObjectView({
     enabledColliders.some((component) => component.shape === "box"),
     enabledColliders.some((component) => component.shape === "mesh"),
   );
+  // Mesh Renderers that are switched off while this Entity's Mesh Collider
+  // still reads their shape: an invisible wall made from a mesh.
+  const collisionOnlyMeshIds = useMemo(
+    () => new Set(collisionOnlyMeshComponents(entity).map((mesh) => mesh.id)),
+    [entity],
+  );
   const xriftWrapperComponents = entity.components.filter(
     (
       component,
@@ -2563,6 +2622,7 @@ function EntityObjectView({
             effectivelyEnabled={effectivelyEnabled}
             projectPath={projectPath}
             entityModelNode={colliderModelNode(entity)}
+            collisionOnly={collisionOnlyMeshIds.has(component.id)}
           />
         ),
       )}

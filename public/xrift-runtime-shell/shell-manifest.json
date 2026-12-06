@@ -1,6 +1,6 @@
 {
-  "version": "4d7085925fea",
-  "runtimeContract": "2026-12-07-browser-script-wrappers-v1",
+  "version": "0074881a3521",
+  "runtimeContract": "2026-12-07-collision-only-mesh-v1",
   "cliVersion": "0.26.0",
   "worldComponentsVersion": "0.74.0",
   "entry": "remoteEntry.js",
@@ -23,8 +23,8 @@
   },
   "files": [
     "GLTFLoader-DYixZ5En.js",
-    "__federation_expose_Item-BKIZLPSB.js",
-    "__federation_expose_World-BlGcQ0b0.js",
+    "__federation_expose_Item-DoRMLs7b.js",
+    "__federation_expose_World-CG4rRdPe.js",
     "__federation_expose_XriftScriptModule_pmndrs-uikit-DjIsqCdF.js",
     "__federation_expose_XriftScriptModule_react-DDGan7BB.js",
     "__federation_expose_XriftScriptModule_react-jsx-runtime-DruSQuS5.js",
@@ -45,7 +45,7 @@
     "draco_decoder-fzg4nYZr.js",
     "draco_wasm_wrapper-DxJM36Ib.js",
     "draco_wasm_wrapper-fZCQGLGb.js",
-    "index-D80pF_oq.js",
+    "index-Bn3TncUW.js",
     "interactable-6MYRqISZ.js",
     "interaction-trigger-runtime-Bhmk9ttD.js",
     "material-extension-DmVo13iB.js",
@@ -71,14 +71,14 @@
     "GLTFLoader-DYixZ5En.js": [
       "__federation_fn_import-DoFQjxz0.js"
     ],
-    "__federation_expose_Item-BKIZLPSB.js": [
+    "__federation_expose_Item-DoRMLs7b.js": [
       "__federation_fn_import-DoFQjxz0.js",
-      "index-D80pF_oq.js",
+      "index-Bn3TncUW.js",
       "xrift-world-scripts.js"
     ],
-    "__federation_expose_World-BlGcQ0b0.js": [
+    "__federation_expose_World-CG4rRdPe.js": [
       "__federation_fn_import-DoFQjxz0.js",
-      "index-D80pF_oq.js",
+      "index-Bn3TncUW.js",
       "xrift-world-scripts.js"
     ],
     "__federation_expose_XriftScriptModule_pmndrs-uikit-DjIsqCdF.js": [
@@ -126,7 +126,7 @@
     "draco_decoder-fzg4nYZr.js": [],
     "draco_wasm_wrapper-DxJM36Ib.js": [],
     "draco_wasm_wrapper-fZCQGLGb.js": [],
-    "index-D80pF_oq.js": [
+    "index-Bn3TncUW.js": [
       "GLTFLoader-DYixZ5En.js",
       "__federation_fn_import-DoFQjxz0.js",
       "__federation_shared_three/addons/loaders/DRACOLoader.js-QdchcLj6.js",

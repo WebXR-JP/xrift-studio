@@ -623,7 +623,9 @@
       "description": "床のColliderとプレイヤーの開始位置を設定し、Playで歩けるか確認します。",
       "group": "create",
       "file": "collision.md",
-      "keywords": "床 Plane すり抜ける 落ちる 衝突判定 Box Collider Mesh Collider SpawnPoint スポーン 開始位置",
+      "keywords": "床 Plane すり抜ける 落ちる 衝突判定 Box Collider Mesh Collider SpawnPoint スポーン 開始位置 見えない壁 透明な壁 非表示 Mesh Renderer",
+      "reviewedVersion": "1.0.22",
+      "reviewedOn": "2026-12-07",
       "related": [
         "play-mode",
         "objects",

@@ -73,6 +73,17 @@ Mesh Collider の形状は `packages/xrift-studio-runtime/src/mesh-collider-geom
 - React Three Fiber は、境界で止めた例外もページ全体のエラーとして通知する。あらかじめ分かる失敗は、例外にせず登録前の確認で扱う。
 - しきい値や判定を変えるとき、Rapier を更新するときは、同梱の Rapier で確かめる。`node scripts/test-mesh-collider-physics.cjs` は、補正前の入力が Rapier を停止させることと、補正後の形状に着地できることを検査する。`pnpm cli:test` からも実行される。登録できない形状の扱いは `e2e/mesh-collider-refusal.spec.ts` で、実際の React と Rapier を使って確かめる。
 
+### オフの Mesh Renderer を Mesh Collider の形状に使う
+
+`Mesh Renderer` をオフにすると描画だけが止まる。同じ Entity に有効な `Mesh Collider` があり、有効な `Mesh Renderer` が 1 つもないときは、オフの `Mesh Renderer` を通常の描画処理で組み立て、描画しないグループに入れて形状だけを使う。見えない壁をメッシュの形で作るための挙動である。
+
+- 条件は `src/lib/visual-editor/mesh-collision-actions.ts` の `meshColliderUsesHiddenMesh` と `collisionOnlyMeshComponents` にまとめてある。編集画面と Play（`SceneViewport.tsx`）、デスクトップ公開の生成コード（`compiler/compile.ts`）、ブラウザ公開のランタイム JSON（`compiler/runtime-manifest.ts`）、診断（`collider-diagnostics.ts`）はこの 2 つを参照する。経路ごとに条件を書き分けない。
+- 同じ Entity に有効な `Mesh Renderer` があるときは、オフの `Mesh Renderer` を形状に使わない。差し替え前のモデルをオフのまま残しているシーンで、古い形の衝突判定が戻るのを防ぐためである。
+- オフの `Mesh Renderer` を読むのは同じ Entity の `Mesh Collider` だけにする。親 Entity の `Mesh Collider` と `Rigid Body` の Auto Collider には読ませない。共有 3D モデルのノード Entity は対象にしない。
+- 描画しないグループには `userData.xriftCollisionOnlyMesh` を付ける。ランタイム JSON では `Mesh Renderer` に `collisionOnly` を付け、ランタイムシェルはその `Mesh Renderer` を非表示で組み立てる。`prepareColliderClone` は、Collider 用の複製にその Entity 自身の形状だけを残す。
+- 当たり判定用に軽量化したモデル（`collisionModelAssetId`）を持つ `Mesh Collider` は、編集画面とデスクトップ公開ではそのモデルの形状を使い、オフの `Mesh Renderer` を組み立てない。ランタイムシェルは当たり判定用のモデルを読まないため、オフの `Mesh Renderer` の形状を使う。
+- 編集中に形状を線で表示するのは、Box Collider の線と同じ条件（選択中、または表示モード「Collider編集」）に限る。Play、サムネイル、公開先では描画しない。
+
 ## Scene の更新と描画性能
 
 - Entity 単位の描画コンポーネントには `SceneDocument` 全体を渡さない。Scene View の Entity ツリーは `scene-entity-tree-store.ts` で Entity ごとに更新を購読し、全ノード共通の値だけをコンテキストから受け取る。ノードのプロパティには、親 Entity から決まる `entityId`、`inheritedRigidBody`、`ancestorEnabled` のみを渡す。

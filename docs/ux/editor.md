@@ -146,6 +146,7 @@
 ### 操作中
 
 - Collider カードでは Box の中心・各軸の半幅・自動フィット、`Mesh Collider` の形状（メッシュと同じ形 / 凹みを省いた外形）、有効、Trigger、摩擦、跳ね返りを編集する。
+- `Mesh Renderer` をオフにしても、同じ Entity に有効な `Mesh Collider` があり、有効な `Mesh Renderer` が 1 つもなければ、形状を衝突判定にだけ使う（MI-130）。見えない壁をメッシュの形で作るための状態であり、診断には出さない。`Mesh Renderer` の Collision 欄には、描画されないまま形状が使われていることを示す。
 - `Rigid Body` カードでは `Static (Fixed)` / `Dynamic` / `Kinematic Position` / `Kinematic Velocity`、重力倍率、Linear / 回転減衰、静止中休止、高速移動時衝突判定、位置 / 回転 Lock を編集する。衝突判定生成方式は「子孫のCollider Component」`Auto Cuboid` `Auto Ball` `Auto Convex Hull` `Auto Trimesh` から選び、対象の子孫衝突判定・メッシュ件数を同じカードに表示する。
 - `Rigid Body` Component がない旧データでは衝突判定内のボディ設定を互換読み込みする（既定 `Static (Fixed)`）。旧コード編集インポーターが子を持つ空 Entity 原点に作った既定サイズ Box は、名前またはインポート識別情報を確認できる場合だけ読み込み時に親 `Rigid Body` へ移行して原点 Box を残さない。親または自身に `Rigid Body` がある衝突判定ではボディ設定の編集先を親 Entity 名で示し、Collider カードでは形状と接触設定だけを編集する。
 - Box 再フィットは同一 Entity のメッシュ境界ボックスだけを使い（3D モデルはインポートメタデータの境界ボックスと取り込み倍率を使用）、絶対パスや生 glTF データをシーンデータへ保存しない。
@@ -154,13 +155,14 @@
 ### 成功時
 
 - Box / Mesh 衝突判定の追加・変更・削除は 1 シーン履歴トランザクションとして確定し、選択を維持する。選択中の直方体衝突判定はワイヤーフレーム表示する。
+- オフの `Mesh Renderer` の形状は、選択中と「Collider編集」で直方体衝突判定と同じ色の線で表示する。Play、サムネイル、公開先では表示せず、編集画面・Play・公開先で同じ形のまま衝突する。親の `Mesh Collider` と `Rigid Body` の Auto Collider は、オフの `Mesh Renderer` を形状として読まない。
 - Play とコンパイラーは `Rigid Body` を持つ Entity のローカル Transform をボディ原点としてサブツリーを 1 つの Rapier `RigidBody` で包み、子孫 Box は各ローカル階層を保った `CuboidCollider`、メッシュ衝突判定は `MeshCollider` として含める（親原点へ代替 Box を足さず、ネストした `Rigid Body` で新ボディを開始）。
 - Auto 衝突判定では Rapier 自動生成をサブツリーメッシュへ適用する。Dynamic / Kinematic の明示メッシュ一致形状は Rapier 互換の凹みを省いた外形へ自動変換し、コンパイラー診断にも残す。
 - 最適化では Dynamic / Kinematic のメッシュ衝突判定を保存データ上も凹みを省いた外形へそろえ、移動体の高速移動時衝突判定を有効化し、出力時に先頭へ畳まれる重複メッシュ衝突判定を無効化する。自動衝突判定と明示メッシュ衝突判定の併用・メッシュなし・無効 Entity は自動無効化せず診断に残す。
 
 ### 失敗時
 
-- メッシュのない Entity へ `Mesh Collider` を追加せず、必要な `Mesh Renderer` を示す。自動フィット境界ボックスがないときは既存値とシーンを変更しない。
+- メッシュのない Entity へ `Mesh Collider` を追加せず、必要な `Mesh Renderer` を示す。自動フィット境界ボックスがないときは既存値とシーンを変更しない。`Mesh Collider` の形状に使える `Mesh Renderer` がオフのものも含めて 1 つもない場合は、「Mesh Colliderの形状に使うMesh Rendererがありません」と診断に出す。
 - 非有限中心、0 以下の半幅、負の摩擦、`0..1` 外の跳ね返りは確定せず、アップロード前検証でも公開を止める診断にする。
 - 物理挙動サブツリーに明示衝突判定も Auto 対象メッシュもない場合はボディを消さず、Inspector とコンパイラー診断へ「物理形状がありません」と示す。
 

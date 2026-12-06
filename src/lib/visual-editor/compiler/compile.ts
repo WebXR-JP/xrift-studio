@@ -15,7 +15,7 @@ import modelInstancingSource from "../../../../packages/xrift-studio-runtime/src
 import modelInstancingHostSource from "../../../../packages/xrift-studio-runtime/src/script/model-instancing.tsx?raw";
 import { collectPublishedAssetIds, planModelDownload } from "./download-plan";
 import publishedAssetBaseSource from "./published-asset-base.ts?raw";
-import { colliderModelNode } from "../mesh-collision-actions";
+import { colliderModelNode, collisionOnlyMeshComponents } from "../mesh-collision-actions";
 import {
   getGeometryAsset,
   getAudioAsset,
@@ -2481,7 +2481,23 @@ function renderEntity(
           onInteract: `() => emitXriftInteraction(${JSON.stringify(entity.id)})`,
         }
       : {};
+  // Mesh Renderers that are switched off while this Entity's Mesh Collider
+  // reads their shape. They are emitted by the same code as a drawn one, inside
+  // a group that is not drawn, so the world collides with exactly the shape the
+  // editor and Play showed.
+  const collisionOnlyMeshIds = new Set(
+    collisionOnlyMeshComponents(entity).map((mesh) => mesh.id),
+  );
   for (const component of entity.components as RegisteredSceneComponent[]) {
+    if (component.type === "mesh" && collisionOnlyMeshIds.has(component.id)) {
+      const rendered = renderMesh(entity, component, context);
+      if (rendered) {
+        localContent.push(
+          `<group visible={false} userData={{ xriftCollisionOnlyMesh: true }}>\n${indent(rendered, 1)}\n</group>`,
+        );
+      }
+      continue;
+    }
     if (
       (!component.enabled &&
         component.type !== "audio-source" &&
@@ -2749,7 +2765,7 @@ function renderOwnedColliderContent(
 
   const bakedOnly = meshCollider?.collisionModelAssetId && colliderModelNode(entity);
   let renderedChildren = bakedOnly ? "" : children;
-  if (meshCollider && (!entityHasEnabledMesh(entity) || bakedOnly)) {
+  if (meshCollider && (!entityHasColliderMesh(entity) || bakedOnly)) {
     const nodeColliderGeometry = renderModelNodeColliderGeometry(
       entity,
       meshCollider,
@@ -2763,7 +2779,7 @@ function renderOwnedColliderContent(
       addDiagnostic(context, {
         severity: "warning",
         code: "mesh-collider-without-local-mesh",
-        message: "Mesh ColliderのEntityに有効なMesh Rendererがありません",
+        message: "Mesh ColliderのEntityにMesh Rendererがありません",
         sceneId: context.scene.sceneId,
         entityId: entity.id,
         componentId: meshCollider.id,
@@ -2823,9 +2839,15 @@ function renderOwnedColliderContent(
     .join("\n");
 }
 
-function entityHasEnabledMesh(entity: SceneEntity): boolean {
-  return entity.components.some(
-    (component) => component.type === "mesh" && component.enabled,
+/**
+ * Whether the Entity carries a mesh its Mesh Collider reads: one that is
+ * drawn, or one that is switched off while the collider keeps its shape.
+ */
+function entityHasColliderMesh(entity: SceneEntity): boolean {
+  return (
+    entity.components.some(
+      (component) => component.type === "mesh" && component.enabled,
+    ) || collisionOnlyMeshComponents(entity).length > 0
   );
 }
 
@@ -3000,7 +3022,7 @@ function renderColliderBody(
 
   const meshCollider = meshes[0];
   let nodeColliderGeometry: string | null = null;
-  if (meshCollider && !entityHasEnabledMesh(entity)) {
+  if (meshCollider && !entityHasColliderMesh(entity)) {
     nodeColliderGeometry = renderModelNodeColliderGeometry(
       entity,
       meshCollider,
@@ -3010,7 +3032,7 @@ function renderColliderBody(
       addDiagnostic(context, {
         severity: "warning",
         code: "mesh-collider-without-local-mesh",
-        message: "Mesh ColliderのEntityに有効なMesh Rendererがありません",
+        message: "Mesh ColliderのEntityにMesh Rendererがありません",
         sceneId: context.scene.sceneId,
         entityId: entity.id,
         componentId: meshCollider.id,

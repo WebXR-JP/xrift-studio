@@ -283,7 +283,13 @@ export class XriftThreeLoader {
       const group = entities.get(entity.id);
       if (!group) continue;
       for (const component of entity.components) {
-        if (!component.enabled) continue;
+        // A Mesh Renderer that is switched off is still built while the
+        // Entity's Mesh Collider reads its shape. It stays out of the drawing.
+        const collisionOnly =
+          !component.enabled &&
+          component.type === "mesh" &&
+          component.collisionOnly === true;
+        if (!component.enabled && !collisionOnly) continue;
         const object = this.createComponentObject({
           component,
           entity,
@@ -301,6 +307,10 @@ export class XriftThreeLoader {
           diagnostics,
         });
         if (object) {
+          if (collisionOnly) {
+            object.visible = false;
+            object.userData.xriftCollisionOnlyMesh = true;
+          }
           group.add(object);
           if (
             component.type === "spawn-point" ||

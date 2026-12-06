@@ -1,5 +1,5 @@
 import { memo, useMemo, useRef } from "react";
-import { collisionAncestors, collisionSources, type MeshCollisionAction } from "../../lib/visual-editor/mesh-collision-actions";
+import { collisionAncestors, collisionSources, meshColliderUsesHiddenMesh, type MeshCollisionAction } from "../../lib/visual-editor/mesh-collision-actions";
 import type { SceneDocument, SceneEntity } from "../../lib/visual-editor/scene-document";
 
 const CollisionRow = memo(function CollisionRow({ row, select }: {
@@ -26,6 +26,9 @@ export function MeshCollisionControls({ scene, entity, readOnly, onAction, onSel
   const sources = local.length ? local : inherited;
   const triggerOnly = sources.length > 0 && sources.every((row) => row.isTrigger);
   const enabled = chain.every((e) => e.enabled);
+  // The Mesh Renderer is off and the Mesh Collider beside it keeps the shape:
+  // say so here, where the author has just switched the drawing off.
+  const shapeOnly = enabled && meshColliderUsesHiddenMesh(entity);
   return <div className="space-y-2 border-t border-slate-100 pt-2">
     <div className="flex justify-between gap-2 text-xs"><span className="font-medium text-slate-700">Collision</span>
       <span className="min-w-0 text-right text-slate-500">{!enabled ? "Entity無効" : triggerOnly ? "Triggerのみ" : local.length ? local.map((row) => row.label).join(" / ") : inherited.length ? "親に設定" : "設定なし"}</span>
@@ -38,6 +41,7 @@ export function MeshCollisionControls({ scene, entity, readOnly, onAction, onSel
           onClick={() => onAction?.(entity.id, action)}
           className="rounded border border-slate-300 bg-white px-2 py-1 text-xs text-slate-700 hover:bg-slate-50 disabled:opacity-45">{label}</button>)}
     </div>
+    {shapeOnly ? <p className="text-[11px] leading-4 text-slate-500">Mesh Rendererがオフなので描画されませんが、形状はMesh Colliderの衝突判定に使われます。</p> : null}
     {triggerOnly ? <p className="text-[11px] leading-4 text-slate-500">Triggerでは物体が通り抜けます。「固定Mesh Colliderにする」を選ぶと、上を歩ける設定になります。</p> : null}
     <p className="text-[11px] leading-4 text-slate-500">「これだけにする」はシーン全体のCollider設定を置き換えます。「元に戻す」で復元できます。</p>
     <details><summary className="cursor-pointer text-xs text-slate-600">Colliderの一覧（{rows.length}）</summary>

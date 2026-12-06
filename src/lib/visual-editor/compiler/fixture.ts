@@ -1469,6 +1469,144 @@ export function runVisualCompilerFixtureAssertions(
     "Box and Mesh Colliders must share one trimesh RigidBody",
   );
 
+  /*
+   * An invisible wall made from a mesh.
+   *
+   * The Mesh Renderer is switched off and the Mesh Collider on the same Entity
+   * keeps its shape. The mesh is emitted by the usual code inside a group that
+   * is not drawn, so the published world collides with what the editor showed.
+   */
+  const invisibleWallScene = withFixtureMeshRenderersOff(
+    meshColliderScene,
+    "entity-world-object",
+  );
+  const invisibleWallResult = compileVisualProject(
+    { ...world, scenes: { [invisibleWallScene.sceneId]: invisibleWallScene } },
+    { generatedAt: fixedTime },
+  );
+  const invisibleWallSource = extractNamedEntitySource(
+    invisibleWallResult.overlayFiles.find(
+      (file) => file.relativePath === "src/World.tsx",
+    )?.content ?? "",
+    "立方体",
+  );
+  assert(invisibleWallResult.canStage, "An invisible mesh wall should be stageable");
+  assert(
+    /<XRiftStudioMeshColliders type="trimesh"[^>]*>\s*<group visible=\{false\} userData=\{\{ xriftCollisionOnlyMesh: true \}\}>\s*<mesh\b/.test(
+      invisibleWallSource,
+    ) && (invisibleWallSource.match(/<mesh\b/g) ?? []).length === 1,
+    "A Mesh Renderer that is switched off must shape its Mesh Collider once, undrawn",
+  );
+  assert(
+    !invisibleWallResult.diagnostics.some(
+      (diagnostic) =>
+        diagnostic.code === "mesh-collider-without-local-mesh" ||
+        diagnostic.code === "rigid-body-shape-missing",
+    ),
+    "An invisible mesh wall must not be reported as a Mesh Collider without a mesh",
+  );
+  const invisibleWallRuntimeResult = compileVisualProject(
+    { ...world, scenes: { [invisibleWallScene.sceneId]: invisibleWallScene } },
+    { generatedAt: fixedTime, outputMode: "classic-runtime" },
+  );
+  const invisibleWallRuntimeMeshes = (
+    JSON.parse(
+      invisibleWallRuntimeResult.runtimeManifestFile?.content ?? "{}",
+    ) as {
+      scenes?: Record<string, {
+        entities?: Record<string, {
+          components?: Array<{ type: string; enabled: boolean; collisionOnly?: boolean }>;
+        }>;
+      }>;
+    }
+  ).scenes?.[invisibleWallScene.sceneId]?.entities?.[
+    "entity-world-object"
+  ]?.components?.filter((component) => component.type === "mesh") ?? [];
+  assert(
+    invisibleWallRuntimeResult.canStage &&
+      invisibleWallRuntimeMeshes.length === 1 &&
+      invisibleWallRuntimeMeshes[0]?.enabled === false &&
+      invisibleWallRuntimeMeshes[0]?.collisionOnly === true,
+    "The runtime manifest must mark the hidden Mesh Renderer its Mesh Collider reads",
+  );
+
+  // On a Rigid Body the hidden shape is the body's only shape, and the runtime
+  // must not report that body as one it cannot run.
+  const invisibleWallBodyScene: SceneDocument = {
+    ...invisibleWallScene,
+    entities: {
+      ...invisibleWallScene.entities,
+      "entity-world-object": {
+        ...invisibleWallScene.entities["entity-world-object"]!,
+        components: [
+          ...invisibleWallScene.entities["entity-world-object"]!.components,
+          createRigidBodyComponent("fixture-invisible-wall-body", {
+            bodyType: "fixed",
+            autoColliders: "none",
+          }),
+        ],
+      },
+    },
+  };
+  const invisibleWallBodySource = extractNamedEntitySource(
+    compileVisualProject(
+      { ...world, scenes: { [invisibleWallBodyScene.sceneId]: invisibleWallBodyScene } },
+      { generatedAt: fixedTime },
+    ).overlayFiles.find((file) => file.relativePath === "src/World.tsx")
+      ?.content ?? "",
+    "立方体",
+  );
+  assert(
+    (invisibleWallBodySource.match(/<RigidBody\b/g) ?? []).length === 1 &&
+      /<XRiftStudioMeshColliders type="trimesh"[^>]*>\s*<group visible=\{false\} userData=\{\{ xriftCollisionOnlyMesh: true \}\}>/.test(
+        invisibleWallBodySource,
+      ),
+    "A Rigid Body must read its own hidden Mesh Renderer through the Mesh Collider",
+  );
+  assert(
+    !compileVisualProject(
+      { ...world, scenes: { [invisibleWallBodyScene.sceneId]: invisibleWallBodyScene } },
+      { generatedAt: fixedTime, outputMode: "classic-runtime" },
+    ).diagnostics.some(
+      (diagnostic) =>
+        diagnostic.code === "runtime-component-metadata-only" &&
+        diagnostic.entityId === "entity-world-object",
+    ),
+    "The runtime must support a Rigid Body shaped by a hidden Mesh Renderer",
+  );
+
+  // Without a Mesh Collider nothing reads the hidden mesh, so nothing is emitted.
+  const hiddenMeshOnlyScene = withFixtureColliders(
+    invisibleWallScene,
+    "entity-world-object",
+    [],
+  );
+  const hiddenMeshOnlyResult = compileVisualProject(
+    { ...world, scenes: { [hiddenMeshOnlyScene.sceneId]: hiddenMeshOnlyScene } },
+    { generatedAt: fixedTime },
+  );
+  const hiddenMeshOnlySource = extractNamedEntitySource(
+    hiddenMeshOnlyResult.overlayFiles.find(
+      (file) => file.relativePath === "src/World.tsx",
+    )?.content ?? "",
+    "立方体",
+  );
+  assert(
+    !hiddenMeshOnlySource.includes("<mesh") &&
+      !hiddenMeshOnlySource.includes("xriftCollisionOnlyMesh"),
+    "A Mesh Renderer that is off without a Mesh Collider must stay out of the world",
+  );
+  const hiddenMeshOnlyRuntimeResult = compileVisualProject(
+    { ...world, scenes: { [hiddenMeshOnlyScene.sceneId]: hiddenMeshOnlyScene } },
+    { generatedAt: fixedTime, outputMode: "classic-runtime" },
+  );
+  assert(
+    !(hiddenMeshOnlyRuntimeResult.runtimeManifestFile?.content ?? "").includes(
+      '"collisionOnly"',
+    ),
+    "The runtime manifest must not keep a hidden Mesh Renderer nothing reads",
+  );
+
   const unsupportedBuiltinTexture: TextureAsset = {
     id: "fixture-texture-builtin-unsupported",
     name: "Unsupported Builtin Texture",
@@ -4310,6 +4448,27 @@ function withFixtureColliders(
           ...entity.components.filter((component) => component.type !== "collider"),
           ...colliders,
         ],
+      },
+    },
+  };
+}
+
+/** Switches every Mesh Renderer on the Entity off, as the Inspector checkbox does. */
+function withFixtureMeshRenderersOff(
+  scene: SceneDocument,
+  entityId: string,
+): SceneDocument {
+  const entity = scene.entities[entityId];
+  if (!entity) throw new Error(`Mesh Renderer fixture Entity is missing: ${entityId}`);
+  return {
+    ...scene,
+    entities: {
+      ...scene.entities,
+      [entityId]: {
+        ...entity,
+        components: entity.components.map((component) =>
+          component.type === "mesh" ? { ...component, enabled: false } : component,
+        ),
       },
     },
   };

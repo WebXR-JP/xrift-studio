@@ -29,6 +29,7 @@ import type {
 import { OPEN_BRUSH_BRUSH_BASE_URL } from "../open-brush";
 import { extensionOfPath } from "../asset-format-registry";
 import { collectModelInstancingEntities } from "../model-instancing";
+import { meshColliderUsesHiddenMesh } from "../mesh-collision-actions";
 import { isPublishedAsKtx2 } from "../texture-conversion";
 import { resolveRenderedTextFontId } from "../../../../packages/xrift-studio-runtime/src/text-font-catalog";
 import { isXriftExtrudeProfile } from "../../../../packages/xrift-studio-runtime/src/extrude-profile";
@@ -145,6 +146,9 @@ function compileRuntimeEntity(
 ): XriftRuntimeEntity {
   const transform = entity.components.find((component) => component.type === "transform");
   const components: XriftRuntimeComponent[] = [];
+  // The runtime does not read a baked collision Model, so a Mesh Renderer that
+  // is switched off is kept for the Mesh Collider whenever no other is drawn.
+  const collisionOnly = meshColliderUsesHiddenMesh(entity);
   for (const component of entity.components) {
     if (component.type === "transform" || component.type === "prefab-instance") continue;
     if (component.type === "mesh") {
@@ -185,6 +189,7 @@ function compileRuntimeEntity(
         ...(component.maxDistance === undefined
           ? {}
           : { maxDistance: component.maxDistance }),
+        ...(collisionOnly ? { collisionOnly: true } : {}),
         modelPose: component.modelPose
           ? JSON.parse(JSON.stringify(component.modelPose))
           : undefined,
@@ -453,7 +458,14 @@ function runtimeRigidBodySupport(
       { type: "collider" }
     > => candidate.enabled && candidate.type === "collider",
   );
-  if (colliders.some((candidate) => candidate.shape === "mesh") && !hasMeshInBody) {
+  // A Mesh Collider also has a shape when it reads the Entity's own Mesh
+  // Renderers that are switched off. Auto Collider below does not: it sweeps
+  // what is drawn.
+  if (
+    colliders.some((candidate) => candidate.shape === "mesh") &&
+    !hasMeshInBody &&
+    !meshColliderUsesHiddenMesh(entity)
+  ) {
     return "metadata-only";
   }
   const hasDescendantCollider = Object.values(allEntities).some(
@@ -490,7 +502,8 @@ function runtimeLegacyDynamicColliderSupport(
 ): "supported" | "metadata-only" {
   if (entity.parentId !== null) return "metadata-only";
   if (component.shape === "box") return "supported";
-  return hasEnabledMeshInSubtree(entity.id, allEntities)
+  return hasEnabledMeshInSubtree(entity.id, allEntities) ||
+    meshColliderUsesHiddenMesh(entity)
     ? "supported"
     : "metadata-only";
 }

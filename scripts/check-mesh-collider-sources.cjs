@@ -64,12 +64,24 @@ assert(viewport.includes('physicsPaused={editorMode !== "play" || (worldPlayActi
 assert(viewport.includes("sourceNodeIndex, sourceKey, reportCollisionLoad"), "changing the shared node must reload collider geometry");
 assert(viewport.includes("loaded?.key === sourceKey"), "old collision geometry must not appear under a new node");
 assert(viewport.includes('const reportCollisionLoad = useSceneModelLoadReport({ status: "loading" })'), "collision models register as pending before passive loader effects");
-assert(viewport.includes('status: !component.enabled || primitive || terrain || extrude ? "ready" : "loading"'), "only already-synchronous visual sources begin ready");
+assert(viewport.includes('status: !mounted || primitive || terrain || extrude ? "ready" : "loading"'), "only already-synchronous visual sources begin ready");
+assert(viewport.includes("const mounted = component.enabled || collisionOnly;"), "a Mesh Renderer kept for its Mesh Collider loads and reports like a drawn one");
+// A Mesh Renderer that is switched off still shapes the Mesh Collider on its Entity. All three paths read one rule.
+const collisionRule = read("src/lib/visual-editor/mesh-collision-actions.ts");
+const manifestCompiler = read("src/lib/visual-editor/compiler/runtime-manifest.ts");
+const runtimeLoader = read("packages/xrift-studio-runtime/src/three/index.ts");
+assert(collisionRule.includes("export function meshColliderUsesHiddenMesh") && collisionRule.includes("export function collisionOnlyMeshComponents"), "the hidden-shape rule lives in one place");
+assert(viewport.includes("collisionOnlyMeshComponents(entity)") && compiler.includes("collisionOnlyMeshComponents(entity)") && manifestCompiler.includes("meshColliderUsesHiddenMesh(entity)"), "editor, generated world and runtime manifest read the same hidden-shape rule");
+assert(viewport.includes("<group visible={shapeShown} userData={COLLISION_ONLY_MESH_USER_DATA}>") && viewport.includes("!playing && !entityModelNode && (selected || showAllColliders)"), "the editor draws the hidden shape only while editing, on selection or in Collider編集");
+assert(compiler.includes("<group visible={false} userData={{ xriftCollisionOnlyMesh: true }}>"), "the generated world keeps the hidden shape out of the drawing");
+assert(runtimeLoader.includes("component.collisionOnly === true") && runtimeLoader.includes("object.userData.xriftCollisionOnlyMesh = true;") && runtimeLoader.includes("object.visible = false;"), "the runtime loader builds the hidden shape undrawn");
 const runtimeScene = read("packages/xrift-studio-runtime/src/react-three-fiber/index.tsx");
 assert(runtimeScene.indexOf("const dynamicBodies = useMemo") < runtimeScene.indexOf("if (!result) return fallback"), "runtime load must not change React hook order");
 assert(!runtimeScene.includes("visual.scale.copy(scale);\n    source.visible = false;"), "runtime collection must not hide a loaded GLB during render");
 assert(runtimeScene.includes("Keep the source visible until the replacement body has actually committed."), "runtime must defer source visibility swap until the body commits");
 assert(runtimeScene.includes("useLayoutEffect(() => {") && runtimeScene.includes("entry.source.visible = false;"), "mounted runtime body owns the visibility swap");
+assert(runtimeScene.includes("if (isOwnCollisionOnlyMesh(object, child)) return;"), "the runtime collider clone keeps its own Entity's hidden shape and drops every other hidden node");
+assert(runtimeScene.includes("removeCollisionOnlyMeshes(visual);"), "Auto Collider sweeps what is drawn, never a shape kept for a Mesh Collider");
 // Execute the real support-declaration generator in isolation. This checks its
 // own import sets and embedded text without pretending the app was typechecked.
 const compilerAst = ts.createSourceFile("compile.ts", compiler, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);

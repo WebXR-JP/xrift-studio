@@ -9,7 +9,7 @@ export const XRIFT_STUDIO_RUNTIME_SCHEMA_VERSION = "1.0.0" as const;
  * manifest, and the browser upload path refuses an older shell.
  */
 export const XRIFT_RUNTIME_CONTRACT_VERSION =
-  "2026-12-07-browser-script-wrappers-v1" as const;
+  "2026-12-07-collision-only-mesh-v1" as const;
 
 export type XriftRuntimeDiagnostic = {
   severity: "warning" | "error";
@@ -83,6 +83,12 @@ export type XriftRuntimeComponent =
       receiveShadow: boolean;
       /** Optional local draw-distance cutoff; omitted uses scene camera.far. */
       maxDistance?: number;
+      /**
+       * Set on a Mesh Renderer that is switched off while the Entity's Mesh
+       * Collider still reads its shape: an invisible wall made from a mesh.
+       * The object is built as usual and kept out of the drawing.
+       */
+      collisionOnly?: boolean;
       modelPose?: {
         bones: Record<string, [number, number, number]>;
         morphTargets: Record<string, number>;
@@ -576,7 +582,9 @@ function isRuntimeComponent(value: unknown): value is XriftRuntimeComponent {
     Array.isArray(value.materialBindings) &&
     value.materialBindings.every(isRuntimeMaterialBinding) &&
     typeof value.castShadow === "boolean" &&
-    typeof value.receiveShadow === "boolean"
+    typeof value.receiveShadow === "boolean" &&
+    (value.collisionOnly === undefined ||
+      typeof value.collisionOnly === "boolean")
   );
 }
 

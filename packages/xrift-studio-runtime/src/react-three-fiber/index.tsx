@@ -1745,6 +1745,9 @@ function collectRuntimeDynamicBodyEntries(
     const mesh = meshParts.length === 0 ? null : new Group();
     if (mesh) mesh.add(...meshParts);
     const visual = source.clone(true);
+    // Auto Collider sweeps what the body draws. A shape kept only for a Mesh
+    // Collider is not drawn, and that collider reads it from its own clone.
+    removeCollisionOnlyMeshes(visual);
     visual.position.set(0, 0, 0);
     visual.quaternion.identity();
     visual.scale.copy(scale);
@@ -2049,10 +2052,13 @@ function prepareColliderClone(object: Object3D, preserveRootTransform = false): 
   }
   // A node the Model pose hides (visible: false) is out of the world's sight
   // and out of its physics: drop it before visibility is forced back on for
-  // Rapier's sweep below.
+  // Rapier's sweep below. A Mesh Renderer this Entity keeps undrawn for its
+  // own Mesh Collider is the exception: its shape is what was asked for.
   const hidden: Object3D[] = [];
   object.traverse((child) => {
-    if (child !== object && !child.visible) hidden.push(child);
+    if (child === object || child.visible) return;
+    if (isOwnCollisionOnlyMesh(object, child)) return;
+    hidden.push(child);
   });
   for (const child of hidden) child.removeFromParent();
   object.traverse((child) => {
@@ -2069,6 +2075,41 @@ function prepareColliderClone(object: Object3D, preserveRootTransform = false): 
     child.material = materials;
   });
   return object;
+}
+
+/**
+ * Whether `child` is a Mesh Renderer the Entity at `root` keeps, undrawn, for
+ * its own Mesh Collider. One that belongs to an Entity further down is that
+ * Entity's shape, and a sweep from above does not read it.
+ */
+function isOwnCollisionOnlyMesh(root: Object3D, child: Object3D): boolean {
+  if (
+    child.userData.xriftCollisionOnlyMesh !== true ||
+    root.userData.xriftStudioEntityId === undefined
+  ) {
+    return false;
+  }
+  // Wrapper groups (Billboard, official wrappers) sit between an Entity and
+  // its component objects, so the owner is the nearest Entity above.
+  let owner = child.parent;
+  while (
+    owner &&
+    owner !== root &&
+    owner.userData.xriftStudioEntityId === undefined
+  ) {
+    owner = owner.parent;
+  }
+  return owner === root;
+}
+
+function removeCollisionOnlyMeshes(object: Object3D): void {
+  const shapes: Object3D[] = [];
+  object.traverse((child) => {
+    if (child !== object && child.userData.xriftCollisionOnlyMesh === true) {
+      shapes.push(child);
+    }
+  });
+  for (const shape of shapes) shape.removeFromParent();
 }
 
 function runtimeGravity(result: XriftLoadResult): [number, number, number] {

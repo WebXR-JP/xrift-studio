@@ -499,6 +499,8 @@ Custom Shader をモデルへ `set_material` で割り当てると、頂点シ�
 
 `set_mesh_collision` は、メッシュの Collider の追加・解除・シーン全体の置換を 1 回のリビジョンで実行する。`exclusive` を指定すると、Trigger を含む全 Collider と Auto Collider を解除する。`inspect_colliders` の `sources` から設定元の Entity、形状、階層上の有効状態を読み取れる。
 
+見えない壁をメッシュの形で作るときは、Mesh Collider を付けた Entity の `Mesh Renderer` を `update_component` で `enabled: false` にする。描画だけが止まり、形状は同じ Entity の Mesh Collider に使われる。同じ Entity に有効な `Mesh Renderer` が残っている場合、オフの `Mesh Renderer` は形状に使われない。Entity を無効にすると衝突判定もなくなる。
+
 `bake_mesh_collider` は、選択した 3D モデルノードの Collider 用軽量モデルを作成する `local-asset` 操作である。`entityId`、Mesh Collider の `componentId`、残す割合 `ratio` を渡す。結果のポリゴン数を確認し、歩行判定を検証する。共有 3D モデルと通常の展開ノードに対応し、未展開の 3D モデル全体および組み込みプリミティブは対象外である。
 
 外部カタログの `list_scene_recipes` は、`shelf` に `models`（3D セット）、`materials`（マテリアル表現の glTF 見本）、`gimmicks`（ギミック）を返す。目的に合う分類から選び、既存の配置ツールへ同じレシピ ID を渡す。配置後は Inspector で編集し、ギミックは Play で動作を確認する。UI の 3D セット・マテリアル・ギミック一覧は基本 4 列で、狭い表示領域では 3 列・2 列になるが、列数は表示だけの状態なので専用 MCP ツールは設けない。

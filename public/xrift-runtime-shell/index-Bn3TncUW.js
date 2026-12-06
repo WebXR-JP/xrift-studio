@@ -14310,7 +14310,9 @@ function isRuntimeComponent(value) {
         Array.isArray(value.materialBindings) &&
         value.materialBindings.every(isRuntimeMaterialBinding) &&
         typeof value.castShadow === "boolean" &&
-        typeof value.receiveShadow === "boolean");
+        typeof value.receiveShadow === "boolean" &&
+        (value.collisionOnly === undefined ||
+            typeof value.collisionOnly === "boolean"));
 }
 function isRuntimeGeometry(value) {
     if (!isRecord$1(value) || typeof value.kind !== "string")
@@ -14496,7 +14498,8 @@ class XriftThreeLoader {
       if (!group)
         continue;
       for (const component of entity.components) {
-        if (!component.enabled)
+        const collisionOnly = !component.enabled && component.type === "mesh" && component.collisionOnly === true;
+        if (!component.enabled && !collisionOnly)
           continue;
         const object = this.createComponentObject({
           component,
@@ -14515,6 +14518,10 @@ class XriftThreeLoader {
           diagnostics
         });
         if (object) {
+          if (collisionOnly) {
+            object.visible = false;
+            object.userData.xriftCollisionOnlyMesh = true;
+          }
           group.add(object);
           if (component.type === "spawn-point" || isRuntimeSpawnPointComponent(component)) {
             spawnPoints.set(component.id, object);
@@ -16888,6 +16895,9 @@ function collectRuntimeDynamicBodyEntries(result) {
         if (mesh)
             mesh.add(...meshParts);
         const visual = source.clone(true);
+        // Auto Collider sweeps what the body draws. A shape kept only for a Mesh
+        // Collider is not drawn, and that collider reads it from its own clone.
+        removeCollisionOnlyMeshes(visual);
         visual.position.set(0, 0, 0);
         visual.quaternion.identity();
         visual.scale.copy(scale);
@@ -17131,11 +17141,15 @@ function prepareColliderClone(object, preserveRootTransform = false) {
     }
     // A node the Model pose hides (visible: false) is out of the world's sight
     // and out of its physics: drop it before visibility is forced back on for
-    // Rapier's sweep below.
+    // Rapier's sweep below. A Mesh Renderer this Entity keeps undrawn for its
+    // own Mesh Collider is the exception: its shape is what was asked for.
     const hidden = [];
     object.traverse((child) => {
-        if (child !== object && !child.visible)
-            hidden.push(child);
+        if (child === object || child.visible)
+            return;
+        if (isOwnCollisionOnlyMesh(object, child))
+            return;
+        hidden.push(child);
     });
     for (const child of hidden)
         child.removeFromParent();
@@ -17156,6 +17170,36 @@ function prepareColliderClone(object, preserveRootTransform = false) {
         child.material = materials;
     });
     return object;
+}
+/**
+ * Whether `child` is a Mesh Renderer the Entity at `root` keeps, undrawn, for
+ * its own Mesh Collider. One that belongs to an Entity further down is that
+ * Entity's shape, and a sweep from above does not read it.
+ */
+function isOwnCollisionOnlyMesh(root, child) {
+    if (child.userData.xriftCollisionOnlyMesh !== true ||
+        root.userData.xriftStudioEntityId === undefined) {
+        return false;
+    }
+    // Wrapper groups (Billboard, official wrappers) sit between an Entity and
+    // its component objects, so the owner is the nearest Entity above.
+    let owner = child.parent;
+    while (owner &&
+        owner !== root &&
+        owner.userData.xriftStudioEntityId === undefined) {
+        owner = owner.parent;
+    }
+    return owner === root;
+}
+function removeCollisionOnlyMeshes(object) {
+    const shapes = [];
+    object.traverse((child) => {
+        if (child !== object && child.userData.xriftCollisionOnlyMesh === true) {
+            shapes.push(child);
+        }
+    });
+    for (const shape of shapes)
+        shape.removeFromParent();
 }
 function runtimeGravity(result) {
     const settings = result.manifest.scenes[result.manifest.entryScene]?.settings;
