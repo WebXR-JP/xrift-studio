@@ -40,6 +40,7 @@ import {
   SCRIPT_LIGHT_OVERLAY_PATH,
   SCRIPT_LIFECYCLE_OVERLAY_PATH,
   SCRIPT_PARTICLE_OVERLAY_PATH,
+  SCRIPT_WRAP_UNSUPPORTED_RUNTIME_OUTPUT_CODE,
 } from "./script-emit";
 
 /** Filesystem-free assertions for Script emission into the staging project. */
@@ -58,7 +59,8 @@ export function runScriptEmitFixtureAssertions(): void {
   assertDynamicImportBlocks();
   assertUseFrameBlocks();
   assertPrefabScriptReferencesAreRemapped();
-  assertRuntimeOutputBlocks();
+  assertRuntimeOutputCarriesScripts();
+  assertRuntimeOutputBlocksWrappingScripts();
   assertMissingSourceBlocks();
 }
 
@@ -664,8 +666,60 @@ function assertUseFrameBlocks(): void {
   }
 }
 
-function assertRuntimeOutputBlocks(): void {
+function assertRuntimeOutputCarriesScripts(): void {
   const result = compileVisualProject(buildDocuments(SPINNER_SOURCE), {
+    generatedAt: "2026-07-25T00:00:00.000Z",
+    outputMode: "classic-runtime",
+  });
+  assert(
+    result.canStage,
+    `runtime JSON output refused a Script: ${result.diagnostics.map((entry) => entry.message).join("; ")}`,
+  );
+  assert(
+    result.scriptModules.some((module) => module.assetId === "asset_script_spinner"),
+    "runtime JSON output did not list the Script the browser upload has to ship",
+  );
+  const manifest = JSON.parse(result.runtimeManifestFile?.content ?? "{}") as {
+    scenes?: Record<string, { entities: Record<string, { components: Array<Record<string, unknown>> }> }>;
+  };
+  const component = manifest.scenes?.scene_main?.entities.entity_a?.components.find(
+    (candidate) => candidate.type === "script",
+  ) as {
+    scriptAssetId?: string;
+    properties?: { speed?: number };
+    assetReferences?: string[];
+    entityReferences?: string[];
+    assetTextureDefaults?: Record<string, { wrapS?: string; magFilter?: string; generateMipmaps?: boolean }>;
+  } | undefined;
+  assert(
+    component?.scriptAssetId === "asset_script_spinner" &&
+      component.properties?.speed === 3 &&
+      component.assetReferences?.join() === "asset_texture_grid" &&
+      component.entityReferences?.join() === "entity_a",
+    "runtime JSON lost which Script an Entity runs, or the values it runs with",
+  );
+  // The descriptor Play and the generated world hand a Script for this
+  // texture carries the sampler; the runtime has to hand over the same one.
+  const texture = component?.assetTextureDefaults?.asset_texture_grid;
+  assert(
+    texture?.wrapS === "mirrored-repeat" &&
+      texture.magFilter === "nearest" &&
+      texture.generateMipmaps === false,
+    "runtime JSON dropped a referenced texture's import settings",
+  );
+  assert(
+    !result.runtimeManifestFile?.content.includes("defineScript"),
+    "runtime JSON must name a Script, never carry its code",
+  );
+}
+
+function assertRuntimeOutputBlocksWrappingScripts(): void {
+  const documents = buildDocuments(getScriptTemplate("seat")!.source);
+  const asset = documents.assets.assets.asset_script_spinner;
+  if (asset.kind !== "script") throw new Error("Expected a Script Asset");
+  asset.language = "tsx";
+  asset.source.relativePath = "scripts/seat.tsx";
+  const result = compileVisualProject(documents, {
     generatedAt: "2026-07-25T00:00:00.000Z",
     outputMode: "classic-runtime",
   });
@@ -673,9 +727,10 @@ function assertRuntimeOutputBlocks(): void {
     result.diagnostics.some(
       (entry) =>
         entry.severity === "blocking" &&
-        entry.code === "script-unsupported-runtime-output",
+        entry.code === SCRIPT_WRAP_UNSUPPORTED_RUNTIME_OUTPUT_CODE &&
+        entry.assetId === "asset_script_spinner",
     ),
-    "runtime JSON output accepted a Script instead of reporting it",
+    "runtime JSON output accepted a Script that wraps its children, which the runtime cannot do",
   );
 }
 

@@ -9,7 +9,7 @@ export const XRIFT_STUDIO_RUNTIME_SCHEMA_VERSION = "1.0.0" as const;
  * manifest, and the browser upload path refuses an older shell.
  */
 export const XRIFT_RUNTIME_CONTRACT_VERSION =
-  "2026-12-01-mesh-collider-registration-v1" as const;
+  "2026-12-07-browser-script-modules-v1" as const;
 
 export type XriftRuntimeDiagnostic = {
   severity: "warning" | "error";
@@ -270,7 +270,49 @@ export type XriftRuntimeComponent =
       entityReferences: string[];
       /** Asset ids an action can point a property at, so they get published. */
       assetReferences: string[];
+    }
+  | {
+      id: string;
+      type: "script";
+      enabled: boolean;
+      /**
+       * The Script Asset this Component runs.
+       *
+       * Never the code itself: the script ships beside this manifest as a
+       * JavaScript module that the world's entry imports statically, and the
+       * shell hands it to the runtime under this id. The manifest only says
+       * which Entity runs which script with which values.
+       */
+      scriptAssetId: string;
+      /** Authored values, JSON only. */
+      properties: Record<string, unknown>;
+      assetReferences: string[];
+      entityReferences: string[];
+      /**
+       * A referenced Texture's import settings, by Asset id, which the Script
+       * API applies when the script loads that texture. The Asset entries do
+       * not carry every sampler field, and a script has to see the same
+       * texture it saw in Play.
+       */
+      assetTextureDefaults?: Record<string, XriftRuntimeScriptTextureDefaults>;
     };
+
+/** The same fields as the Script API's `ScriptTextureLoadOptions`. */
+export type XriftRuntimeScriptTextureDefaults = {
+  colorSpace?: "auto" | "srgb" | "linear";
+  wrapS?: "repeat" | "clamp-to-edge" | "mirrored-repeat";
+  wrapT?: "repeat" | "clamp-to-edge" | "mirrored-repeat";
+  magFilter?: "nearest" | "linear";
+  minFilter?:
+    | "nearest"
+    | "linear"
+    | "nearest-mipmap-nearest"
+    | "linear-mipmap-nearest"
+    | "nearest-mipmap-linear"
+    | "linear-mipmap-linear";
+  generateMipmaps?: boolean;
+  flipY?: boolean;
+};
 
 export type XriftRuntimeEntity = {
   id: string;

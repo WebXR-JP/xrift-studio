@@ -30,6 +30,15 @@
  * The template's `vite.config.ts` has handed `defineConfig` an object and,
  * since it reads the build mode, a function that returns one. Both forms are
  * patched; the second was built on 2026-11-26.
+ *
+ * Scripts (2026-12-07). The World and Item import `xrift-world-scripts`, which
+ * the build leaves as `./xrift-world-scripts.js` beside them. The shell ships
+ * an empty one; a browser upload replaces it with the world's own registry of
+ * Script modules. A Script's library imports reach the libraries XRift's
+ * player shares through `xrift-script-env-<name>.js`, one per library, each
+ * re-exporting an exposed module whose `import * as namespace` the federation
+ * plugin turns into `importShared(...)`. Exposing them is what makes Vite emit
+ * each as its own chunk with its export intact.
  */
 
 import { spawn } from "node:child_process";
@@ -50,6 +59,17 @@ const RUNTIME_PACKAGE_DIR = path.join(repoRoot, "packages", "xrift-studio-runtim
  */
 const WORLD_COMPONENTS_SPEC = "@xrift/world-components@0.74.0";
 const SHELL_ENTRY = "remoteEntry.js";
+/** Imported by the World and Item; a browser upload replaces the empty one. */
+const WORLD_SCRIPTS_FILE = "xrift-world-scripts.js";
+const WORLD_SCRIPTS_SPECIFIER = "xrift-world-scripts";
+const SCRIPT_SPECIFIERS_SOURCE = path.join(
+  repoRoot,
+  "src",
+  "lib",
+  "visual-editor",
+  "scripting",
+  "specifiers.ts",
+);
 const RUNTIME_CONTRACT_SOURCE = path.join(
   RUNTIME_PACKAGE_DIR,
   "src",
@@ -71,6 +91,7 @@ const EXCLUDED_FROM_SHELL = new Set([
 /** The world-agnostic entry that replaces the template's sample world. */
 const SHELL_WORLD_SOURCE = `import type { FC } from "react";
 import { XriftWorld } from "xrift-studio-runtime/react-three-fiber";
+import { scripts } from "${WORLD_SCRIPTS_SPECIFIER}";
 
 export interface WorldProps {
   position?: [number, number, number];
@@ -84,7 +105,7 @@ const MANIFEST_URL = new URL("./xrift-runtime.json", import.meta.url).href;
 
 export const World: FC<WorldProps> = ({ position = [0, 0, 0], scale = 1 }) => (
   <group position={position} scale={scale}>
-    <XriftWorld manifest={MANIFEST_URL} physics="inherit" />
+    <XriftWorld manifest={MANIFEST_URL} physics="inherit" scripts={scripts} />
   </group>
 );
 `;
@@ -92,6 +113,7 @@ export const World: FC<WorldProps> = ({ position = [0, 0, 0], scale = 1 }) => (
 /** Item uses the same authored Scene runtime without world-level settings. */
 const SHELL_ITEM_SOURCE = `import type { FC } from "react";
 import { XriftItem } from "xrift-studio-runtime/react-three-fiber";
+import { scripts } from "${WORLD_SCRIPTS_SPECIFIER}";
 
 const MANIFEST_URL = new URL("./xrift-runtime.json", import.meta.url).href;
 export interface ItemProps {
@@ -100,11 +122,78 @@ export interface ItemProps {
 }
 export const Item: FC<ItemProps> = ({ position = [0, 0, 0], scale = 1 }) => (
   <group position={position} scale={scale}>
-    <XriftItem manifest={MANIFEST_URL} />
+    <XriftItem manifest={MANIFEST_URL} scripts={scripts} />
   </group>
 );
 export default Item;
 `;
+
+/** Types the template's own `tsc` checks the entry's import against. */
+const WORLD_SCRIPTS_DECLARATION = `declare module "${WORLD_SCRIPTS_SPECIFIER}" {
+  export const scripts: import("xrift-studio-runtime/react-three-fiber").XriftRuntimeScriptModules;
+}
+`;
+
+/** What the shell ships until a browser upload brings the world's Scripts. */
+const EMPTY_WORLD_SCRIPTS_SOURCE = "export const scripts = {};\n";
+
+/**
+ * Marks the registry external so the build keeps `./xrift-world-scripts.js` as
+ * a plain relative import, resolved beside the World chunk at the world root.
+ * It only declares bindings, and saying so keeps Rollup's chunking as it was:
+ * an external it must assume has side effects moves World out of its exposed
+ * chunk, because the template's dev entry imports World too.
+ */
+const WORLD_SCRIPTS_PLUGIN_SOURCE = `{
+      name: 'xrift-studio-world-scripts',
+      enforce: 'pre',
+      resolveId(id) {
+        return id === '${WORLD_SCRIPTS_SPECIFIER}'
+          ? { id: './${WORLD_SCRIPTS_FILE}', external: true, moduleSideEffects: false }
+          : null;
+      },
+    },`;
+
+/** Same rule as `scriptModuleFileStem` in src/lib/visual-editor/web-script-modules.ts. */
+function scriptModuleFileStem(specifier) {
+  return specifier.replace(/^@/, "").replace(/[^A-Za-z0-9]+/g, "-");
+}
+
+/**
+ * One exposed module per library a Script may import, each exporting the
+ * library as `namespace`. Seat and Interactable are Studio's wrappers, as in
+ * Play and in a world the desktop app builds; `xrift:script` is the runtime's
+ * Script API, the same module instance the World's own host uses.
+ */
+function scriptEnvironmentSource(specifier) {
+  if (specifier === "xrift:script") {
+    return 'import * as namespace from "xrift-studio-runtime/script";\nexport { namespace };\n';
+  }
+  if (specifier === "@xrift/world-components") {
+    return [
+      'import * as shared from "@xrift/world-components";',
+      'import { XriftInteractable, XriftSeat } from "xrift-studio-runtime/script";',
+      "",
+      "export const namespace: Record<string, unknown> = {",
+      "  ...shared,",
+      "  Seat: XriftSeat,",
+      "  Interactable: XriftInteractable,",
+      "};",
+      "",
+    ].join("\n");
+  }
+  return `import * as namespace from ${JSON.stringify(specifier)};\nexport { namespace };\n`;
+}
+
+async function readScriptSpecifiers() {
+  const source = await fs.readFile(SCRIPT_SPECIFIERS_SOURCE, "utf8");
+  const list = source.match(/SCRIPT_MODULE_SPECIFIERS\s*=\s*\[([^\]]*)\]/)?.[1];
+  const specifiers = [...(list ?? "").matchAll(/"([^"]+)"/g)].map((match) => match[1]);
+  if (specifiers.length === 0) {
+    throw new Error(`Script module specifiers could not be read from ${SCRIPT_SPECIFIERS_SOURCE}`);
+  }
+  return specifiers;
+}
 
 function parseArguments(argv) {
   const options = { out: path.join("public", "xrift-runtime-shell"), keepTemp: false, templateDir: null };
@@ -159,6 +248,7 @@ async function main() {
 
   const outputDir = path.resolve(repoRoot, options.out);
   const runtimeContract = await readRuntimeContractVersion();
+  const scriptSpecifiers = await readScriptSpecifiers();
   const cliVersion = await readBundledCliVersion();
   const npmrc = await fs.readFile(path.join(repoRoot, ".npmrc"), "utf8");
   const registry = npmrc.match(/^registry\s*=\s*(\S+)\s*$/m)?.[1];
@@ -196,6 +286,19 @@ async function main() {
       "utf8",
     );
     await fs.writeFile(path.join(projectDir, "src", "Item.tsx"), SHELL_ITEM_SOURCE, "utf8");
+    await fs.writeFile(
+      path.join(projectDir, "src", "xrift-world-scripts.d.ts"),
+      WORLD_SCRIPTS_DECLARATION,
+      "utf8",
+    );
+    await fs.mkdir(path.join(projectDir, "src", "xrift-script-modules"), { recursive: true });
+    for (const specifier of scriptSpecifiers) {
+      await fs.writeFile(
+        path.join(projectDir, "src", "xrift-script-modules", `${scriptModuleFileStem(specifier)}.ts`),
+        scriptEnvironmentSource(specifier),
+        "utf8",
+      );
+    }
     // The template's Skybox and panorama would otherwise be built into every
     // published world.
     await fs.rm(path.join(projectDir, "src", "components"), {
@@ -213,7 +316,16 @@ async function main() {
     const viteConfigPath = path.join(projectDir, "vite.config.ts");
     let viteConfig = withReadableVrmAlias(await fs.readFile(viteConfigPath, "utf8"));
     if (!/exposes:\s*\{/.test(viteConfig)) throw new Error("Template Module Federation exports are missing");
-    viteConfig = viteConfig.replace(/exposes:\s*\{/, "$&\n        './Item': './src/Item.tsx',");
+    viteConfig = viteConfig.replace(/exposes:\s*\{/, () => [
+      "exposes: {",
+      "        './Item': './src/Item.tsx',",
+      ...scriptSpecifiers.map((specifier) => {
+        const stem = scriptModuleFileStem(specifier);
+        return `        './XriftScriptModule_${stem}': './src/xrift-script-modules/${stem}.ts',`;
+      }),
+    ].join("\n"));
+    if (!/\bplugins:\s*\[/.test(viteConfig)) throw new Error("Template Vite plugins are missing");
+    viteConfig = viteConfig.replace(/\bplugins:\s*\[/, (match) => `${match}\n    ${WORLD_SCRIPTS_PLUGIN_SOURCE}`);
     if (!/\bbuild:\s*\{/.test(viteConfig)) throw new Error("Template Vite build configuration is missing");
     // A federated World runs inside the player's document. Vite's default
     // module preloads resolve against that host instead of this world's URL.
@@ -253,6 +365,25 @@ async function main() {
 
     process.stdout.write("6/6 シェル成果物を書き出しています\n");
     const distDir = path.join(projectDir, "dist");
+    const viteManifestForScripts = JSON.parse(await fs.readFile(path.join(distDir, ".vite/manifest.json"), "utf8"));
+    // Fixed names a browser upload can point at, whatever hash Vite gave the
+    // exposed chunk behind each.
+    const scriptModules = {};
+    for (const specifier of scriptSpecifiers) {
+      const stem = scriptModuleFileStem(specifier);
+      const chunk = viteManifestForScripts[`src/xrift-script-modules/${stem}.ts`]?.file;
+      if (!chunk || chunk.includes("/")) {
+        throw new Error(`スクリプト用の ${specifier} がシェルのルートに出力されていません。`);
+      }
+      const environmentFile = `xrift-script-env-${stem}.js`;
+      await fs.writeFile(
+        path.join(distDir, environmentFile),
+        `export { namespace } from ${JSON.stringify(`./${chunk}`)};\n`,
+        "utf8",
+      );
+      scriptModules[specifier] = environmentFile;
+    }
+    await fs.writeFile(path.join(distDir, WORLD_SCRIPTS_FILE), EMPTY_WORLD_SCRIPTS_SOURCE, "utf8");
     const built = await collectFiles(distDir);
     // Only remoteEntry and its exposed modules run in the host. The template's
     // preview and federation fallbacks also produce standalone emulator rooms.
@@ -267,6 +398,8 @@ async function main() {
       viteManifest["src/index.tsx"].file,
       viteManifest["src/Item.tsx"].file,
       viteManifest["node_modules/@dimforge/rapier3d-compat/rapier.mjs"].file,
+      WORLD_SCRIPTS_FILE,
+      ...Object.values(scriptModules),
     ]);
     // Drop federation fallback packages that XRift's player supplies as
     // shared singletons. A few loader subpaths are imported directly by the
@@ -319,6 +452,17 @@ async function main() {
         throw new Error(`ランタイムシェルに ${module} の公開口がありません。`);
       }
     }
+    const reaches = (from, target, seen = new Set()) => {
+      if (from === target) return true;
+      if (seen.has(from)) return false;
+      seen.add(from);
+      return (directDependencies.get(from) ?? []).some((next) => reaches(next, target, seen));
+    };
+    for (const exposed of [viteManifest["src/index.tsx"].file, viteManifest["src/Item.tsx"].file]) {
+      if (!reaches(exposed, WORLD_SCRIPTS_FILE)) {
+        throw new Error(`${exposed} から ${WORLD_SCRIPTS_FILE} を読み込んでいません。スクリプトが動かないシェルになります。`);
+      }
+    }
 
     await fs.rm(outputDir, { recursive: true, force: true });
     await fs.mkdir(outputDir, { recursive: true });
@@ -346,6 +490,8 @@ async function main() {
           worldComponentsVersion: WORLD_COMPONENTS_SPEC.slice(WORLD_COMPONENTS_SPEC.lastIndexOf("@") + 1),
           entry: SHELL_ENTRY,
           modules: ["./World", "./Item"],
+          worldScripts: WORLD_SCRIPTS_FILE,
+          scriptModules,
           files: shellFiles.sort(),
           dependencies,
         },

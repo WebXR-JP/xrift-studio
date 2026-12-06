@@ -8,6 +8,7 @@ import {
   canUseBrowserPasswordManager,
   readSavedXriftApiKey,
 } from "../lib/visual-editor/browser-api-key";
+import type { AssetManifest } from "../lib/visual-editor/asset-manifest";
 import type { PrototypeVisualProject } from "../lib/visual-editor/prototype-project";
 import type { XriftUploadResult } from "../lib/visual-editor/publish";
 import {
@@ -18,6 +19,7 @@ import {
   type PublishProblem,
 } from "../lib/visual-editor/publish-problems";
 import type { PublishReviewRequest } from "../lib/visual-editor/publish-review";
+import { listScriptAssets } from "../lib/visual-editor/scripting/script-files";
 import { usePublishReview } from "../lib/visual-editor/use-publish-review";
 import { PublishProblemList } from "./PublishProblemList";
 
@@ -47,6 +49,21 @@ function hasSampleMetadata(bundle: PrototypeVisualProject): boolean {
 
 function uploadedContentId(result: XriftUploadResult): string {
   return result.itemId ?? result.worldId ?? result.contentId ?? "";
+}
+
+/**
+ * Reads every Script Asset's source. One that cannot be read is left out, so
+ * the compiler reports it by name instead of this failing without context.
+ */
+async function readScriptSources(projectPath: string, assets: AssetManifest): Promise<Record<string, string>> {
+  const entries = await Promise.all(listScriptAssets(assets).map(async (asset) => {
+    try {
+      return [asset.id, await tauri.readTextFile(projectPath, asset.source.relativePath)] as const;
+    } catch {
+      return null;
+    }
+  }));
+  return Object.fromEntries(entries.filter((entry): entry is readonly [string, string] => entry !== null));
 }
 
 /** One publish attempt. The API key lives only in this mounted dialog. */
@@ -89,14 +106,26 @@ export function WebUploadDialog({ bundle, projectPath, thumbnailRefreshKey, thum
   const complete = metadataReady(bundle);
   const sampleMetadata = hasSampleMetadata(bundle);
   const targetId = (isWorld ? bundle.project.lastPublication?.worldId : bundle.project.lastPublication?.itemId) ?? bundle.project.lastPublication?.contentId;
+  // Scripts are checked against their current sources, like the upload does.
+  const [scriptSources, setScriptSources] = useState<{ assets: AssetManifest; sources: Record<string, string> } | null>(null);
+  useEffect(() => {
+    let active = true;
+    void readScriptSources(projectPath, bundle.assets).then((sources) => {
+      if (active) setScriptSources({ assets: bundle.assets, sources });
+    });
+    return () => { active = false; };
+  }, [projectPath, bundle.assets]);
   // The check the upload runs, started as the dialog opens so the author sees
   // what will not work before entering a key. The upload checks again on its
   // own; a failed or unfinished check here never blocks it.
-  const reviewRequest = useMemo<PublishReviewRequest>(
-    () => ({ bundle, scriptSources: {}, outputMode: "classic-runtime" }),
-    [bundle],
+  const reviewRequest = useMemo<PublishReviewRequest | null>(
+    () => scriptSources?.assets === bundle.assets
+      ? { bundle, scriptSources: scriptSources.sources, outputMode: "classic-runtime" }
+      : null,
+    [bundle, scriptSources],
   );
   const review = usePublishReview(reviewRequest);
+  const reviewChecking = review.checking || reviewRequest === null;
   const precheck = useMemo(() => {
     if (!review.result) return null;
     const problems = sortPublishProblems(
@@ -110,8 +139,6 @@ export function WebUploadDialog({ bundle, projectPath, thumbnailRefreshKey, thum
         channel: "browser",
         compilerVersion: review.result.compilerVersion,
       }),
-      // The upload names this one itself; a list would only repeat it.
-      hasScripts: problems.some((problem) => problem.code === "script-unsupported-runtime-output"),
       blocking: problems.some((problem) => problem.severity === "blocking"),
     };
   }, [review.result, bundle, kind]);
@@ -289,6 +316,13 @@ export function WebUploadDialog({ bundle, projectPath, thumbnailRefreshKey, thum
         setState({ phase: "running", label: "公開用ファイルを準備しています",
           percent: 4 + Math.floor(completed / Math.max(1, total) * 8), detail: `${completed} / ${total} ファイル` });
       });
+      // Read again at send time: what ships is what is saved now.
+      const sources = await readScriptSources(projectPath, bundle.assets);
+      // Play's transpiler and libraries turn the Scripts into modules; a
+      // project without Scripts never loads them.
+      const scriptCompiler = Object.keys(sources).length > 0
+        ? (await import("../lib/script-modules")).createWebScriptCompiler()
+        : undefined;
       result = await uploadVisualProjectFromWeb({
         kind,
         documents: {
@@ -296,9 +330,11 @@ export function WebUploadDialog({ bundle, projectPath, thumbnailRefreshKey, thum
           scenes: { [bundle.scene.sceneId]: bundle.scene },
           assets: bundle.assets,
           prefabs: bundle.prefabs,
+          scriptSources: sources,
         },
         token: submittedToken,
         shellFiles,
+        ...(scriptCompiler ? { scriptCompiler } : {}),
         thumbnail: thumbnail ?? undefined,
         ...(isWorld ? { worldId: targetId } : { itemId: targetId }),
         onRemoteCreated: (id) => writeBrowserUploadAttempt(projectPath, { ...attempt, targetId: id }),
@@ -406,14 +442,12 @@ export function WebUploadDialog({ bundle, projectPath, thumbnailRefreshKey, thum
           </div> : null}
           {credentialMessage ? <p role="status" className="text-xs text-zinc-600">{credentialMessage}</p> : null}
         </section>
-        <p className="text-xs leading-relaxed text-zinc-500">スクリプトを含む作品はデスクトップ版から公開してください。</p>
         <section aria-label="公開前のチェック" className="space-y-2 border-t border-zinc-200 pt-4">
           <p className="text-xs font-semibold text-zinc-700">公開前のチェック</p>
-          {review.checking ? <p role="status" className="text-xs text-zinc-500">作品をチェックしています…</p> : null}
+          {reviewChecking ? <p role="status" className="text-xs text-zinc-500">作品をチェックしています…</p> : null}
           {review.failed ? <p className="text-xs leading-relaxed text-zinc-500">チェックを完了できませんでした。アップロード時にもう一度確認します。</p> : null}
-          {precheck?.hasScripts ? <p role="alert" className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-xs leading-relaxed text-rose-700">スクリプトを含む作品はブラウザ版から公開できません。デスクトップ版から公開してください。</p> : null}
-          {precheck && !precheck.hasScripts && precheck.problems.length === 0 ? <p className="text-xs text-zinc-600">問題は見つかりませんでした。</p> : null}
-          {precheck && !precheck.hasScripts && precheck.problems.length > 0 && !(state.phase === "failed" && state.problems?.length)
+          {precheck && precheck.problems.length === 0 ? <p className="text-xs text-zinc-600">問題は見つかりませんでした。</p> : null}
+          {precheck && precheck.problems.length > 0 && !(state.phase === "failed" && state.problems?.length)
             ? <PublishProblemList key={precheck.report} problems={precheck.problems} report={precheck.report} />
             : null}
         </section>

@@ -33,6 +33,7 @@ import { isPublishedAsKtx2 } from "../texture-conversion";
 import { resolveRenderedTextFontId } from "../../../../packages/xrift-studio-runtime/src/text-font-catalog";
 import { isXriftExtrudeProfile } from "../../../../packages/xrift-studio-runtime/src/extrude-profile";
 import { publishedSceneClassicShader } from "./classic-shader-publish";
+import { createScriptAssetRuntimeDescriptor } from "../scripting/asset-runtime";
 
 /**
  * Reported by the classic pass for an enabled trigger whose graph is gone.
@@ -227,6 +228,34 @@ function compileRuntimeEntity(
         graph: JSON.parse(JSON.stringify(asset.extension)),
         entityReferences: [...component.entityReferences],
         assetReferences: [...component.assetReferences],
+      });
+      continue;
+    }
+    if (component.type === "script") {
+      // Which Script Asset runs here and with which values; never the code.
+      // The browser upload ships each script as a module the world's entry
+      // imports statically, and the shell hands those to the runtime by id.
+      const assetTextureDefaults = Object.fromEntries(
+        [...new Set(component.assetReferences)].sort().flatMap((assetId) => {
+          const defaults = createScriptAssetRuntimeDescriptor(
+            assets,
+            assetId,
+            assetId,
+          )?.textureDefaults;
+          return defaults ? [[assetId, { ...defaults }]] : [];
+        }),
+      );
+      components.push({
+        id: component.id,
+        type: "script",
+        enabled: component.enabled,
+        scriptAssetId: component.scriptAssetId,
+        properties: JSON.parse(JSON.stringify(component.properties)),
+        assetReferences: [...component.assetReferences],
+        entityReferences: [...component.entityReferences],
+        ...(Object.keys(assetTextureDefaults).length > 0
+          ? { assetTextureDefaults }
+          : {}),
       });
       continue;
     }

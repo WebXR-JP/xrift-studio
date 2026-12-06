@@ -18,6 +18,11 @@ import type { VisualCompilerDocuments } from "./compiler";
 import { loadCompilerBundledAssetBytes } from "./compiler-bundled-assets";
 import { VisualCompilationError, type XriftUploadResult } from "./publish";
 import type { VisualPublishPipelineProgress } from "./publish";
+import {
+  emitWebScriptModules,
+  WORLD_SCRIPTS_MODULE_PATH,
+  type WebScriptCompiler,
+} from "./web-script-modules";
 
 /**
  * Browser upload path.
@@ -27,10 +32,12 @@ import type { VisualPublishPipelineProgress } from "./publish";
  * None of that exists in a browser, so this path instead uses `@xrift/sdk`,
  * which is fetch-based and works unchanged in both Node and the browser.
  *
- * The trade-off is that nothing here compiles TypeScript. The world is
- * published as data using the compiler's `classic-runtime` output — a
- * `runtime.json` describing the Scene plus its Assets — which is why a
- * prebuilt runtime shell has to be supplied alongside it. See
+ * The trade-off is that nothing here builds a world. It is published as data
+ * using the compiler's `classic-runtime` output — a `runtime.json` describing
+ * the Scene plus its Assets — which is why a prebuilt runtime shell has to be
+ * supplied alongside it. Scripts are the one piece of code: each is
+ * transpiled the way Play does it and shipped as a module the shell's entry
+ * imports statically (`web-script-modules.ts`). See
  * `resolveVisualUploadEnvironment` in `upload.ts` for the branch itself.
  */
 
@@ -51,7 +58,7 @@ export const DEFAULT_SHELL_BASE_URL = "./xrift-runtime-shell";
 const SHELL_MANIFEST_FILE = "shell-manifest.json";
 /** The shell must be rebuilt when Runtime adapters change. */
 export const REQUIRED_RUNTIME_SHELL_CONTRACT =
-  "2026-12-01-mesh-collider-registration-v1" as const;
+  "2026-12-07-browser-script-modules-v1" as const;
 
 /**
  * One file of the prebuilt runtime shell.
@@ -85,6 +92,12 @@ export type WebUploadRequest = {
    */
   readAssetBytes: (sourceRelativePath: string) => Promise<Uint8Array>;
   shellFiles: readonly RuntimeShellFile[];
+  /**
+   * Play's transpiler and module exports, supplied by the hosting page. Needed
+   * only when the Scene runs a Script, and then required: the compiler is not
+   * loaded into this module so that it stays usable outside a browser page.
+   */
+  scriptCompiler?: WebScriptCompiler;
   thumbnail?: Uint8Array;
   /** Publishes a new version of this world instead of creating one. */
   worldId?: string;
@@ -154,7 +167,7 @@ export function assertUploadableToken(token: string): void {
 export async function assembleWebUploadFiles(
   request: Pick<
     WebUploadRequest,
-    "documents" | "readAssetBytes" | "shellFiles" | "thumbnail" | "signal"
+    "documents" | "readAssetBytes" | "shellFiles" | "scriptCompiler" | "thumbnail" | "signal"
   >,
 ): Promise<UploadFile[]> {
   return (await prepareWebUpload(request)).files;
@@ -200,7 +213,7 @@ export function assertRuntimeShellDependencies(
 async function prepareWebUpload(
   request: Pick<
     WebUploadRequest,
-    "documents" | "readAssetBytes" | "shellFiles" | "thumbnail" | "signal"
+    "documents" | "readAssetBytes" | "shellFiles" | "scriptCompiler" | "thumbnail" | "signal"
   >,
 ): Promise<{ files: UploadFile[]; config: XriftConfig }> {
   const compilation = compileVisualProject(request.documents, {
@@ -247,6 +260,45 @@ async function prepareWebUpload(
     RUNTIME_MANIFEST_PATH,
     new TextEncoder().encode(compilation.runtimeManifestFile.content),
   );
+
+  if (compilation.scriptModules.length > 0) {
+    // The shell's World imports this registry; an older shell has no such
+    // import, and the world would publish with its Scripts silently idle.
+    if (!shellPaths.has(WORLD_SCRIPTS_MODULE_PATH)) {
+      throw new WebUploadUnsupportedError(
+        "shell-missing",
+        "このランタイムシェルはスクリプトに対応していません。node scripts/build-world-runtime-shell.mjsで再生成してください。",
+      );
+    }
+    if (!request.scriptCompiler) {
+      throw new WebUploadUnsupportedError(
+        "scripts-unsupported",
+        "スクリプトを公開用に変換する準備ができていません。ページを再読み込みしてから、もう一度公開してください。",
+      );
+    }
+    const scriptFiles = await emitWebScriptModules(
+      compilation.scriptModules.map(({ assetId }) => {
+        const asset = request.documents.assets.assets[assetId];
+        const source = request.documents.scriptSources?.[assetId];
+        // The compiler refuses a Script it could not read, so both exist here.
+        if (asset?.kind !== "script" || source === undefined) {
+          throw new Error(`スクリプト「${assetId}」の元データを読み込めませんでした。`);
+        }
+        return {
+          assetId,
+          name: asset.name,
+          fileName: asset.source.relativePath,
+          source,
+        };
+      }),
+      request.scriptCompiler,
+      shellPaths,
+    );
+    throwIfAborted(request.signal);
+    for (const [path, content] of scriptFiles) {
+      files.set(path, new TextEncoder().encode(content));
+    }
+  }
 
   for (const entry of compilation.assetCopyPlan) {
     throwIfAborted(request.signal);
@@ -509,25 +561,7 @@ export async function uploadVisualProjectFromWeb(
     cancelSafe: true,
   });
 
-  let prepared: Awaited<ReturnType<typeof prepareWebUpload>>;
-  try {
-    prepared = await prepareWebUpload(request);
-  } catch (error) {
-    // A Script-bearing project fails compilation with a dedicated diagnostic;
-    // translating it here keeps the reason actionable in the dialog.
-    if (
-      error instanceof VisualCompilationError &&
-      error.result.diagnostics.some(
-        (diagnostic) => diagnostic.code === "script-unsupported-runtime-output",
-      )
-    ) {
-      throw new WebUploadUnsupportedError(
-        "scripts-unsupported",
-        "スクリプトを含む作品はブラウザ版から公開できません。デスクトップ版から公開してください。",
-      );
-    }
-    throw error;
-  }
+  const prepared = await prepareWebUpload(request);
 
   const contentLabel = request.kind === "item" ? "アイテム" : "ワールド";
   throwIfAborted(request.signal);

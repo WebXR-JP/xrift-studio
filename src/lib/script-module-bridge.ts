@@ -84,7 +84,29 @@ export function createScriptModuleBridgeSource(
   specifier: string,
   namespace: Readonly<Record<string, unknown>>,
 ): string {
-  const names = collectScriptModuleNamedExportNames(namespace);
+  return [
+    `const __xriftScriptNamespace = globalThis[${JSON.stringify(registryGlobal)}][${JSON.stringify(specifier)}];`,
+    ...scriptModuleBridgeBody(collectScriptModuleNamedExportNames(namespace)),
+  ].join("\n");
+}
+
+/**
+ * The same bridge for a world published from the browser, which has no
+ * registry global: the library arrives through a module the runtime shell
+ * ships, exporting it as `namespace`. `names` are the ones Play's bridge
+ * exports for that library, so a script sees the same bindings in both.
+ */
+export function createStaticScriptModuleBridgeSource(
+  environmentModuleUrl: string,
+  names: readonly string[],
+): string {
+  return [
+    `import { namespace as __xriftScriptNamespace } from ${JSON.stringify(environmentModuleUrl)};`,
+    ...scriptModuleBridgeBody(names.filter(isSafeScriptModuleNamedExport)),
+  ].join("\n");
+}
+
+function scriptModuleBridgeBody(names: readonly string[]): string[] {
   const declarations = names.map(
     (name, index) =>
       `const __xriftScriptExport${index} = __xriftScriptRead(${JSON.stringify(name)});`,
@@ -102,7 +124,6 @@ export function createScriptModuleBridgeSource(
       : [];
 
   return [
-    `const __xriftScriptNamespace = globalThis[${JSON.stringify(registryGlobal)}][${JSON.stringify(specifier)}];`,
     "const __xriftScriptDefault = __xriftScriptNamespace.default ?? __xriftScriptNamespace;",
     "const __xriftScriptRead = (name) => Object.prototype.hasOwnProperty.call(__xriftScriptNamespace, name)",
     "  ? __xriftScriptNamespace[name]",
@@ -110,5 +131,5 @@ export function createScriptModuleBridgeSource(
     ...declarations,
     ...exports,
     "export default __xriftScriptDefault;",
-  ].join("\n");
+  ];
 }

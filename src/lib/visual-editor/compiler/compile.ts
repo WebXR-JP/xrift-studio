@@ -156,6 +156,7 @@ import {
   SCRIPT_AUDIO_SOURCE_OVERLAY_PATH,
   SCRIPT_LIGHT_OVERLAY_PATH,
   SCRIPT_PARTICLE_OVERLAY_PATH,
+  SCRIPT_WRAP_UNSUPPORTED_RUNTIME_OUTPUT_CODE,
   TEXT_PANEL_RUNTIME_OVERLAY_PATH,
   TEXT_PANEL_RUNTIME_PACKAGE,
   type EmittedScriptModule,
@@ -343,15 +344,21 @@ export function compileVisualProject(
     (asset) => documents.scriptSources?.[asset.id] ?? null,
     diagnostics,
   );
-  if (scriptAssetIds.length > 0 && outputMode === "classic-runtime") {
-    // runtime.json is data; an unhandled component would otherwise be passed
-    // straight through and produce a silently broken manifest.
-    diagnostics.push({
-      severity: "blocking",
-      code: "script-unsupported-runtime-output",
-      message:
-        "Runtime JSON出力ではスクリプトを表現できません。Classic JSX出力を選んでください。",
-    });
+  if (outputMode === "classic-runtime") {
+    // runtime.json names which Entity runs which Script; the code itself ships
+    // as modules the world's entry imports statically. A Script that wraps
+    // its Entity's children is the one shape that cannot follow: the runtime
+    // builds those children as Three.js objects, not as JSX it could wrap.
+    for (const module of scriptPlan.modules.values()) {
+      if (!module.wrapsChildren) continue;
+      diagnostics.push({
+        severity: "blocking",
+        code: SCRIPT_WRAP_UNSUPPORTED_RUNTIME_OUTPUT_CODE,
+        message:
+          "VehicleやSeatのように子Entityをまとめて動かすスクリプトは、ブラウザ版からまだ公開できません。デスクトップ版から公開してください。",
+        assetId: module.assetId,
+      });
+    }
   }
   if (
     outputMode === "classic-runtime" &&
@@ -374,9 +381,10 @@ export function compileVisualProject(
   // graph, but nothing on the runtime side read it, so a published world's
   // buttons would have gone quiet. `XriftRuntimeInteractionTriggers` now runs
   // them through the same component Studio's Play uses, so Runtime JSON and
-  // Classic JSX answer a press the same way. Scripts are still blocked above,
-  // and stay blocked for a different reason: a graph is data the interpreter
-  // walks, and a Script is source that has to be evaluated.
+  // Classic JSX answer a press the same way. Scripts differ from a graph:
+  // a graph is data the interpreter walks, while a Script is code, so the
+  // manifest only names it and the browser upload ships the code as modules
+  // the world's entry imports statically (see web-script-modules.ts).
 
   // Decided once, from the Assets that actually reach staging: the same fact
   // decides which decoder files are copied and which paths the Runtime JSON

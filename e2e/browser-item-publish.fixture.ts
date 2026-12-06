@@ -38,9 +38,66 @@ export async function seedBrowserItem(mode: "shader" | "script" | "unconvertible
   const projectPath = await createBrowserProject();
   await saveBrowserVisualProject(projectPath, serializeVisualProjectDocuments({ project: bundle.project,
     scenes: { [bundle.scene.sceneId]: bundle.scene }, assets: bundle.assets, prefabs: bundle.prefabs }));
-  if (mode === "script") await writeBrowserTextFile(projectPath, "scripts/item.ts",
-    'import { defineScript } from "xrift:script"; export default defineScript({ name: "Item Script", start() {} });');
+  if (mode === "script") await writeBrowserTextFile(projectPath, "scripts/item.ts", ITEM_SCRIPT_SOURCE);
   return bundle.project.metadata.name;
+}
+
+/** Turns its Entity, so a published Item shows whether the Script really runs. */
+const ITEM_SCRIPT_SOURCE = `import { defineScript, prop } from "xrift:script";
+import { Vector3 } from "three";
+
+export default defineScript({
+  name: "Item Script",
+  props: { speed: prop.number({ default: 1.5 }) },
+  start(ctx) {
+    const axis = new Vector3(0, 1, 0);
+    ctx.object3d.userData.xriftBrowserScript = { entityId: ctx.entity.id, speed: ctx.props.speed };
+    return { update(dt: number) { ctx.object3d.rotateOnAxis(axis, ctx.props.speed * dt); } };
+  },
+});
+`;
+
+/** Mounts the uploaded ./Item through its own shell and reports what its Script did. */
+export async function runPublishedItemScript(base: string) {
+  const m = rendering;
+  const T = m.THREE;
+  // A Script host mounts more than the Item's meshes (its own Object3D, the
+  // screen fade a Script can drive), so register all of THREE as XRift's
+  // Canvas does.
+  m.extend(Object.fromEntries(Object.entries(T).filter(([, value]) => typeof value === "function")) as
+    Parameters<typeof m.extend>[0]);
+  const Item = await m.loadBuiltShellWorld(`${base}remoteEntry.js`, "./Item");
+  const renderer = new T.WebGLRenderer(); renderer.setSize(64, 64);
+  const scene = new T.Scene();
+  const camera = new T.PerspectiveCamera(50, 1, 0.1, 100);
+  camera.position.set(0, 0, 3);
+  const root = m.createRoot(document.createElement("canvas"));
+  // Frames advance on their own here: the Script's update() is what is tested.
+  await root.configure({ gl: renderer, scene, camera, frameloop: "always",
+    size: { width: 64, height: 64, top: 0, left: 0 }, events: undefined });
+  const grabs = createDevGrabStore();
+  root.render(m.React.createElement(m.XRiftProvider, {
+    baseUrl: base, grabbableImplementation: grabs.contextValue, children: m.React.createElement(Item),
+  }));
+  const find = () => {
+    let found: import("three").Object3D | undefined;
+    scene.traverse(object => { if (!found && object.userData.xriftBrowserScript) found = object; });
+    return found;
+  };
+  let target = find();
+  for (let attempt = 0; attempt < 200 && !target; attempt++) {
+    await new Promise(resolve => setTimeout(resolve, 50));
+    target = find();
+  }
+  if (!target) throw new Error("The published Item's Script never started");
+  const before = target.quaternion.clone();
+  await new Promise(resolve => setTimeout(resolve, 600));
+  const report = {
+    ...(target.userData.xriftBrowserScript as { entityId: string; speed: number }),
+    angle: before.angleTo(target.quaternion),
+  };
+  root.unmount(); renderer.dispose();
+  return report;
 }
 
 /** Render the actual uploaded ./Item federation module and compare its pixels to the shared loader. */

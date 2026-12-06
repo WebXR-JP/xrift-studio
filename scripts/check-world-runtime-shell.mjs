@@ -28,6 +28,8 @@ const compilerPath = path.join(
   "compile.ts",
 );
 const shellBuilderPath = path.join(repoRoot, "scripts", "build-world-runtime-shell.mjs");
+const webScriptModulesPath = path.join(repoRoot, "src", "lib", "visual-editor", "web-script-modules.ts");
+const scriptSpecifiersPath = path.join(repoRoot, "src", "lib", "visual-editor", "scripting", "specifiers.ts");
 const readableVrmPath = path.join(repoRoot, "packages", "xrift-studio-runtime", "src", "vendor", "three-vrm-readable.js");
 const manifestPath = path.join(
   repoRoot,
@@ -65,9 +67,21 @@ const shellManifestUrl = `new URL("./${uploadedManifest}", import.meta.url)`;
 if (!shellBuilder.includes(shellManifestUrl)) {
   throw new Error(`Runtime shell source must load the uploaded ${uploadedManifest} from the world root`);
 }
-if (!shellBuilder.includes('<XriftWorld manifest={MANIFEST_URL} physics="inherit" />')) {
-  throw new Error("Runtime shell source must inherit the XRift player Physics provider");
+if (!shellBuilder.includes('<XriftWorld manifest={MANIFEST_URL} physics="inherit" scripts={scripts} />')) {
+  throw new Error("Runtime shell source must inherit the XRift player Physics provider and pass the world's Scripts");
 }
+// The browser upload writes the registry the shell's entry imports; both
+// sides have to name the same file.
+const webScriptModules = await fs.readFile(webScriptModulesPath, "utf8");
+const uploadedScripts = webScriptModules.match(/WORLD_SCRIPTS_MODULE_PATH = "([^"]+)"/)?.[1];
+const shellScripts = shellBuilder.match(/const WORLD_SCRIPTS_FILE = "([^"]+)"/)?.[1];
+if (!uploadedScripts || uploadedScripts !== shellScripts) {
+  throw new Error(`Web upload and runtime shell name the Script registry differently. upload=${uploadedScripts ?? "missing"} shell=${shellScripts ?? "missing"}`);
+}
+const scriptSpecifierList = (await fs.readFile(scriptSpecifiersPath, "utf8"))
+  .match(/SCRIPT_MODULE_SPECIFIERS\s*=\s*\[([^\]]*)\]/)?.[1] ?? "";
+const scriptSpecifiers = [...scriptSpecifierList.matchAll(/"([^"]+)"/g)].map((match) => match[1]);
+if (scriptSpecifiers.length === 0) throw new Error(`Script module specifiers are missing from ${scriptSpecifiersPath}`);
 
 let manifest;
 try {
@@ -107,10 +121,19 @@ const exposedWorldFiles = manifest.files.filter((file) => /^__federation_expose_
 if (exposedWorldFiles.length !== 1) {
   throw new Error(`Runtime shell must contain one exposed World chunk (detected ${exposedWorldFiles.length})`);
 }
-const exposedWorld = await fs.readFile(
-  path.join(repoRoot, "public", "xrift-runtime-shell", exposedWorldFiles[0]),
-  "utf8",
-);
+/**
+ * The chunk that defines an exposed module: the exposed chunk itself, or the
+ * one it re-exports from when Rollup shares the module with the template's
+ * dev entry.
+ */
+async function definingChunk(exposedFile) {
+  for (const file of [exposedFile, ...(manifest.dependencies?.[exposedFile] ?? [])]) {
+    const source = await fs.readFile(path.join(repoRoot, "public", "xrift-runtime-shell", file), "utf8");
+    if (source.includes(shellManifestUrl)) return source;
+  }
+  return fs.readFile(path.join(repoRoot, "public", "xrift-runtime-shell", exposedFile), "utf8");
+}
+const exposedWorld = await definingChunk(exposedWorldFiles[0]);
 const runtimeSources = (await Promise.all(manifest.files.filter(file => file.endsWith(".js")).map(file =>
   fs.readFile(path.join(repoRoot, "public", "xrift-runtime-shell", file), "utf8")))).join("\n");
 const entrySource = await fs.readFile(path.join(repoRoot, "public", "xrift-runtime-shell", "remoteEntry.js"), "utf8");
@@ -121,9 +144,9 @@ for (const module of ["./World", "./Item"]) {
 }
 const exposedItemFiles = manifest.files.filter(file => /^__federation_expose_Item-[^/]+\.js$/.test(file));
 if (exposedItemFiles.length !== 1) throw new Error("Runtime shell must contain one exposed Item chunk");
-const exposedItem = await fs.readFile(path.join(repoRoot, "public", "xrift-runtime-shell", exposedItemFiles[0]), "utf8");
-if (!exposedItem.includes(shellManifestUrl) || !/\bjsx\w*\(XriftItem,\s*\{\s*manifest:\s*MANIFEST_URL\s*\}\)/.test(exposedItem)) {
-  throw new Error("Runtime shell Item must load the authored manifest through the compiler's XriftItem adapter");
+const exposedItem = await definingChunk(exposedItemFiles[0]);
+if (!exposedItem.includes(shellManifestUrl) || !/\bjsx\w*\(XriftItem,\s*\{\s*manifest:\s*MANIFEST_URL,\s*scripts(?::\s*scripts)?\s*\}\)/.test(exposedItem)) {
+  throw new Error("Runtime shell Item must load the authored manifest and Scripts through the compiler's XriftItem adapter");
 }
 const readableVrm = await fs.readFile(readableVrmPath, "utf8");
 const upstreamSha = readableVrm.match(/Original lib\/three-vrm\.module\.js SHA-256: ([a-f0-9]{64})/)?.[1];
@@ -149,6 +172,50 @@ if (exposedWorld.includes("__vite__mapDeps")) {
 const mountProps = exposedWorld.match(/\bjsx\w*\(XriftWorld,\s*\{([^}]+)\}\)/)?.[1];
 if (!mountProps || !/\bmanifest:\s*MANIFEST_URL\b/.test(mountProps) || !/\bphysics:\s*["']inherit["']/.test(mountProps)) {
   throw new Error("Bundled Runtime shell must mount XriftWorld in the XRift player Physics provider");
+}
+if (!/\bscripts\b/.test(mountProps)) {
+  throw new Error("Bundled Runtime shell must hand the world's Script modules to XriftWorld");
+}
+if (manifest.worldScripts !== uploadedScripts || !manifest.files.includes(uploadedScripts)) {
+  throw new Error(`Runtime shell must ship an empty ${uploadedScripts} for worlds without Scripts`);
+}
+const emptyScripts = await fs.readFile(path.join(repoRoot, "public", "xrift-runtime-shell", uploadedScripts), "utf8");
+if (emptyScripts.trim() !== "export const scripts = {};") {
+  throw new Error(`The shell's ${uploadedScripts} must register no Script`);
+}
+const reaches = (from, target, seen = new Set()) => {
+  if (from === target) return true;
+  if (seen.has(from)) return false;
+  seen.add(from);
+  return (manifest.dependencies?.[from] ?? []).some((next) => reaches(next, target, seen));
+};
+for (const exposed of [exposedWorldFiles[0], exposedItemFiles[0]]) {
+  if (!reaches(exposed, uploadedScripts)) {
+    throw new Error(`${exposed} must import ${uploadedScripts}, or a published world's Scripts never run`);
+  }
+}
+if (!manifest.scriptModules || typeof manifest.scriptModules !== "object") {
+  throw new Error("Runtime shell manifest must list the module behind each Script library");
+}
+for (const specifier of scriptSpecifiers) {
+  // Same rule as scriptModuleFileStem in web-script-modules.ts.
+  const file = `xrift-script-env-${specifier.replace(/^@/, "").replace(/[^A-Za-z0-9]+/g, "-")}.js`;
+  if (manifest.scriptModules[specifier] !== file || !manifest.files.includes(file)) {
+    throw new Error(`Runtime shell is missing ${file} for Scripts that import ${specifier}`);
+  }
+  const environment = await fs.readFile(path.join(repoRoot, "public", "xrift-runtime-shell", file), "utf8");
+  const target = environment.match(/^export \{ namespace \} from "\.\/(__federation_expose_XriftScriptModule_[^"/]+\.js)";\s*$/)?.[1];
+  if (!target || !manifest.files.includes(target)) {
+    throw new Error(`${file} must re-export one exposed shell module at the world root`);
+  }
+  // Every library but the Script API must be the player's shared instance; a
+  // bundled copy would break instanceof and React Three Fiber reconciliation.
+  if (specifier !== "xrift:script") {
+    const chunk = await fs.readFile(path.join(repoRoot, "public", "xrift-runtime-shell", target), "utf8");
+    if (!chunk.includes(`importShared('${specifier}')`)) {
+      throw new Error(`${target} must take ${specifier} from the XRift player's shared modules`);
+    }
+  }
 }
 const shellFiles = new Set(manifest.files);
 const modules = manifest.files.filter((entry) => entry.endsWith(".js")).sort();

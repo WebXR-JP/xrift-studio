@@ -151,7 +151,7 @@ export function BrowserProjectTransferDialog({ state, onClose, onRetry, onPickFi
           <ol className="list-decimal space-y-2 pb-3 pl-5">
             <li>「ダウンロード」を押して保存します。iPadのSafariでは、ダウンロード一覧から保存先を確認できます。</li>
             <li>iCloud Driveや共有機能などで、保存したファイルをパソコンへ移します。</li>
-            <li>パソコンのデスクトップ版を開き、プロジェクト一覧の「ファイルから取り込む」から読み込みます。スクリプトを含む作品も、デスクトップ版から公開できます。</li>
+            <li>パソコンのデスクトップ版を開き、プロジェクト一覧の「ファイルから取り込む」から読み込みます。VehicleやSeatのスクリプトを使う作品も、デスクトップ版から公開できます。</li>
           </ol>
           </details>
           {downloadStarted ? <p role="status">ダウンロードを開始しました。</p> : null}

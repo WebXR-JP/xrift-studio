@@ -4,6 +4,12 @@ import { createSceneRenderTarget } from "../scene/postprocessing.js";
 import { resolveXriftRuntimePhysicsMode, type XriftRuntimePhysicsSetting } from "../physics-mode.js";
 import { XriftModelInstancing } from "../script/model-instancing.js";
 import { XriftShadowMapSettings, type XriftShadowMapType } from "../script/light.js";
+import { XriftScriptHost, XriftScriptRoot } from "../script/host.js";
+import {
+  isCompiledScript,
+  type ScriptAssetRuntimeDescriptor,
+  type ScriptRenderProps,
+} from "../script/api.js";
 const EMPTY_INSTANCING_ENTITIES: readonly string[] = [];
 import {
   Fragment,
@@ -13,6 +19,7 @@ import {
   useRef,
   useState,
   type ComponentProps,
+  type ComponentType,
   type ReactNode,
 } from "react";
 import {
@@ -120,6 +127,20 @@ import { createXriftAnimationMixerController } from "../script/animation-mixer.j
 
 export type XriftRuntimePrimitiveProps = ThreeElements["primitive"];
 
+/**
+ * One Script Asset's module as the world's entry imported it: its default
+ * export is the `defineScript(...)` result, and an optional named `Render`.
+ */
+export type XriftRuntimeScriptModule = {
+  readonly default?: unknown;
+  readonly Render?: unknown;
+};
+
+/** Script modules the world ships, keyed by Script Asset id. */
+export type XriftRuntimeScriptModules = Readonly<
+  Record<string, XriftRuntimeScriptModule>
+>;
+
 export type XriftRuntimeSceneProps = {
   manifest: string | URL | XriftRuntimeManifest;
   assetBaseUrl?: string;
@@ -128,6 +149,14 @@ export type XriftRuntimeSceneProps = {
   onError?: (error: Error) => void;
   /** "inherit" mounts Colliders in an outer Physics world, as XRift's player requires. */
   physics?: XriftRuntimePhysicsSetting;
+  /**
+   * Script modules, imported statically by the world's entry file.
+   *
+   * The manifest says which Entity runs which Script Asset; the code only ever
+   * arrives through this prop, so nothing read from `runtime.json` is
+   * evaluated. A Script Component whose module is absent does not run.
+   */
+  scripts?: XriftRuntimeScriptModules;
 };
 
 export function XriftWorld(props: XriftRuntimeSceneProps) {
@@ -145,6 +174,7 @@ function XriftRuntimeScene({
   onLoad,
   onError,
   physics,
+  scripts,
   expectedKind,
 }: XriftRuntimeSceneProps & { expectedKind: "world" | "item" }) {
   installPositionalAudioCleanup();
@@ -207,6 +237,7 @@ function XriftRuntimeScene({
       <XriftRuntimeParticleAdapters result={result} />
       <XriftRuntimeAudioAdapters result={result} />
       <XriftRuntimeInteractionTriggers result={result} />
+      <XriftRuntimeScripts result={result} modules={scripts} />
     </>
   );
   if (!physicsEnabled) return content;
@@ -1021,6 +1052,125 @@ function XriftRuntimeInteractionTriggers({ result }: { result: XriftLoadResult }
       {triggers}
     </>
   );
+}
+
+/**
+ * Runs the Scene's Script Components through the host Studio's Play uses.
+ *
+ * The modules come from the world's entry, which imports each one statically;
+ * the manifest contributes only which Entity runs which script, in what order
+ * and with which values. Order follows the same walk as Play and the generated
+ * world: Entity hierarchy first, then Component order inside an Entity.
+ */
+function XriftRuntimeScripts({
+  result,
+  modules,
+}: {
+  result: XriftLoadResult;
+  modules: XriftRuntimeScriptModules | undefined;
+}) {
+  const scene = result.manifest.scenes[result.manifest.entryScene];
+  const mounts = useMemo(() => {
+    if (!scene || !modules) return [];
+    const urls = runtimeScriptAssetUrls(result);
+    const resolveEntity = (entityId: string) => result.entities.get(entityId) ?? null;
+    const mounted: ReactNode[] = [];
+    const visited = new Set<string>();
+    let order = 0;
+    const visit = (entityId: string) => {
+      const entity = scene.entities[entityId];
+      // A disabled Entity is left out with its subtree, as the generated world
+      // leaves it out of its JSX.
+      if (!entity || visited.has(entityId) || !entity.enabled) return;
+      visited.add(entityId);
+      const target = result.entities.get(entity.id);
+      for (const component of entity.components) {
+        if (component.type !== "script" || !component.enabled || !target) continue;
+        const module = modules[component.scriptAssetId];
+        if (!module || !isCompiledScript(module.default)) continue;
+        const render = typeof module.Render === "function"
+          ? (module.Render as ComponentType<ScriptRenderProps>)
+          : undefined;
+        // Only the Assets this Component declares, as Play and the generated
+        // world hand them out.
+        const descriptors = new Map<string, ScriptAssetRuntimeDescriptor>();
+        for (const assetId of component.assetReferences) {
+          const url = urls.get(assetId);
+          if (!url) continue;
+          const textureDefaults = component.assetTextureDefaults?.[assetId];
+          descriptors.set(assetId, textureDefaults ? { url, textureDefaults } : { url });
+        }
+        mounted.push(
+          <Fragment key={`${entity.id}:${component.id}`}>{createPortal(
+            <XriftScriptHost
+              script={module.default}
+              {...(render ? { render } : {})}
+              properties={component.properties}
+              entityId={entity.id}
+              entityName={entity.name}
+              componentId={component.id}
+              order={order}
+              assetReferences={[...component.assetReferences].sort()}
+              entityReferences={[...component.entityReferences].sort()}
+              resolveAsset={(assetId) => descriptors.get(assetId) ?? null}
+              resolveAssetUrl={(assetId) => descriptors.get(assetId)?.url ?? null}
+              resolveEntity={resolveEntity}
+            />,
+            target,
+          )}</Fragment>,
+        );
+        order += 1;
+      }
+      for (const childId of entity.children) visit(childId);
+    };
+    for (const rootId of scene.rootEntityIds) visit(rootId);
+    return mounted;
+  }, [modules, result, scene]);
+  // The generated world marks its root the same way, so a script that looks
+  // for its own world instance finds this one and never a neighbour's.
+  useLayoutEffect(() => {
+    if (mounts.length === 0) return;
+    const previous = result.root.userData.xriftScriptScope;
+    result.root.userData.xriftScriptScope = true;
+    return () => {
+      result.root.userData.xriftScriptScope = previous;
+    };
+  }, [mounts.length, result]);
+  if (mounts.length === 0) return null;
+  const triggersMountSceneRuntime = mountsInteractionTriggers(result);
+  return (
+    <XriftScriptRoot assetBaseUrl={result.assetBaseUrl.toString()}>
+      {/* A Script can switch the Scene's look through the same bridge a graph
+          uses; the trigger adapter already mounts it when the Scene has one. */}
+      {triggersMountSceneRuntime ? null : <XriftSceneRuntime />}
+      {mounts}
+    </XriftScriptRoot>
+  );
+}
+
+/**
+ * Whether `XriftRuntimeInteractionTriggers` mounts anything, and with it the
+ * Scene runtime. The same filter as that adapter: an enabled trigger on an
+ * Entity the loader built.
+ */
+function mountsInteractionTriggers(result: XriftLoadResult): boolean {
+  const scene = result.manifest.scenes[result.manifest.entryScene];
+  return Boolean(scene && Object.values(scene.entities).some((entity) =>
+    result.entities.has(entity.id) &&
+    entity.components.some((component) =>
+      component.type === "interaction-trigger" && component.enabled)));
+}
+
+/** Each published Asset's absolute URL, resolved like every other Asset. */
+function runtimeScriptAssetUrls(
+  result: XriftLoadResult,
+): ReadonlyMap<string, string> {
+  const urls = new Map<string, string>();
+  for (const asset of Object.values(result.manifest.assets)) {
+    if (!("url" in asset) || typeof asset.url !== "string") continue;
+    urls.set(asset.id, new URL(asset.url, result.assetBaseUrl).toString());
+  }
+  return urls;
 }
 
 function XriftRuntimeParticleAdapters({ result }: { result: XriftLoadResult }) {

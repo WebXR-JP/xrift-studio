@@ -485,8 +485,8 @@ function assertCapabilities(): void {
     "the shared runtime shell supports Item publication from the browser",
   );
   assert(
-    !web.supportsScripts,
-    "runtime.json cannot represent Script source, so web must report no Script support",
+    web.supportsScripts,
+    "the web path ships Scripts as modules beside runtime.json, so it supports them",
   );
   assert(
     !web.runsPrePublishCheck,

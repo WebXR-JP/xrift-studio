@@ -173,17 +173,52 @@ test("ブラウザから送信した実際のItemシェルは元のGLSLと位置
   expect(report.actual.filter((value: number, index: number) => index % 4 === 0 && value > 200).length).toBeGreaterThan(1000);
 });
 
-test("スクリプトを含むItemは送信前にデスクトップ版を案内し制作データを保つ", async ({ page }) => {
+test("スクリプトを含むItemをブラウザから送信し、公開されたItemでスクリプトが動く", async ({ page }) => {
   const fixture = await publicationApi(page);
   await openSeededItem(page, "script");
   const dialog = await openUpload(page);
-  // The check that runs as the dialog opens says so before a key is entered.
-  await expect(dialog.getByRole("alert")).toContainText("スクリプトを含む作品はブラウザ版から公開できません。デスクトップ版から公開してください。", uploadOutcome);
-  await expect(dialog.getByRole("button", { name: "アイテムをアップロード", exact: true })).toBeDisabled();
-  expect(fixture.calls).toEqual([]);
-  expect(fixture.files.size).toBe(0);
-  await dialog.getByRole("button", { name: "閉じる", exact: true }).click();
-  await expect(page.getByRole("tree", { name: "シーンのEntity階層" })).toBeVisible();
+  await expect(dialog).toContainText("問題は見つかりませんでした。", uploadOutcome);
+  await dialog.getByLabel("XRift APIキー", { exact: true }).fill(token);
+  await dialog.getByRole("button", { name: "アイテムをアップロード", exact: true }).click();
+  await expect(dialog).toContainText("XRiftへのファイル送信が完了しました", uploadOutcome);
+
+  // Static imports between files at the world root, and nothing else: the
+  // registry the shell imports, the Script, and one module per library.
+  const registry = fixture.files.get("xrift-world-scripts.js")!.toString();
+  expect(registry).toContain('"asset-item-script-fixture"');
+  const scriptPath = registry.match(/from "\.\/(xrift-script-[0-9a-f]{16}\.js)"/)?.[1];
+  expect(scriptPath).toBeTruthy();
+  const script = fixture.files.get(scriptPath!)!.toString();
+  expect(script).toContain("rotateOnAxis");
+  const imports = [...script.matchAll(/from "([^"]+)"/g)].map(match => match[1]!);
+  expect(imports).toHaveLength(2);
+  for (const specifier of imports) {
+    expect(specifier).toMatch(/^\.\/xrift-script-lib-[a-z0-9-]+-[0-9a-f]{12}\.js$/);
+    const library = fixture.files.get(specifier.slice(2))!.toString();
+    const environment = library.match(/^import \{ namespace as __xriftScriptNamespace \} from "\.\/(xrift-script-env-[a-z0-9-]+\.js)";/)?.[1];
+    expect(environment).toBeTruthy();
+    expect(fixture.files.has(environment!)).toBe(true);
+  }
+  for (const [path, data] of fixture.files) {
+    if (!/^xrift-(?:world-scripts|script-)/.test(path)) continue;
+    expect(data.toString(), path).not.toMatch(/\beval\s*\(|new Function|\batob\b|\bbtoa\b|decodeURIComponent|String\.fromCharCode|\bimport\s*\(/);
+  }
+
+  await page.route("**/__item-publication-fixture/**", async route => {
+    const path = new URL(route.request().url()).pathname.split("/__item-publication-fixture/")[1]!;
+    const data = fixture.files.get(path);
+    if (!data) throw new Error(`The uploaded Item is missing ${path}`);
+    return route.fulfill({ body: data, contentType: path.endsWith(".js") ? "application/javascript" : "application/json" });
+  });
+  await page.goto("/e2e.html?scenario=ready");
+  const report = await page.evaluate(async () => {
+    const fixtureUrl = "/e2e/browser-item-publish.fixture.ts";
+    const m = await import(/* @vite-ignore */ fixtureUrl);
+    return m.runPublishedItemScript(`${location.origin}/__item-publication-fixture/`);
+  });
+  expect(report.entityId).toBe("entity-item-object");
+  expect(report.speed).toBe(1.5);
+  expect(report.angle).toBeGreaterThan(0.05);
 });
 
 test("公開前のチェックで変換できない問題を場所の名前と一緒に一覧にし、報告用にコピーできる", async ({ page, context }, testInfo) => {

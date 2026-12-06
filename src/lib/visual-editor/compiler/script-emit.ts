@@ -68,6 +68,12 @@ import type { CompilerDiagnostic, CompilerOverlayFile } from "./types";
  */
 
 export const SCRIPT_RUNTIME_DIRECTORY = "src/xrift-studio";
+/**
+ * A Script that wraps its Entity's children cannot run from Runtime JSON: the
+ * runtime builds those children as Three.js objects, not JSX it could wrap.
+ */
+export const SCRIPT_WRAP_UNSUPPORTED_RUNTIME_OUTPUT_CODE =
+  "script-wrap-unsupported-runtime-output";
 export const SCRIPT_MODULE_DIRECTORY = "src/scripts";
 
 export const SCRIPT_API_OVERLAY_PATH = `${SCRIPT_RUNTIME_DIRECTORY}/script-api.ts`;

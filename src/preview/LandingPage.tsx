@@ -45,7 +45,7 @@ export default function LandingPage() {
                 ブラウザ版を試す<ArrowRight size={17} aria-hidden="true" />
               </a>
             </div>
-            <p className="landing-caption">ブラウザ版からもAPIキーを使ってワールドとアイテムを公開できます。スクリプトを含む作品はデスクトップ版から公開してください。</p>
+            <p className="landing-caption">ブラウザ版からもAPIキーを使ってワールドとアイテムを公開できます。VehicleやSeatのスクリプトを使う作品はデスクトップ版から公開してください。</p>
             <figure className="landing-editor-figure">
               <a href={editorUrl} aria-label="ブラウザ版を試す" className="landing-screenshot-link">
                 <img
