@@ -198,7 +198,12 @@ export async function ensureBuiltinAudioAsset(
   const plan = await createAssetImportPlan({
     fileName: definition.fileName,
     bytes,
-    mimeType: "audio/wav",
+    // The tutorial sounds are WAV; a world's music and sounds stay compressed.
+    mimeType: /\.mp3$/i.test(definition.fileName)
+      ? "audio/mpeg"
+      : /\.ogg$/i.test(definition.fileName)
+        ? "audio/ogg"
+        : "audio/wav",
     displayName: definition.displayName,
     folderId: null,
     existingManifest: manifest,

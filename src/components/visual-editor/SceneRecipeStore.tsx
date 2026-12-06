@@ -1,6 +1,7 @@
 import { catalogMaterialTextures } from "../../lib/visual-editor/catalog-material-dependencies";
 import { getMaterialShowcaseAsset } from "../../lib/visual-editor/material-showcase-catalog";
 import { getFoliageMaterialAsset } from "../../lib/visual-editor/foliage-shader-catalog";
+import { getSunsetWindowMaterialAsset } from "../../lib/visual-editor/sunset-window-shader-catalog";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   CheckCircle2,
@@ -34,7 +35,7 @@ function usesTextures(recipe: SceneRecipe): boolean {
 function shaderMaterialOf(recipe: SceneRecipe): { name: string; textures: number } | null {
   for (const part of recipe.parts) {
     if ((part.kind !== "primitive" && part.kind !== "model") || !part.materialAssetId) continue;
-    const material = getFoliageMaterialAsset(part.materialAssetId);
+    const material = getFoliageMaterialAsset(part.materialAssetId) ?? getSunsetWindowMaterialAsset(part.materialAssetId);
     if (!material) continue;
     return {
       name: material.name,

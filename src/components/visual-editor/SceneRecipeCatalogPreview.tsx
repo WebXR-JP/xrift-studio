@@ -5,6 +5,7 @@ import { useFrame, useThree } from "@react-three/fiber";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { getCatalogMaterialProperties, useCatalogMaterial } from "./useCatalogMaterial";
 import { getCatalogShaderMaterial, useCatalogShaderMaterials } from "./useCatalogShaderMaterials";
+import { resolveClassicShaderVariant } from "../../../packages/xrift-studio-runtime/src/classic-shader-contract";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { DRACOLoader } from "three/examples/jsm/loaders/DRACOLoader.js";
@@ -85,7 +86,7 @@ export function SceneRecipeCatalogPreview({
       className={className}
       live={live}
     >
-      <color attach="background" args={["#0b1120"]} />
+      <color attach="background" args={[recipe.preview?.background ?? "#0b1120"]} />
       {/* A set that brings its own light is shown by that light — that is the
           point of a campfire. A set that brings none would otherwise be a dark
           smudge, so the card lights it neutrally. This is the card's lighting,
@@ -163,7 +164,7 @@ function RecipePartVisual({ part }: { part: SceneRecipePart }) {
   if (part.kind === "model") {
     return (
       <group position={[...part.position]} rotation={[...part.rotation]} scale={[...part.scale]}>
-        <RecipeModelVisual modelId={part.modelId} materialAssetId={part.materialAssetId} />
+        <RecipeModelVisual modelId={part.modelId} materialAssetId={part.materialAssetId} materialSlotNames={part.materialSlotNames} />
       </group>
     );
   }
@@ -228,10 +229,15 @@ function getCatalogDracoLoader(): DRACOLoader {
  * same `GLTFLoader` class, same real-rendering rule (AGENT.md), different
  * source.
  */
-function RecipeModelVisual({ modelId, materialAssetId }: { modelId: string; materialAssetId?: string }) {
+function RecipeModelVisual({ modelId, materialAssetId, materialSlotNames }: {
+  modelId: string;
+  materialAssetId?: string;
+  materialSlotNames?: readonly string[];
+}) {
   // A Custom Shader Material is built per mesh, the way the Scene View builds
   // it; every other catalog Material is one material for the whole model.
-  const usesShader = getCatalogShaderMaterial(materialAssetId) !== undefined;
+  const shader = getCatalogShaderMaterial(materialAssetId);
+  const usesShader = shader !== undefined;
   const shaderMaterials = useCatalogShaderMaterials(materialAssetId, CARD_LIGHTING, CARD_WIND);
   const override = useCatalogMaterial(usesShader ? undefined : materialAssetId);
   const [object, setObject] = useState<THREE.Object3D | null>(null);
@@ -245,15 +251,19 @@ function RecipeModelVisual({ modelId, materialAssetId }: { modelId: string; mate
     const originals = new Map<THREE.Mesh, THREE.Material | THREE.Material[]>();
     object.traverse((child) => {
       if (!(child instanceof THREE.Mesh)) return;
+      // A set that names its slots changes those and keeps the GLB's others.
+      if (materialSlotNames && !materialSlotNames.includes((child.material as THREE.Material).name)) return;
       originals.set(child, child.material);
       child.material = shaderMaterials.forMesh(child.name);
+      // A shader that draws the mesh away from its bounds asks not to be culled by them.
+      if (shader && resolveClassicShaderVariant(shader, child.name)?.frustumCulled === false) child.frustumCulled = false;
     });
     // The hook owns the shader Materials. Give the GLB its own back first, so
     // disposing the model does not dispose a Material another card may wear.
     return () => {
       for (const [mesh, material] of originals) mesh.material = material;
     };
-  }, [object, shaderMaterials]);
+  }, [materialSlotNames, object, shader, shaderMaterials]);
 
   useEffect(() => {
     setObject(null);
