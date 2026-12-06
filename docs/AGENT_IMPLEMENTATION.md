@@ -49,6 +49,7 @@ Studio で制作中に見えている素材と動作を、そのまま公開先�
 - アセット ID や文字列など数値以外の値を Graph のプロパティにする場合は、`configuration` に置き、value ソケットを使わない。KHR_interactivity には string 型がなく、アセットや文字列は補間できないため duration も適用しない。アセットを参照するプロパティを追加したら、同じ作業でグラフから Component の `assetReferences` を導出し、コンパイラが依存素材を公開物へ含められるようにする。導出時はグラフ内の全アクションノードを走査する。`xrift/onInteract` から辿るだけでは、自動開始するグラフの依存素材を記録できない。
 - エディターに新しい操作を追加したら、同じ作業単位で MCP ツールも追加する。Inspector やツールバーからしか操作できない機能は、AI クライアントから扱えない。手順とサーフェスごとの権限は `docs/MCP_EDITOR_TOOLS.md` に従う。公開しない判断をした場合は、理由を同じ文書の「意図的に公開していない操作」へ記録する。
 - 公開したワールドが配信できるのはワールド直下のファイルに限られる。`public/` 配下のサブディレクトリは公開物に含まれないため、アセット、デコーダー、フォント、ランタイムマニフェストはすべて `public/` 直下に平坦に配置し、ファイル名で衝突を避ける。詳細は `docs/SCRIPTING.md` の「公開物はワールド直下にしか置けない」を参照する。
+- Studio 自身が実行中に読み込むデコーダー（Draco・KTX2）と Text のフォントは `public/` に置かず、`scripts/vite-local-three-vendor.ts` と `scripts/vite-local-text-fonts.ts` の Vite プラグインが依存パッケージから配信・出力する。プラグインはデスクトップ版の `vite.config.ts` とブラウザ版の `vite.preview.config.ts` の両方に入れる。ブラウザ版の設定に入れ忘れると GitHub Pages でこれらのファイルが 404 になり、Draco 圧縮モデルの追加が失敗する。両方の出力内容は `scripts/vite-runtime-files.test.mjs` で確認する。
 
 ### MToon・VRM 同梱ソースの扱い
 
