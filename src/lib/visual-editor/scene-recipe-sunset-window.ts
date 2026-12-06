@@ -1,4 +1,10 @@
 import { SUNSET_WINDOW_RECIPE_MODELS } from "./sunset-window-recipe-models";
+import {
+  SUNSET_WINDOW_CROWS_MATERIAL_ASSET_ID,
+  SUNSET_WINDOW_FLICKER_LAMP_MATERIAL_ASSET_ID,
+  SUNSET_WINDOW_SUN_SHAFT_LIGHT_MATERIAL_ASSET_ID,
+  SUNSET_WINDOW_SUN_SHAFT_MATERIAL_ASSET_ID,
+} from "./sunset-window-shader-catalog";
 import type { SceneRecipe, SceneRecipeCategory, SceneRecipePart } from "./scene-recipe-catalog";
 import type { Vec3 } from "./scene-document";
 
@@ -148,6 +154,70 @@ function sunsetWindow(
     parts,
   };
 }
+
+
+// ------------------------------------------------------------------ 動くもの
+
+/**
+ * A model drawn by one of the world's shaders (sunset-window-shader-catalog.ts).
+ * It casts no shadow: the shader draws it away from the file's shape (a
+ * flock in the sky, a beam of light), and a shadow would come from there.
+ */
+function shaderModel(key: string, name: string, materialAssetId: string, slotNames?: readonly string[]): SceneRecipePart {
+  return {
+    kind: "model",
+    name,
+    modelId: modelOf(key).modelId,
+    materialAssetId,
+    ...(slotNames ? { materialSlotNames: slotNames } : { castShadow: false as const }),
+    position: [0, 0, 0],
+    rotation: [0, 0, 0],
+    scale: [1, 1, 1],
+  };
+}
+
+function movingSet(
+  key: string,
+  name: string,
+  category: SceneRecipeCategory,
+  description: string,
+  note: string,
+  parts: readonly SceneRecipePart[],
+  options: { tags: readonly string[]; worldOnly?: boolean; preview?: SceneRecipe["preview"] },
+): SceneRecipe {
+  return {
+    id: `scene-recipe.sunset-window-${key}`,
+    name,
+    description,
+    category,
+    group: GROUP,
+    tags: [...SHARED_TAGS, ...options.tags],
+    projectKinds: options.worldOnly ? ["world"] : ["world", "item"],
+    note,
+    ...(options.preview ? { preview: options.preview } : {}),
+    parts,
+  };
+}
+
+/** A sound of the world, placed where the world plays it (the hut's frame). */
+function sound(name: string, audioId: string, position: Vec3, volume: number, spatial: boolean, refDistance?: number): SceneRecipePart {
+  return {
+    kind: "audio",
+    name,
+    position,
+    audio: {
+      audioId,
+      autoplay: true,
+      loop: true,
+      volume,
+      spatial,
+      ...(spatial ? { refDistance: refDistance ?? 2.5, maxDistance: 400 } : {}),
+    },
+  };
+}
+
+const NOTE_WITH_HUT = "小屋と同じ位置に置くと、小屋に合います。";
+const FLICKER_LENS = "道路の街灯 灯具の光";
 
 export const SUNSET_WINDOW_RECIPES: readonly SceneRecipe[] = [
   // ------------------------------------------------------------------ 小屋と家具
@@ -323,5 +393,89 @@ export const SUNSET_WINDOW_RECIPES: readonly SceneRecipe[] = [
     "水平線に置くビルの影（幅19m・高さ21m）です。屋上に、板の落ちた看板の骨組みが残っています。",
     NOTE_FAR,
     { tags: ["遠景", "ビル", "看板", "建物", "skyline"], worldOnly: true, preview: uprightPreview("far-billboard") },
+  ),
+  // ------------------------------------------------------------------ 動くもの
+  movingSet(
+    "crows",
+    "カラスの群れ",
+    "effect",
+    "夕方の空を、ときどきカラスが1〜6羽で横切ります。羽ばたいては少し滑空し、遠いほど空の色にかすみます。1分半から2分に1回、窓の前の空を左から右へ、または右から左へ通ります。",
+    `${NOTE_WITH_HUT}群れは小屋の窓の前、40〜85m先の空を通ります。時間だけで動くシェーダーなので、スクリプトは要りません。来る間隔、羽数の上限、高さ、距離、かすみの色はマテリアルで変えられます。群れは決まった間隔で来るので、置いてから最初の群れが通るまで2分ほどかかることがあります。`,
+    [shaderModel("crows", "カラスの群れ", SUNSET_WINDOW_CROWS_MATERIAL_ASSET_ID)],
+    {
+      tags: ["カラス", "鳥", "空", "群れ", "crow", "bird"],
+      worldOnly: true,
+      preview: { cameraPosition: [0, 11, 115], lookAtY: 10.5, ground: false, background: "#d9875d" },
+    },
+  ),
+  movingSet(
+    "sun-shaft",
+    "窓からの光の筋",
+    "effect",
+    "窓から差し込む夕日の光の筋と、その中を漂う小さなほこりです。光の中を通って見る長さだけ明るくなり、夕日の方を向くとほこりが光ります。",
+    `${NOTE_WITH_HUT}小屋の窓から奥の壁まで届きます。ほかの部屋に使うときは窓に合わせて動かし、マテリアルの「光の筋の長さ」を奥の壁までにしてください。光の筋そのものは部屋を照らしません。`,
+    [shaderModel("sun-shaft", "窓からの光の筋", SUNSET_WINDOW_SUN_SHAFT_MATERIAL_ASSET_ID)],
+    {
+      tags: ["光", "光の筋", "ほこり", "夕日", "light shaft", "dust"],
+      preview: { cameraPosition: [-1.2, 1.7, -2.8], lookAtY: 1.4, ground: false },
+    },
+  ),
+  movingSet(
+    "sun-shaft-light",
+    "窓からの光の筋（軽量版）",
+    "effect",
+    "窓からの光の筋の軽量版です。光の筋をなぞる回数とほこりの数を半分にしてあり、スマートフォンでも重くなりにくくなっています。",
+    `${NOTE_WITH_HUT}見た目はふつうの版とほぼ同じで、光の筋が少し粗くなります。`,
+    [shaderModel("sun-shaft", "窓からの光の筋", SUNSET_WINDOW_SUN_SHAFT_LIGHT_MATERIAL_ASSET_ID)],
+    {
+      tags: ["光", "光の筋", "ほこり", "夕日", "軽量版", "light shaft"],
+      preview: { cameraPosition: [-1.2, 1.7, -2.8], lookAtY: 1.4, ground: false },
+    },
+  ),
+  movingSet(
+    "street-lamp-flicker",
+    "点滅する街灯",
+    "light",
+    "道路の街灯と同じ形の、灯具が点滅する街灯です。ふだんは灯っていて、9秒ほどおきに1秒半ほど、ちらちらと点滅します。灯具のまわりに光のにじみが付きます。",
+    "腕の延びる向きが+Zです。点滅するのは灯具の光とにじみで、下を照らすライトは点滅せず、ワールドと同じように、ふつうの街灯より暗く灯ったままです。当たり判定は付いていません。",
+    [
+      shaderModel("street-lamp", "点滅する街灯", SUNSET_WINDOW_FLICKER_LAMP_MATERIAL_ASSET_ID, [FLICKER_LENS]),
+      shaderModel("lamp-halo", "街灯のにじみ", SUNSET_WINDOW_FLICKER_LAMP_MATERIAL_ASSET_ID),
+      {
+        kind: "light",
+        name: "灯り",
+        position: [0, 5.2, 1.66],
+        light: { lightType: "point", color: "#ffbd75", intensity: 8.4, distance: 18, decay: 2, castShadow: false },
+      },
+    ],
+    {
+      tags: ["街灯", "灯り", "点滅", "道路", "lamp", "flicker"],
+      preview: uprightPreview("street-lamp"),
+    },
+  ),
+  // ------------------------------------------------------------------ 音
+  movingSet(
+    "bgm",
+    "夕方の窓辺のBGM",
+    "effect",
+    "ワールドで流れるピアノの2曲です。1曲ずつ、少し間をおいて交互に流れます。どこにいても同じ大きさで聞こえます。",
+    "置いたワールドを開くと流れ始めます。ワールドと同じく、曲の始まりと終わりはゆっくり大きく、小さくなります。音量はAudio Sourceで変えられます。",
+    [sound("BGM", "sunsetWindowBgm", [0, 1.6, 0], 0.34, false)],
+    { tags: ["BGM", "音楽", "ピアノ", "音", "music"], worldOnly: true },
+  ),
+  movingSet(
+    "ambience",
+    "夕方の窓辺の環境音",
+    "effect",
+    "ワールドの環境音です。小屋の中の静けさ、外を吹く海風、窓の外の風鈴、遠くのカモメ、鉄塔のきしみが鳴ります。",
+    `${NOTE_WITH_HUT}風鈴は窓の外の左、カモメは前の海の上の高い所、鉄塔のきしみはワールドで傾いた鉄塔が立つ所（小屋から約130m先）で鳴り、近づくほど大きく聞こえます。鉄塔をほかの場所に置いたら、きしみもその近くへ動かしてください。海風はどこでも同じ大きさで聞こえます。`,
+    [
+      sound("小屋の中の静けさ", "sunsetWindowRoomTone", [0, 1.4, 0], 0.7, true, 1.6),
+      sound("海風", "sunsetWindowBreeze", [0, 2.4, 3], 0.3, false),
+      sound("風鈴", "sunsetWindowFurin", [1.7, 2.4, 2.1], 0.32, true),
+      sound("遠くのカモメ", "sunsetWindowGulls", [0, 28, 60], 0.22, true),
+      sound("鉄塔のきしみ", "sunsetWindowPylonCreak", [38, 16.8, 122], 0.38, true),
+    ],
+    { tags: ["環境音", "風鈴", "カモメ", "風", "音", "ambience"], worldOnly: true },
   ),
 ];

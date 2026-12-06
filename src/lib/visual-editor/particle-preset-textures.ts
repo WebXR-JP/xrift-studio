@@ -11,6 +11,7 @@ const PRESET_TEXTURES: Readonly<Record<string, string>> = {
   spark: "streak", rain: "streak", fireworks: "streak",
   sakura: "petal", "autumn-leaves": "leaf", bubbles: "bubble",
   firefly: "glow", embers: "glow", pollen: "glow", dust: "glow",
+  "twinkling-stars": "glow", "shooting-stars": "streak", "sunbeam-dust": "glow",
 };
 
 export function getParticlePresetTexture(presetId: string) {

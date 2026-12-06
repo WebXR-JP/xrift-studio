@@ -4,6 +4,7 @@ import { getBuiltinRecipeModel } from "./builtin-recipe-models";
 import { getBuiltinPrimitiveCreation } from "./creation-catalog";
 import { getMaterialShowcaseAsset } from "./material-showcase-catalog";
 import { getFoliageMaterialAsset } from "./foliage-shader-catalog";
+import { getSunsetWindowMaterialAsset } from "./sunset-window-shader-catalog";
 import { BUILTIN_MATERIAL_ASSETS } from "./prototype-project";
 import {
   collectXriftInteractionActions,
@@ -149,7 +150,9 @@ export function runSceneRecipeCatalogFixtureAssertions(): void {
         if (part.materialAssetId) assert(
           BUILTIN_MATERIAL_ASSETS.some(material => material.id === part.materialAssetId) || Boolean(getMaterialShowcaseAsset(part.materialAssetId)) ||
             // A tree wears the foliage Material, which arrives with the first tree.
-            Boolean(getFoliageMaterialAsset(part.materialAssetId)),
+            Boolean(getFoliageMaterialAsset(part.materialAssetId)) ||
+            // The moving things of 終わらない夕方の窓辺 wear their own shaders.
+            Boolean(getSunsetWindowMaterialAsset(part.materialAssetId)),
           `${recipe.id} overrides its model with an unknown Material`,
         );
         assert(
@@ -363,7 +366,7 @@ export function runSceneRecipeCatalogFixtureAssertions(): void {
   );
   for (const entry of BUILTIN_RECIPE_AUDIO) {
     assert(
-      entry.assetId === `audio-${entry.fileName.replace(/\.wav$/, "")}-${entry.sha256.slice(0, 12)}`,
+      entry.assetId === `audio-${entry.fileName.replace(/\.(wav|mp3|ogg)$/, "")}-${entry.sha256.slice(0, 12)}`,
       `${entry.audioId} has an id that does not match its file and hash`,
     );
     assert(
@@ -415,7 +418,9 @@ function runHouseRecipeAssertions(): void {
  */
 function runSunsetWindowRecipeAssertions(): void {
   const prefix = "scene-recipe.sunset-window-";
-  const sets = SCENE_RECIPES.filter((recipe) => recipe.id.startsWith(prefix));
+  // The moving things and the sounds are checked below; these are the plain models.
+  const moving = ["crows", "sun-shaft", "sun-shaft-light", "street-lamp-flicker", "bgm", "ambience"];
+  const sets = SCENE_RECIPES.filter((recipe) => recipe.id.startsWith(prefix) && !moving.includes(recipe.id.slice(prefix.length)));
   assert(sets.length === 18, `終わらない夕方の窓辺 ships 18 sets, found ${sets.length}`);
   const solid = ["hut", "ruin-large", "ruin-small"];
   const worldOnly = [...solid, "pylon", "pylon-broken", "power-lines", "far-housing", "far-tower", "far-chimney", "far-water-tower", "far-billboard"];
@@ -438,5 +443,49 @@ function runSunsetWindowRecipeAssertions(): void {
     const lights = recipe.parts.filter((part) => part.kind === "light");
     assert((key === "street-lamp" || key === "hut" ? 1 : 0) === lights.length, `${recipe.id}: one light for the street lamp and one for the hut's room, none elsewhere`);
     assert(lights.every((part) => part.kind === "light" && !part.light.castShadow), `${recipe.id}: its light casts no shadow`);
+  }
+  runSunsetWindowMovingAssertions(prefix, moving);
+}
+
+/**
+ * The moving things of 終わらない夕方の窓辺 wear the world's shaders, and
+ * its sounds loop on their own: what a set relies on to move and sound
+ * with no Script.
+ */
+function runSunsetWindowMovingAssertions(prefix: string, keys: readonly string[]): void {
+  for (const key of keys) {
+    const recipe = SCENE_RECIPES.find((candidate) => candidate.id === `${prefix}${key}`);
+    assert(Boolean(recipe), `終わらない夕方の窓辺 ships the set ${key}`);
+    if (!recipe) continue;
+    assert(recipe.group === "終わらない夕方の窓辺", `${recipe.id} must sit in its world's shelf group`);
+    assert(getSceneRecipeShelf(recipe) === "models", `${recipe.id} belongs on the 3D set shelf`);
+    const models = recipe.parts.filter((part) => part.kind === "model");
+    const sounds = recipe.parts.filter((part) => part.kind === "audio");
+    for (const model of models) {
+      if (model.kind !== "model") continue;
+      const material = model.materialAssetId ? getSunsetWindowMaterialAsset(model.materialAssetId) : undefined;
+      assert(material?.shader?.kind === "classic-r3f", `${recipe.id}: ${model.name} wears one of the world's shaders`);
+      // A shader that moves a mesh away from its file must not cast the file's shadow;
+      // the lamp keeps the GLB's steel and changes its lens alone.
+      assert(model.castShadow === false || Boolean(model.materialSlotNames?.length), `${recipe.id}: ${model.name} casts no shadow from its file`);
+    }
+    if (key === "bgm" || key === "ambience") {
+      assert(models.length === 0 && sounds.length === (key === "bgm" ? 1 : 5), `${recipe.id} places its sounds only`);
+      for (const part of sounds) {
+        if (part.kind !== "audio") continue;
+        assert(part.audio.autoplay && part.audio.loop, `${recipe.id}: ${part.name} plays on its own and loops`);
+        assert(getBuiltinRecipeAudio(part.audio.audioId)?.fileName.endsWith(".mp3") === true, `${recipe.id}: ${part.name} is one of the world's MP3s`);
+      }
+      assert(key !== "bgm" || sounds.every((part) => part.kind === "audio" && !part.audio.spatial), `${recipe.id}: the music is the same everywhere`);
+    } else if (key === "street-lamp-flicker") {
+      assert(models.length === 2, `${recipe.id} places the lamp and its halo`);
+      const [lamp] = models;
+      assert(lamp?.kind === "model" && lamp.modelId === "sunsetWindowStreetLamp" && lamp.materialSlotNames?.join() === "道路の街灯 灯具の光",
+        `${recipe.id}: the steady lamp's model, with its lens alone flickering`);
+      const lights = recipe.parts.filter((part) => part.kind === "light");
+      assert(lights.length === 1 && lights.every((part) => part.kind === "light" && !part.light.castShadow), `${recipe.id}: one light, no shadow`);
+    } else {
+      assert(models.length === 1 && sounds.length === 0, `${recipe.id} places one model`);
+    }
   }
 }
