@@ -118,7 +118,7 @@ test("「終わらない夕方の窓辺」の3Dセットは、棚のカードと
   await page.getByRole("button", { name: /^3Dセット/ }).click();
   const shelf = page.getByRole("region", { name: "3Dセット一覧" });
   await shelf.getByLabel("3Dセットのカテゴリ").selectOption("終わらない夕方の窓辺");
-  await expect(shelf.getByRole("status")).toContainText("18 /");
+  await expect(shelf.getByRole("status")).toContainText("24 /");
   await shelf.getByRole("button", { name: "道路の街灯", exact: true }).click();
   const detail = page.getByRole("complementary", { name: "選択した3Dセットの詳細" });
   await expect(detail.getByRole("button", { name: /道路の街灯をシーンへ追加/ })).toBeVisible();

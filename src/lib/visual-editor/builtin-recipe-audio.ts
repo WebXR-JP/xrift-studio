@@ -1,5 +1,7 @@
+import { SUNSET_WINDOW_RECIPE_AUDIO } from "./sunset-window-recipe-audio";
+
 /**
- * WAV files bundled with the app for `SceneRecipe` "audio" parts.
+ * Sounds bundled with the app for `SceneRecipe` "audio" parts.
  *
  * Mirrors `builtin-recipe-models.ts`: `assetId` is the deterministic id
  * `asset-import.ts` derives from the file (kind + filename + content hash),
@@ -11,6 +13,10 @@
  * third-party licence attached to it. Re-running that script must reproduce
  * these exact bytes; a change to the synthesis is a change to `sha256` and
  * `byteLength` here.
+ *
+ * The sounds of 「終わらない夕方の窓辺」 are not synthesized: they are that
+ * world's own music and sounds, kept as MP3 in a folder and a list of their
+ * own (`sunset-window-recipe-audio.ts`) and merged in below.
  */
 export type BuiltinRecipeAudioDefinition = {
   /** Stable key a `SceneRecipe` part references. */
@@ -83,6 +89,7 @@ export const BUILTIN_RECIPE_AUDIO: readonly BuiltinRecipeAudioDefinition[] = [
     description: "扉がスライドして止まるまでの音",
     loopable: false,
   },
+  ...SUNSET_WINDOW_RECIPE_AUDIO,
 ];
 
 export function getBuiltinRecipeAudio(
