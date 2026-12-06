@@ -59,8 +59,8 @@ assert(!/fallback/i.test(host), "a refused shape is left out, never replaced by 
 assert(gate.includes("tracker.getErrors().length !== 0"), "a failed model/collider blocks startup");
 assert(provider.includes("paused={physicsPaused}"), "preparation pauses the simulation, not just gravity");
 assert(provider.includes("key={physicsSessionKey}") && viewport.includes("physicsSessionKey={editorMode}"), "Stop/Play must recreate the physics world");
-assert(warmup.includes("useAfterPhysicsStep") && viewport.includes("worldPlayActive && playRuntimeReady ?"), "player starts only after Rapier has stepped the registered colliders");
-assert(viewport.includes('physicsPaused={editorMode !== "play" || (worldPlayActive && !playSceneReady)}'), "warmup must not wait on its own result to unpause (no startup deadlock)");
+assert(warmup.includes("useAfterPhysicsStep") && viewport.includes("playRuntimeReady && playSpawn && playCapsuleSpawn ?"), "player starts only after Rapier has stepped the registered colliders");
+assert(viewport.includes("physicsPaused={!playActive || !playSceneReady}"), "warmup must not wait on its own result to unpause (no startup deadlock)");
 assert(viewport.includes("sourceNodeIndex, sourceKey, reportCollisionLoad"), "changing the shared node must reload collider geometry");
 assert(viewport.includes("loaded?.key === sourceKey"), "old collision geometry must not appear under a new node");
 assert(viewport.includes('const reportCollisionLoad = useSceneModelLoadReport({ status: "loading" })'), "collision models register as pending before passive loader effects");
