@@ -109,7 +109,7 @@ test("every preset saves its PNG dependency, survives reload, and publishes the 
     }
     return result;
   });
-  expect(summaries).toHaveLength(25);
+  expect(summaries).toHaveLength(28);
   for (const entry of summaries) {
     expect(entry.referenced).toBe(entry.textureId); expect(entry.reusedId).toBe(entry.textureId);
     expect(entry.hash).toBe(entry.expectedHash); expect(entry.width).toBe(256);
