@@ -30,6 +30,13 @@ import {
   parseTypeScriptBuildDiagnostics,
   type ScriptTypeError,
 } from "./script-type-errors";
+import { describeCompilerDiagnostics } from "./publish-problem-locations";
+import {
+  formatPublishProblemReport,
+  sortPublishProblems,
+  type PublishProblem,
+  type PublishProblemChannel,
+} from "./publish-problems";
 
 export type VisualPublishPipelineStage =
   | "saving"
@@ -87,20 +94,59 @@ export type PublishVisualProjectRequest = {
   signal: AbortSignal;
 };
 
+/**
+ * A publish the compiler refused, carrying what to fix.
+ *
+ * The message used to be the whole of it: "there are 5 problems", with the
+ * problems themselves left in `result` where no dialog looked. `problems`
+ * names each one the way the editor does and `detail` is the same list as
+ * text to copy, so the author can find them and paste them into a report.
+ * Without `documents` the names cannot be resolved and the IDs stand in.
+ */
 export class VisualCompilationError extends Error {
   readonly result: VisualCompileResult;
+  /** Blocking problems first, then warnings. */
+  readonly problems: PublishProblem[];
+  /** The problem list as plain text, for the copy button and support reports. */
+  readonly detail: string;
 
-  constructor(result: VisualCompileResult) {
-    const blocking = result.diagnostics.filter(
-      (diagnostic) => diagnostic.severity === "blocking",
+  constructor(
+    result: VisualCompileResult,
+    documents?: VisualCompilerDocuments,
+    channel?: PublishProblemChannel,
+  ) {
+    const problems = sortPublishProblems(
+      documents
+        ? describeCompilerDiagnostics(result.diagnostics, documents)
+        : result.diagnostics.map((diagnostic) => ({
+            severity: diagnostic.severity,
+            code: diagnostic.code,
+            message: diagnostic.message,
+            places: [
+              ...(diagnostic.entityId ? [{ label: "Entity", name: diagnostic.entityId }] : []),
+              ...(diagnostic.componentId ? [{ label: "Component", name: diagnostic.componentId }] : []),
+              ...(diagnostic.assetId ? [{ label: "Asset", name: diagnostic.assetId }] : []),
+            ],
+            ...(diagnostic.fieldPath ? { fieldPath: diagnostic.fieldPath } : {}),
+          })),
     );
+    const blockingCount = problems.filter(
+      (problem) => problem.severity === "blocking",
+    ).length;
     super(
-      blocking.length > 0
-        ? `変換できない原因となる問題が${blocking.length}件あります。エディターで該当する項目を修正してください。`
+      blockingCount > 0
+        ? `変換できない原因となる問題が${blockingCount}件あります。一覧の項目をエディターで修正してください。`
         : "XRift向けの変換結果を作成できませんでした。",
     );
     this.name = "VisualCompilationError";
     this.result = result;
+    this.problems = problems;
+    this.detail = formatPublishProblemReport(problems, {
+      projectTitle: documents?.project.metadata.title,
+      projectKind: result.targetKind,
+      channel,
+      compilerVersion: result.provenance.compilerVersion,
+    });
   }
 }
 
@@ -584,6 +630,11 @@ async function stageAndCheckVisualProject(
     cancelSafe: true,
   });
   const compilation = compileVisualProject(documents);
+  // Refused here rather than inside materialization, where the documents that
+  // name each problem are no longer in reach.
+  if (!compilation.canStage) {
+    throw new VisualCompilationError(compilation, documents, "desktop");
+  }
   const stagingPath = await materializeVisualCompilation(
     resolvedAuthoringPath,
     compilation,

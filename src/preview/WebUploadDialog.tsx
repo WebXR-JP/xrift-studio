@@ -10,13 +10,16 @@ import {
 } from "../lib/visual-editor/browser-api-key";
 import type { PrototypeVisualProject } from "../lib/visual-editor/prototype-project";
 import type { XriftUploadResult } from "../lib/visual-editor/publish";
+import { readPublishProblems, type PublishProblem } from "../lib/visual-editor/publish-problems";
+import { PublishProblemList } from "./PublishProblemList";
 
 type WebUploadState =
   | { phase: "review" }
   | { phase: "running"; label: string; percent: number; detail?: string }
   | { phase: "done"; result: XriftUploadResult }
   | { phase: "save-failed"; result: XriftUploadResult; message: string }
-  | { phase: "failed"; message: string }
+  /** `problems` and `report` are present when the project could not be converted. */
+  | { phase: "failed"; message: string; problems?: PublishProblem[]; report?: string }
   | { phase: "needs-check"; message: string };
 
 const DEFAULT_DESCRIPTION = "XRift Studioで制作するビジュアルプロジェクト";
@@ -281,7 +284,10 @@ export function WebUploadDialog({ bundle, projectPath, thumbnailRefreshKey, thum
           return;
         }
       }
-      setState(remoteStarted && !retrySafe ? { phase: "needs-check", message } : { phase: "failed", message });
+      const conversion = readPublishProblems(error);
+      setState(remoteStarted && !retrySafe
+        ? { phase: "needs-check", message }
+        : { phase: "failed", message, ...(conversion ? { problems: conversion.problems, report: conversion.report } : {}) });
       return;
     }
     // Keep the key in this mounted dialog only so saving can be started by a
@@ -386,6 +392,9 @@ export function WebUploadDialog({ bundle, projectPath, thumbnailRefreshKey, thum
         <a className="preview-button preview-button-light inline-flex min-h-10 text-xs" href={resultsUrl} target="_blank" rel="noreferrer">{resultsLabel} <ExternalLink size={13} aria-hidden="true" /></a>
       </div> : null}
       {state.phase === "failed" ? <p role="alert" className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-xs leading-relaxed text-rose-700">{state.message}</p> : null}
+      {state.phase === "failed" && state.problems && state.problems.length > 0 && state.report
+        ? <PublishProblemList key={state.report} problems={state.problems} report={state.report} />
+        : null}
       {state.phase === "needs-check" ? <div role="alert" className="space-y-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs leading-relaxed text-amber-900"><p>{state.message}</p><p>送信結果を確認できません。XRiftの{isWorld ? "マイワールド" : "マイアイテム"}で公開状態を確かめてください。結果が分かるまで再送しないでください。</p><a href={resultsUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 underline">{resultsLabel} <ExternalLink size={12} aria-hidden="true" /></a></div> : null}
       {state.phase === "needs-check" ? <p className="text-xs leading-relaxed text-zinc-600">XRiftで公開されていないことを確認した場合だけ、送信保留を解除してやり直してください。</p> : null}
     </div>

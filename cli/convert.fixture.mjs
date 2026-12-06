@@ -167,6 +167,7 @@ import { runXriftCliFixtureAssertions } from "../src/lib/xrift-cli.fixture.ts";
 import { runGlowMaterialCatalogFixtureAssertions } from "../src/lib/visual-editor/glow-material-catalog.fixture.ts";
 import { runPrefabSourceDetachFixtureAssertions } from "../src/lib/visual-editor/prefab-source-detach.fixture.ts";
 import { runAssetReferenceDetachFixtureAssertions } from "../src/lib/visual-editor/asset-reference-detach.fixture.ts";
+import { runPublishProblemFixtureAssertions } from "../src/lib/visual-editor/publish-problems.fixture.ts";
 import { runLightingContractFixtureAssertions } from "../src/lib/visual-editor/lighting-contract.fixture.ts";
 import { runMaterialAlphaFixtureAssertions } from "../src/lib/visual-editor/material-alpha.fixture.ts";
 import { runMaterialMToonFixtureAssertions } from "../src/lib/visual-editor/material-mtoon.fixture.ts";
@@ -481,6 +482,7 @@ try {
     ["open brush", runOpenBrushFixtureAssertions],
     ["runtime spawn", runRuntimeSpawnFixtureAssertions],
     ["visual publish", runVisualPublishFixtureAssertions],
+    ["publish problem list", runPublishProblemFixtureAssertions],
     ["support report", runSupportReportFixtureAssertions],
     ["XRift CLI account", runXriftCliFixtureAssertions],
     ["glow material catalog", runGlowMaterialCatalogFixtureAssertions],

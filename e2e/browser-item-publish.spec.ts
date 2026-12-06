@@ -72,7 +72,7 @@ async function openUpload(page: Page) {
   return dialog;
 }
 
-async function openSeededItem(page: Page, mode: "shader" | "script") {
+async function openSeededItem(page: Page, mode: "shader" | "script" | "unconvertible") {
   await page.goto("/e2e.html?scenario=ready");
   const name = await page.evaluate(async mode => {
     const fixtureUrl = "/e2e/browser-item-publish.fixture.ts";
@@ -184,6 +184,36 @@ test("スクリプトを含むItemは送信前にデスクトップ版を案内�
   expect(fixture.files.size).toBe(0);
   await dialog.getByRole("button", { name: "閉じる", exact: true }).click();
   await expect(page.getByRole("tree", { name: "シーンのEntity階層" })).toBeVisible();
+});
+
+test("変換できない問題は場所の名前と一緒に一覧にし、報告用にコピーできる", async ({ page, context }, testInfo) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  const fixture = await publicationApi(page);
+  await openSeededItem(page, "unconvertible");
+  const dialog = await openUpload(page);
+  await dialog.getByLabel("XRift APIキー", { exact: true }).fill(token);
+  await dialog.getByRole("button", { name: "アイテムをアップロード", exact: true }).click();
+  await expect(dialog.getByRole("alert")).toContainText("変換できない原因となる問題が1件あります。", uploadOutcome);
+  const problems = dialog.getByRole("region", { name: /問題の一覧/ });
+  await expect(problems).toContainText("変換できない問題 1件");
+  await expect(problems).toContainText("Interaction TriggerのNode Graphが見つかりません。");
+  await expect(problems).toContainText("Component: Interaction Trigger");
+  await expect(problems).toContainText("Asset: 見つかりません");
+  // IDs are for the report, not for reading in the dialog.
+  await expect(problems).not.toContainText("component-item-orphan-trigger");
+
+  await problems.getByRole("button", { name: "問題の内容をコピー", exact: true }).click();
+  await expect(problems.getByRole("button", { name: "コピーしました", exact: true })).toBeVisible();
+  await dialog.screenshot({ path: testInfo.outputPath("conversion-problems.png") });
+  const report = await page.evaluate(() => navigator.clipboard.readText());
+  expect(report).toContain("XRift Studio 公開チェックの結果");
+  expect(report).toContain("公開方法: ブラウザ版");
+  expect(report).toContain("Component: Interaction Trigger (component-item-orphan-trigger)");
+  expect(report).toContain("Asset: 見つかりません (asset-item-deleted-graph)");
+  expect(report).toContain("コード: interaction-trigger-asset-missing");
+  expect(report).not.toContain(token);
+  expect(fixture.calls).toEqual([]);
+  await expect(dialog.getByRole("button", { name: "アイテムをアップロード", exact: true })).toBeEnabled();
 });
 
 for (const stage of ["urls", "complete"] as const) {

@@ -2,20 +2,24 @@ import { createBrowserProject, saveBrowserVisualProject, writeBrowserTextFile } 
 import { createPrototypeProject, BUILTIN_ASSET_IDS } from "../src/lib/visual-editor/prototype-project";
 import { serializeVisualProjectDocuments } from "../src/lib/visual-editor/persistence";
 import { createDefaultCustomShader } from "../src/lib/visual-editor/custom-shader-contract";
-import { createScriptComponent } from "../src/lib/visual-editor/scene-document";
+import { createInteractionTriggerComponent, createScriptComponent } from "../src/lib/visual-editor/scene-document";
 import { SCRIPT_ASSET_CONTRACT_VERSION } from "../src/lib/visual-editor/asset-manifest";
 import * as rendering from "./vrm-mtoon-render.fixture";
 import { GRABBABLE_USER_DATA_KEY } from "@xrift/world-components";
 import { createDevGrabStore } from "@xrift/world-components/dist/components/DevEnvironment/components/GrabSystem/store";
 
 /** Independent IndexedDB project using the same persistence codec as the editor. */
-export async function seedBrowserItem(mode: "shader" | "script") {
+export async function seedBrowserItem(mode: "shader" | "script" | "unconvertible") {
   const bundle = createPrototypeProject("item", `Item ${mode}公開検証`);
   if (mode === "shader") {
     const material = bundle.assets.assets[BUILTIN_ASSET_IDS.material.violet];
     if (material?.kind !== "material") throw new Error("Item fixture Material missing");
     material.shader = { ...createDefaultCustomShader(), animatedTimeUniform: undefined,
       fragmentShader: "void main() { gl_FragColor = vec4(0.9, 0.12, 0.03, 1.0); }", uniforms: {} };
+  } else if (mode === "unconvertible") {
+    // A trigger whose Node Graph was deleted, which Asset deletion used to allow.
+    bundle.scene.entities["entity-item-object"]!.components.push(
+      createInteractionTriggerComponent("component-item-orphan-trigger", "asset-item-deleted-graph")!);
   } else {
     const assetId = "asset-item-script-fixture";
     bundle.assets.assets[assetId] = { id: assetId, name: "Item Script", kind: "script", status: "ready",

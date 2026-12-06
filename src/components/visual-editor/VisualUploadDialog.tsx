@@ -4,6 +4,7 @@ import {
   AlertCircle,
   Camera,
   Check,
+  Copy,
   ExternalLink,
   FileCheck2,
   Gauge,
@@ -23,7 +24,14 @@ import { VisualPublishCancellationController } from "../../lib/visual-editor/pub
 import {
   isUnresolvedXriftUploadAttempt,
   PublishCommandError,
+  VisualCompilationError,
 } from "../../lib/visual-editor/publish";
+import {
+  formatPublishProblemPlaces,
+  formatPublishProblemReport,
+  type PublishProblem,
+  type PublishProblemPlace,
+} from "../../lib/visual-editor/publish-problems";
 import {
   formatVramBytes,
   type WorldVramEstimate,
@@ -65,7 +73,22 @@ export type VisualPublishDiagnostic = {
   entityId?: string;
   assetId?: string;
   fieldPath?: string;
+  /** The Entity, Component and Asset names the editor shows, when known. */
+  places?: PublishProblemPlace[];
 };
+
+function diagnosticProblem(diagnostic: VisualPublishDiagnostic): PublishProblem {
+  return {
+    severity: diagnostic.severity,
+    code: diagnostic.code,
+    message: diagnostic.message,
+    places: diagnostic.places ?? [
+      ...(diagnostic.entityId ? [{ label: "Entity", name: diagnostic.entityId }] : []),
+      ...(diagnostic.assetId ? [{ label: "Asset", name: diagnostic.assetId }] : []),
+    ],
+    ...(diagnostic.fieldPath ? { fieldPath: diagnostic.fieldPath } : {}),
+  };
+}
 
 export type VisualPublishResult = {
   worldId?: string;
@@ -171,6 +194,7 @@ export function VisualUploadDialog({
   // Message and CLI output travel together so clearing one can never leave the
   // other showing a stale reason.
   const [detailCopied, setDetailCopied] = useState(false);
+  const [diagnosticsCopy, setDiagnosticsCopy] = useState<"idle" | "copied" | "failed">("idle");
   const [failure, setFailure] = useState<{
     message: string;
     /** Full CLI output, shown verbatim so the reason stays legible. */
@@ -209,6 +233,12 @@ export function VisualUploadDialog({
   const blockingDiagnostics = review.diagnostics.filter(
     (diagnostic) => diagnostic.severity === "blocking",
   );
+  // Blocking problems first, so a long list of notes never hides what stops
+  // the publish.
+  const orderedDiagnostics = [
+    ...blockingDiagnostics,
+    ...review.diagnostics.filter((diagnostic) => diagnostic.severity !== "blocking"),
+  ];
   const requirements: Requirement[] = [
     {
       id: "metadata",
@@ -290,6 +320,7 @@ export function VisualUploadDialog({
       setThumbnailError(null);
       setVramDetailsOpen(false);
       setSupportOpen(false);
+      setDiagnosticsCopy("idle");
     }
     wasOpenRef.current = open;
   }, [open, review.thumbnailPreview]);
@@ -297,6 +328,10 @@ export function VisualUploadDialog({
   useEffect(() => {
     setThumbnailPreview(review.thumbnailPreview ?? null);
   }, [review.thumbnailPreview]);
+
+  useEffect(() => {
+    setDiagnosticsCopy("idle");
+  }, [review.diagnostics]);
 
   useEffect(() => {
     if (!open) return;
@@ -365,10 +400,13 @@ export function VisualUploadDialog({
           : publishError instanceof Error
             ? publishError.message
             : String(publishError),
-        detail:
-          !aborted && publishError instanceof PublishCommandError
+        detail: aborted
+          ? null
+          : publishError instanceof PublishCommandError
             ? publishError.detail || null
-            : null,
+            : publishError instanceof VisualCompilationError
+              ? publishError.detail
+              : null,
       });
       setProgress(null);
       setStage(aborted ? "cancelled" : "failed");
@@ -675,14 +713,42 @@ export function VisualUploadDialog({
 
               {review.diagnostics.length > 0 ? (
                 <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5">
-                  <div className="mb-2 flex items-center gap-2 text-sm font-semibold text-slate-800">
-                    <FileCheck2 size={15} aria-hidden="true" />
-                    変換時の注意
+                  <div className="mb-2 flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 text-sm font-semibold text-slate-800">
+                      <FileCheck2 size={15} aria-hidden="true" />
+                      変換時の注意
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const report = formatPublishProblemReport(
+                          orderedDiagnostics.map(diagnosticProblem),
+                          {
+                            projectTitle: review.title,
+                            projectKind,
+                            channel: "desktop",
+                          },
+                        );
+                        void navigator.clipboard.writeText(report).then(
+                          () => setDiagnosticsCopy("copied"),
+                          () => setDiagnosticsCopy("failed"),
+                        );
+                      }}
+                      className="flex shrink-0 items-center gap-1 rounded border border-slate-300 bg-white px-2 py-1 text-[11px] font-medium text-slate-600 hover:bg-slate-100"
+                    >
+                      <Copy size={12} aria-hidden="true" />
+                      {diagnosticsCopy === "copied" ? "コピーしました" : "一覧をコピー"}
+                    </button>
                   </div>
-                  <div className="space-y-1.5">
-                    {review.diagnostics.slice(0, 8).map((diagnostic, index) => (
+                  {diagnosticsCopy === "failed" ? (
+                    <p role="alert" className="mb-2 text-xs text-rose-700">
+                      クリップボードにコピーできませんでした。
+                    </p>
+                  ) : null}
+                  <div className="scrollbar-thin max-h-72 space-y-1.5 overflow-y-auto">
+                    {orderedDiagnostics.map((diagnostic, index) => (
                       <button
-                        key={`${diagnostic.code}-${diagnostic.entityId ?? diagnostic.assetId ?? index}`}
+                        key={`${index}-${diagnostic.code}`}
                         type="button"
                         onClick={() => onLocateDiagnostic?.(diagnostic)}
                         className="flex w-full items-start gap-2 rounded-md bg-white px-2.5 py-2 text-left hover:bg-slate-100"
@@ -699,11 +765,17 @@ export function VisualUploadDialog({
                           <span className="block text-xs text-slate-700">
                             {diagnostic.message}
                           </span>
-                          <span className="mt-0.5 block truncate font-mono text-xs text-slate-400">
-                            {[diagnostic.entityId, diagnostic.assetId, diagnostic.fieldPath]
-                              .filter(Boolean)
-                              .join(" / ") || diagnostic.code}
-                          </span>
+                          {diagnostic.places?.length ? (
+                            <span className="mt-0.5 block break-words text-xs text-slate-500">
+                              {formatPublishProblemPlaces(diagnosticProblem(diagnostic)).join(" / ")}
+                            </span>
+                          ) : (
+                            <span className="mt-0.5 block truncate font-mono text-xs text-slate-400">
+                              {[diagnostic.entityId, diagnostic.assetId, diagnostic.fieldPath]
+                                .filter(Boolean)
+                                .join(" / ") || diagnostic.code}
+                            </span>
+                          )}
                         </span>
                       </button>
                     ))}

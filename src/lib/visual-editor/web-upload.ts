@@ -207,7 +207,7 @@ async function prepareWebUpload(
     outputMode: "classic-runtime",
   });
   if (!compilation.canStage || !compilation.runtimeManifestFile) {
-    throw new VisualCompilationError(compilation);
+    throw new VisualCompilationError(compilation, request.documents, "browser");
   }
   const configSource = compilation.overlayFiles.find(
     (file) => file.relativePath === "xrift.json",

@@ -2378,8 +2378,11 @@ function App() {
             toast({
               kind: diagnostic.severity === "blocking" ? "error" : "info",
               title: diagnostic.message,
-              description:
-                diagnostic.entityId ?? diagnostic.assetId ?? diagnostic.fieldPath,
+              description: diagnostic.places?.length
+                ? diagnostic.places
+                    .map((place) => `${place.label}: ${place.name}`)
+                    .join(" / ")
+                : diagnostic.entityId ?? diagnostic.assetId ?? diagnostic.fieldPath,
             });
           }}
           onApplyOptimizations={async (recommendationIds, report) => {
