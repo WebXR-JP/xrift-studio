@@ -105,6 +105,19 @@ export function InteractionTriggerInspector({
         </div>
       </label>
 
+      {graph ? null : (
+        <div className="rounded border border-amber-200 bg-amber-50 p-2">
+          <p className="text-[11px] font-medium text-amber-800">
+            {component.interactivityAssetId
+              ? "Node Graphが見つかりません"
+              : "Node Graphが選ばれていません"}
+          </p>
+          <p className="mt-0.5 text-[11px] leading-4 text-amber-700">
+            このままでは公開ワールドで動きません。「Node Graph」で選び直すか、このInteraction Triggerを削除してください。
+          </p>
+        </div>
+      )}
+
       {hasInteractable ? null : (
         <div className="rounded border border-amber-200 bg-amber-50 p-2">
           <p className="text-[11px] font-medium text-amber-800">

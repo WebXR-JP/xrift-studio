@@ -167,7 +167,7 @@ import { runXriftCliFixtureAssertions } from "../src/lib/xrift-cli.fixture.ts";
 import { runGlowMaterialCatalogFixtureAssertions } from "../src/lib/visual-editor/glow-material-catalog.fixture.ts";
 import { runPrefabSourceDetachFixtureAssertions } from "../src/lib/visual-editor/prefab-source-detach.fixture.ts";
 import { runAssetReferenceDetachFixtureAssertions } from "../src/lib/visual-editor/asset-reference-detach.fixture.ts";
-import { runPublishProblemFixtureAssertions } from "../src/lib/visual-editor/publish-problems.fixture.ts";
+import { compilePublishProblemWorld, runPublishProblemFixtureAssertions } from "../src/lib/visual-editor/publish-problems.fixture.ts";
 import { runLightingContractFixtureAssertions } from "../src/lib/visual-editor/lighting-contract.fixture.ts";
 import { runMaterialAlphaFixtureAssertions } from "../src/lib/visual-editor/material-alpha.fixture.ts";
 import { runMaterialMToonFixtureAssertions } from "../src/lib/visual-editor/material-mtoon.fixture.ts";
@@ -841,6 +841,16 @@ async function runStagedWorldTypecheck() {
   await typecheckWithTemplateOptions(
     "postprocessing-only",
     postprocessingOnly.overlayFiles,
+    'export { World } from "./World";\nexport type { WorldProps } from "./World";\n',
+  );
+  // An empty Seat and a trigger whose graph is gone are left out of the
+  // world. Whatever they would have imported has to go with them, or the
+  // template's noUnusedLocals stops the publish they no longer stop.
+  const leftOut = compilePublishProblemWorld();
+  assert(leftOut.canStage, "the world with left-out parts must be stageable");
+  await typecheckWithTemplateOptions(
+    "left-out-wrappers",
+    leftOut.overlayFiles,
     'export { World } from "./World";\nexport type { WorldProps } from "./World";\n',
   );
   // A VRM avatar ships the pinned three-vrm, the MToon runtime and the spring

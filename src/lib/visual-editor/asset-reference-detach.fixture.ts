@@ -16,6 +16,15 @@ import {
   deleteAssetIfUnreferenced,
   detachAssetReferences,
 } from "./asset-operations";
+import {
+  configureInteractivityTriggerAction,
+  createDefaultKhrInteractivityExtension,
+  readInteractivityTriggerActionAsset,
+  setInteractivityTriggerActionAsset,
+  XRIFT_INTERACTION_OPERATIONS,
+  XRIFT_INTERACTION_SCENE_ENTITY_ID,
+} from "./interactivity-graph";
+import { appendInteractivityOperation } from "./interactivity-recipes";
 import { PREFAB_DOCUMENT_SCHEMA_VERSION, type PrefabDocument } from "./prefab-document";
 import {
   SCENE_DOCUMENT_SCHEMA_VERSION,
@@ -207,6 +216,7 @@ export function runAssetReferenceDetachFixtureAssertions(): void {
   assertSavedMToonTextureProtection();
   assertScriptDeletionProtection();
   assertInteractionTriggerGraphProtection();
+  assertNodeGraphImageProtection();
   const documents = fixtureDocuments();
 
   // The Material is referenced from a Scene Mesh, a Prefab Mesh and a Model's
@@ -514,4 +524,104 @@ function assertInteractionTriggerGraphProtection(): void {
   );
   assert(JSON.stringify(documents) === before,
     "Interaction Trigger reference operations mutated their source documents");
+}
+
+/**
+ * A Node Graph that switches the sky to an image keeps that image. Deleting it
+ * used to leave the action pointing at nothing, and the published button did
+ * nothing. Unlinking puts the authored sky back, and the triggers' derived
+ * lists, in the Scene and in a Prefab, stop naming the image.
+ */
+function assertNodeGraphImageProtection(): void {
+  const documents = fixtureDocuments();
+  const graphId = "sky-switch-graph";
+  const extension = createDefaultKhrInteractivityExtension();
+  const graph = extension.graphs[0]!;
+  const swap = appendInteractivityOperation(
+    graph,
+    XRIFT_INTERACTION_OPERATIONS.setProperty,
+    { x: 0, y: 0 },
+  );
+  assert(
+    configureInteractivityTriggerAction(graph, swap, {
+      entityId: XRIFT_INTERACTION_SCENE_ENTITY_ID,
+      componentId: "",
+      targetKind: "scene",
+      property: "skyboxImage",
+    }) && setInteractivityTriggerActionAsset(graph, swap, TEXTURE_ID),
+    "the fixture could not point a sky action at the Texture",
+  );
+  documents.assets.assets[graphId] = {
+    id: graphId,
+    name: "Sky Switch",
+    kind: "interactivity",
+    status: "ready",
+    source: { kind: "document" },
+    extensionName: "KHR_interactivity",
+    specStatus: "release-candidate-2026-07-16",
+    extension,
+  } as InteractivityAsset;
+  const trigger = (id: string): InteractionTriggerComponent => ({
+    id,
+    type: "interaction-trigger",
+    enabled: true,
+    interactivityAssetId: graphId,
+    entityReferences: [],
+    assetReferences: [TEXTURE_ID],
+  });
+  documents.scene.entities["mesh-entity"].components.push(trigger("sky-trigger"));
+  documents.prefabs["prefab-1"].entities["prefab-entity"].components.push(
+    trigger("prefab-sky-trigger"),
+  );
+  const before = JSON.stringify(documents);
+
+  const analysis = analyzeAssetDeletion(documents, TEXTURE_ID);
+  const graphRows = analysis.references.filter(
+    (reference) => reference.kind === "interactivity-asset",
+  );
+  assert(
+    !analysis.canDelete &&
+      graphRows.length === 1 &&
+      graphRows[0]!.ownerId === graphId &&
+      graphRows[0]!.ownerName === "Sky Switch" &&
+      graphRows[0]!.detail === "Skybox Texture" &&
+      graphRows[0]!.detachEffect === "clear-slot",
+    `deleting an image a Node Graph switches to must list the graph once: ${JSON.stringify(graphRows)}`,
+  );
+  assert(assetReferenceKindLabel("interactivity-asset").includes("Node Graph"),
+    "the delete dialog must say a Node Graph uses the image");
+  // The trigger's list is derived from the graph, so it is not a second row.
+  assert(
+    !analysis.references.some((reference) => reference.ownerId === "mesh-entity" && reference.kind === "scene-interaction-trigger"),
+    "a trigger's derived Asset list must not show up as its own reference",
+  );
+
+  const detached = detachAssetReferences(documents, TEXTURE_ID, graphRows[0]);
+  const detachedGraph = detached.assets.assets[graphId];
+  assert(
+    detachedGraph?.kind === "interactivity" &&
+      readInteractivityTriggerActionAsset(detachedGraph.extension.graphs[0]!, swap) === "",
+    "unlinking must leave the sky action putting the authored image back",
+  );
+  const sceneTrigger = detached.scene.entities["mesh-entity"].components.find(
+    (component) => component.id === "sky-trigger",
+  );
+  const prefabTrigger = detached.prefabs["prefab-1"].entities["prefab-entity"].components.find(
+    (component) => component.id === "prefab-sky-trigger",
+  );
+  assert(
+    sceneTrigger?.type === "interaction-trigger" &&
+      sceneTrigger.assetReferences.length === 0 &&
+      prefabTrigger?.type === "interaction-trigger" &&
+      prefabTrigger.assetReferences.length === 0,
+    "unlinking must update the triggers' Asset lists in the Scene and in Prefabs",
+  );
+  assert(
+    !collectAssetReferences(detached, TEXTURE_ID).some(
+      (reference) => reference.kind === "interactivity-asset",
+    ),
+    "the graph must no longer hold the image after unlinking",
+  );
+  assert(JSON.stringify(documents) === before,
+    "Node Graph image operations mutated their source documents");
 }

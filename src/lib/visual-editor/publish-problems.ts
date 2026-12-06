@@ -48,6 +48,39 @@ export type PublishProblemReportContext = {
 /** Shown when a place's target cannot be found in the project any more. */
 export const MISSING_PLACE_NAME = "見つかりません";
 
+/** What a diagnostic says about its target, with names when they are known. */
+export type PublishProblemSource = {
+  severity: PublishProblemSeverity;
+  code: string;
+  message: string;
+  entityId?: string;
+  componentId?: string;
+  assetId?: string;
+  fieldPath?: string;
+  /** Names resolved against the documents, when the caller had them. */
+  places?: PublishProblemPlace[];
+};
+
+/**
+ * A diagnostic as a problem. Without resolved names the IDs stand in, so a
+ * list never loses an entry because its target could not be named.
+ */
+export function publishProblemFromDiagnostic(
+  diagnostic: PublishProblemSource,
+): PublishProblem {
+  return {
+    severity: diagnostic.severity,
+    code: diagnostic.code,
+    message: diagnostic.message,
+    places: diagnostic.places ?? [
+      ...(diagnostic.entityId ? [{ label: "Entity", name: diagnostic.entityId }] : []),
+      ...(diagnostic.componentId ? [{ label: "Component", name: diagnostic.componentId }] : []),
+      ...(diagnostic.assetId ? [{ label: "Asset", name: diagnostic.assetId }] : []),
+    ],
+    ...(diagnostic.fieldPath ? { fieldPath: diagnostic.fieldPath } : {}),
+  };
+}
+
 /** Blocking problems first, keeping the compiler's order within each group. */
 export function sortPublishProblems(
   problems: readonly PublishProblem[],

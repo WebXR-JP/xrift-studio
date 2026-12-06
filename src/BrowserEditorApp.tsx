@@ -368,11 +368,9 @@ export default function BrowserEditorApp() {
             setThumbnailCaptureRequest((current) => current + 1);
           }}
           onClose={() => setWebUploadBundle(null)}
-          onExport={() => {
-            const bundle = webUploadBundle;
-            setWebUploadBundle(null);
-            void exportBrowserProject(bundle);
-          }}
+          // The export dialog opens above this one, so the author can save a
+          // file before or after uploading without leaving the publish screen.
+          onExport={() => { void exportBrowserProject(webUploadBundle); }}
           onUploaded={recordBrowserPublication}
         /> : null}
         {transferControls}

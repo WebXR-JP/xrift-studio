@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from "react";
-import { ExternalLink, Eye, EyeOff, Upload } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Download, ExternalLink, Eye, EyeOff, Upload } from "lucide-react";
 import { imageDataUrlToPng } from "../lib/project-thumbnail";
 import { readBrowserFile, readBrowserUploadAttempt, writeBrowserUploadAttempt, clearBrowserUploadAttempt, type BrowserUploadAttempt } from "../lib/browser-project-storage";
 import { tauri } from "../lib/tauri";
@@ -10,7 +10,15 @@ import {
 } from "../lib/visual-editor/browser-api-key";
 import type { PrototypeVisualProject } from "../lib/visual-editor/prototype-project";
 import type { XriftUploadResult } from "../lib/visual-editor/publish";
-import { readPublishProblems, type PublishProblem } from "../lib/visual-editor/publish-problems";
+import {
+  formatPublishProblemReport,
+  publishProblemFromDiagnostic,
+  readPublishProblems,
+  sortPublishProblems,
+  type PublishProblem,
+} from "../lib/visual-editor/publish-problems";
+import type { PublishReviewRequest } from "../lib/visual-editor/publish-review";
+import { usePublishReview } from "../lib/visual-editor/use-publish-review";
 import { PublishProblemList } from "./PublishProblemList";
 
 type WebUploadState =
@@ -42,7 +50,7 @@ function uploadedContentId(result: XriftUploadResult): string {
 }
 
 /** One publish attempt. The API key lives only in this mounted dialog. */
-export function WebUploadDialog({ bundle, projectPath, thumbnailRefreshKey, thumbnailCaptureBusy, thumbnailCaptureError, onCaptureThumbnail, onClose, onUploaded }: {
+export function WebUploadDialog({ bundle, projectPath, thumbnailRefreshKey, thumbnailCaptureBusy, thumbnailCaptureError, onCaptureThumbnail, onClose, onExport, onUploaded }: {
   bundle: PrototypeVisualProject;
   projectPath: string;
   thumbnailRefreshKey: number;
@@ -81,6 +89,33 @@ export function WebUploadDialog({ bundle, projectPath, thumbnailRefreshKey, thum
   const complete = metadataReady(bundle);
   const sampleMetadata = hasSampleMetadata(bundle);
   const targetId = (isWorld ? bundle.project.lastPublication?.worldId : bundle.project.lastPublication?.itemId) ?? bundle.project.lastPublication?.contentId;
+  // The check the upload runs, started as the dialog opens so the author sees
+  // what will not work before entering a key. The upload checks again on its
+  // own; a failed or unfinished check here never blocks it.
+  const reviewRequest = useMemo<PublishReviewRequest>(
+    () => ({ bundle, scriptSources: {}, outputMode: "classic-runtime" }),
+    [bundle],
+  );
+  const review = usePublishReview(reviewRequest);
+  const precheck = useMemo(() => {
+    if (!review.result) return null;
+    const problems = sortPublishProblems(
+      review.result.diagnostics.map(publishProblemFromDiagnostic),
+    );
+    return {
+      problems,
+      report: formatPublishProblemReport(problems, {
+        projectTitle: bundle.project.metadata.title,
+        projectKind: kind,
+        channel: "browser",
+        compilerVersion: review.result.compilerVersion,
+      }),
+      // The upload names this one itself; a list would only repeat it.
+      hasScripts: problems.some((problem) => problem.code === "script-unsupported-runtime-output"),
+      blocking: problems.some((problem) => problem.severity === "blocking"),
+    };
+  }, [review.result, bundle, kind]);
+  const precheckBlocks = precheck?.blocking ?? false;
 
   useEffect(() => {
     dialog.current?.showModal();
@@ -372,6 +407,21 @@ export function WebUploadDialog({ bundle, projectPath, thumbnailRefreshKey, thum
           {credentialMessage ? <p role="status" className="text-xs text-zinc-600">{credentialMessage}</p> : null}
         </section>
         <p className="text-xs leading-relaxed text-zinc-500">スクリプトを含む作品はデスクトップ版から公開してください。</p>
+        <section aria-label="公開前のチェック" className="space-y-2 border-t border-zinc-200 pt-4">
+          <p className="text-xs font-semibold text-zinc-700">公開前のチェック</p>
+          {review.checking ? <p role="status" className="text-xs text-zinc-500">作品をチェックしています…</p> : null}
+          {review.failed ? <p className="text-xs leading-relaxed text-zinc-500">チェックを完了できませんでした。アップロード時にもう一度確認します。</p> : null}
+          {precheck?.hasScripts ? <p role="alert" className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-xs leading-relaxed text-rose-700">スクリプトを含む作品はブラウザ版から公開できません。デスクトップ版から公開してください。</p> : null}
+          {precheck && !precheck.hasScripts && precheck.problems.length === 0 ? <p className="text-xs text-zinc-600">問題は見つかりませんでした。</p> : null}
+          {precheck && !precheck.hasScripts && precheck.problems.length > 0 && !(state.phase === "failed" && state.problems?.length)
+            ? <PublishProblemList key={precheck.report} problems={precheck.problems} report={precheck.report} />
+            : null}
+        </section>
+        <section aria-label="作品ファイルの保存" className="space-y-2 rounded-lg border border-sky-200 bg-sky-50 p-3 text-xs leading-relaxed text-sky-950">
+          <p className="font-semibold">作品をファイルにも保存しておきましょう</p>
+          <p>ブラウザ版の作品は、このブラウザの中に保存されています。ブラウザのデータを消去すると作品も消えてしまうため、アップロードの前後に.xriftstudioファイルとして書き出して、手元に保存してください。</p>
+          <button type="button" onClick={onExport} disabled={running} className="preview-button preview-button-light min-h-10 text-xs disabled:opacity-50"><Download size={13} aria-hidden="true" />プロジェクトを書き出す</button>
+        </section>
       </> : null}
       {running ? <div role="status" className="space-y-2">
         <p className="text-sm font-semibold">{state.label}</p>
@@ -388,6 +438,11 @@ export function WebUploadDialog({ bundle, projectPath, thumbnailRefreshKey, thum
           <button type="button" onClick={() => void saveCredential()} disabled={credentialBusy} className="preview-button preview-button-light min-h-10 text-xs disabled:opacity-50">{credentialAction === "save" ? "保存を依頼中…" : credentialSaveRequested ? "保存をもう一度依頼" : "APIキーをブラウザに保存"}</button>
         </div> : null}
         {credentialMessage ? <p role="status" className="text-xs text-zinc-600">{credentialMessage}</p> : null}
+        <section aria-label="作品ファイルの保存" className="space-y-2 rounded-lg border border-sky-200 bg-sky-50 p-3 text-xs leading-relaxed text-sky-950">
+          <p className="font-semibold">作品を.xriftstudioファイルに書き出してください</p>
+          <p>作業が終わったら、作品をファイルに書き出して手元に保存しておきましょう。ブラウザのデータを消去すると、このブラウザに保存された作品は消えてしまいます。</p>
+          <button type="button" onClick={onExport} className="preview-button preview-button-primary min-h-10 text-xs"><Download size={13} aria-hidden="true" />プロジェクトを書き出す</button>
+        </section>
         <p className="text-xs text-zinc-500">この画面を閉じると制作画面に戻ります。</p>
         <a className="preview-button preview-button-light inline-flex min-h-10 text-xs" href={resultsUrl} target="_blank" rel="noreferrer">{resultsLabel} <ExternalLink size={13} aria-hidden="true" /></a>
       </div> : null}
@@ -402,7 +457,7 @@ export function WebUploadDialog({ bundle, projectPath, thumbnailRefreshKey, thum
       <button type="button" onClick={close} disabled={running || credentialBusy} className="preview-button preview-button-light min-h-11 disabled:opacity-50">{state.phase === "done" || complete ? "閉じる" : "編集に戻る"}</button>
       {state.phase === "save-failed" ? <button type="button" onClick={() => void retrySavingResult(state.result)} className="preview-button preview-button-primary min-h-11">公開結果を保存し直す</button> : null}
       {state.phase === "needs-check" ? <button type="button" onClick={() => void releaseHeldAttempt()} className="preview-button preview-button-light min-h-11">未公開を確認して送信保留を解除</button> : null}
-      {state.phase === "review" || state.phase === "failed" ? <button type="button" onClick={() => void start()} disabled={attemptLoading} className="preview-button preview-button-primary min-h-11 disabled:opacity-50"><Upload size={15} aria-hidden="true" />{targetId ? `この${contentLabel}を更新` : `${contentLabel}をアップロード`}</button> : null}
+      {state.phase === "review" || state.phase === "failed" ? <button type="button" onClick={() => void start()} disabled={attemptLoading || precheckBlocks} className="preview-button preview-button-primary min-h-11 disabled:opacity-50"><Upload size={15} aria-hidden="true" />{targetId ? `この${contentLabel}を更新` : `${contentLabel}をアップロード`}</button> : null}
     </div>
   </dialog>;
 }

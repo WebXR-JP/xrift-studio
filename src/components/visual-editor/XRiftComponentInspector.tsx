@@ -18,6 +18,12 @@ import { tauri } from "../../lib/tauri";
 type Props = {
   component: XRiftComponent;
   readOnly: boolean;
+  /**
+   * The Entity has no children and nothing of its own to show. A Seat or an
+   * Interactable there has nothing a player can point at, and the publish
+   * leaves it out, so the card says so before the author gets that far.
+   */
+  nothingToHold?: boolean;
   onPropertyChange: (name: string, value: JsonValue | undefined) => void;
   onEnabledChange: (enabled: boolean) => void;
   onRemove: () => void;
@@ -31,6 +37,7 @@ const INPUT_CLASS =
 export function XRiftComponentInspector({
   component,
   readOnly,
+  nothingToHold = false,
   onPropertyChange,
   onEnabledChange,
   onRemove,
@@ -126,6 +133,12 @@ export function XRiftComponentInspector({
       </header>
 
       <div className="space-y-3 p-3">
+        {nothingToHold && component.enabled && definition.attachBehavior.childrenRequired ? (
+          <div className="rounded border border-amber-200 bg-amber-50 px-2.5 py-2 text-xs leading-4 text-amber-800">
+            <p className="font-medium">{definition.label}の対象になる見た目がありません</p>
+            <p className="mt-0.5">このままでは公開ワールドで使えません。このEntityにMesh Rendererを追加するか、見た目のあるEntityを子にしてください。</p>
+          </div>
+        ) : null}
         {component.schemaId === "xrift.item" ? (
           <div className="space-y-2 rounded border border-slate-200 bg-slate-50 p-2.5 text-xs text-slate-600">
             <p>公開時のItem一覧は自動生成します。読み込みに失敗したら、ログインとアイテムの利用権を確認して再試行してください。</p>

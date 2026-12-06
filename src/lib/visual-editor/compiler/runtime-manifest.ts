@@ -34,12 +34,26 @@ import { resolveRenderedTextFontId } from "../../../../packages/xrift-studio-run
 import { isXriftExtrudeProfile } from "../../../../packages/xrift-studio-runtime/src/extrude-profile";
 import { publishedSceneClassicShader } from "./classic-shader-publish";
 
-/** Reported by the classic pass for an enabled trigger whose graph is gone. */
+/**
+ * Reported by the classic pass for an enabled trigger whose graph is gone.
+ *
+ * It is a warning, not a reason to stop the publish: the trigger is left out
+ * and the rest of the world ships, which is also what Play shows, since a
+ * trigger without its graph runs nothing there either.
+ */
 export const INTERACTION_TRIGGER_GRAPH_MISSING_CODE = "interaction-trigger-asset-missing";
+
+/**
+ * Reported by the classic pass for a Seat or other official wrapper with
+ * nothing a player can point at. That pass leaves the wrapper out, and the
+ * runtime manifest leaves out the same one, so both publish paths ship the
+ * same world.
+ */
+export const XRIFT_WRAPPER_CHILDREN_REQUIRED_CODE = "xrift-wrapper-children-required";
 
 /** Both passes say the same thing: the Inspector shows such a graph as unset. */
 export const INTERACTION_TRIGGER_GRAPH_MISSING_MESSAGE =
-  "Interaction TriggerのNode Graphが見つかりません。Inspectorの「Node Graph」で選び直すか、このInteraction Triggerを削除してください";
+  "Interaction TriggerのNode Graphが見つからないため、公開ワールドではこのTriggerは動きません。Inspectorの「Node Graph」で選び直すか、このInteraction Triggerを削除してください";
 
 export function compileRuntimeManifest(
   documents: VisualCompilerDocuments,
@@ -190,7 +204,7 @@ function compileRuntimeEntity(
         );
         if (!reported) {
           diagnostics.push({
-            severity: "blocking",
+            severity: "warning",
             code: "runtime-interaction-trigger-graph-missing",
             message: INTERACTION_TRIGGER_GRAPH_MISSING_MESSAGE,
             sceneId,
@@ -224,6 +238,15 @@ function compileRuntimeEntity(
       continue;
     }
     if (component.type === "xrift-component") {
+      // The classic pass runs first on the same expanded Scene and has
+      // already left out, and warned about, a wrapper with nothing to hold.
+      const leftOut = diagnostics.some(
+        (diagnostic) =>
+          diagnostic.code === XRIFT_WRAPPER_CHILDREN_REQUIRED_CODE &&
+          diagnostic.entityId === entity.id &&
+          diagnostic.componentId === component.id,
+      );
+      if (leftOut) continue;
       appendRuntimeAdapterDiagnostic(
         diagnostics,
         component.type,

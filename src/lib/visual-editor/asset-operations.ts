@@ -3,9 +3,17 @@ import {
   moveAssetFolder,
   moveAssetToFolder,
   type AssetManifest,
+  type InteractivityAsset,
   type ParticleAsset,
   type SceneAsset,
 } from "./asset-manifest";
+import { syncInteractionTriggerReferences } from "./interaction-trigger-targets";
+import {
+  collectXriftInteractionActions,
+  getXriftInteractionProperty,
+  readInteractivityTriggerActionAsset,
+  setInteractivityTriggerActionAsset,
+} from "./interactivity-graph";
 import type { PrefabDocument } from "./prefab-document";
 import type {
   RegisteredSceneComponent,
@@ -23,7 +31,8 @@ export type AssetReferenceKind =
   | "material-texture"
   | "model-material"
   | "particle-material"
-  | "particle-texture";
+  | "particle-texture"
+  | "interactivity-asset";
 
 /** What unlinking one reference does to the owner it is stored on. */
 export type AssetReferenceDetachEffect = "clear-slot" | "remove-component";
@@ -118,6 +127,7 @@ const ASSET_REFERENCE_LABELS: Record<AssetReferenceKind, string> = {
   "model-material": "モデルの既定マテリアルスロット",
   "particle-material": "パーティクルのマテリアル",
   "particle-texture": "パーティクルのテクスチャ",
+  "interactivity-asset": "Node Graphで差し替える画像",
   "prefab-geometry": "プレハブ内メッシュの形状",
   "prefab-material": "プレハブ内メッシュのマテリアルスロット",
   "prefab-particle": "プレハブ内のパーティクルの放出",
@@ -255,13 +265,25 @@ export function detachAssetReferences(
     };
   }
 
-  return {
-    assets: { ...documents.assets, assets: nextAssetEntries },
-    scene: { ...documents.scene, entities: nextEntities },
-    prefabs: { ...documents.prefabs, ...rewrittenPrefabs },
-    detached,
-    changed: true,
+  const assets = { ...documents.assets, assets: nextAssetEntries };
+  let scene: SceneDocument = { ...documents.scene, entities: nextEntities };
+  let prefabs: Record<string, PrefabDocument> = {
+    ...documents.prefabs,
+    ...rewrittenPrefabs,
   };
+  if (detached.some((reference) => reference.kind === "interactivity-asset")) {
+    // Each trigger lists the Assets its graph reaches, and the graph just
+    // stopped naming one. Deriving the lists again keeps a stale id from
+    // reaching the compiler after the image is deleted.
+    scene = syncInteractionTriggerReferences(scene, assets);
+    prefabs = Object.fromEntries(
+      Object.entries(prefabs).map(([prefabId, prefab]) => [
+        prefabId,
+        syncInteractionTriggerReferences(prefab, assets),
+      ]),
+    );
+  }
+  return { assets, scene, prefabs, detached, changed: true };
 }
 
 export function analyzeAssetDeletion(
@@ -889,7 +911,66 @@ function describeAssetOwnedReferences(
     return matches;
   }
 
+  if (asset.kind === "interactivity") {
+    return describeNodeGraphAssetReferences(asset, assetId);
+  }
+
   return [];
+}
+
+/**
+ * Node Graph actions that point a property at the Asset: today, the Skybox
+ * Texture a button switches the sky to.
+ *
+ * The graph owns that choice; each trigger's `assetReferences` is derived from
+ * it. Deleting the image used to leave the action pointing at nothing, and the
+ * published button silently did nothing. Nodes that name the Asset for the
+ * same property read as one row, the way a material slot stored twice does.
+ * Unlinking empties the action's Asset, which the runtime reads as putting the
+ * authored image back, so the action stays complete.
+ */
+function describeNodeGraphAssetReferences(
+  asset: InteractivityAsset,
+  assetId: string,
+): AssetOwnedReferenceMatch[] {
+  const graphs = Array.isArray(asset.extension?.graphs)
+    ? asset.extension.graphs
+    : [];
+  const nodesByProperty = new Map<
+    string,
+    Array<{ graphIndex: number; nodeIndex: number }>
+  >();
+  graphs.forEach((graph, graphIndex) => {
+    // One graph at a time, so each node index stays tied to its own graph.
+    for (const action of collectXriftInteractionActions({ graphs: [graph] })) {
+      if (action.value?.kind !== "asset" || action.value.value !== assetId) {
+        continue;
+      }
+      const label =
+        getXriftInteractionProperty(action.target, action.property)?.label ??
+        action.property;
+      nodesByProperty.set(label, [
+        ...(nodesByProperty.get(label) ?? []),
+        { graphIndex, nodeIndex: action.nodeIndex },
+      ]);
+    }
+  });
+  return [...nodesByProperty].map(([detail, nodes]) => ({
+    kind: "interactivity-asset" as const,
+    detail,
+    detachEffect: "clear-slot" as const,
+    detach: (current: SceneAsset) => {
+      if (current.kind !== "interactivity") return current;
+      const extension = structuredCloneJson(current.extension);
+      for (const { graphIndex, nodeIndex } of nodes) {
+        const graph = extension.graphs?.[graphIndex];
+        if (graph && readInteractivityTriggerActionAsset(graph, nodeIndex) === assetId) {
+          setInteractivityTriggerActionAsset(graph, nodeIndex, "");
+        }
+      }
+      return { ...current, extension };
+    },
+  }));
 }
 
 function detachParticleRendererAsset(

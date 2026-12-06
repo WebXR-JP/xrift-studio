@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Copy } from "lucide-react";
 import {
   formatPublishProblemPlaces,
@@ -6,14 +6,17 @@ import {
 } from "../lib/visual-editor/publish-problems";
 
 /**
- * The problems that stopped a browser publish, listed where the author can
- * read them and copied as one block of text for a report.
+ * The problems a browser publish found, listed where the author can read them
+ * and copied as one block of text for a report.
  *
  * The list shows the names the Hierarchy and Inspector use. The copied text
  * adds IDs and diagnostic codes, which the author never needs to read but
  * whoever answers the report does. When the clipboard is unavailable the same
  * text appears in a field the author can select by hand, so a report never
  * depends on clipboard permission.
+ *
+ * A list of warnings alone says so: those do not stop the upload, and the
+ * author decides whether to fix them first.
  */
 export function PublishProblemList({
   problems,
@@ -24,6 +27,7 @@ export function PublishProblemList({
 }) {
   const [copyState, setCopyState] = useState<"idle" | "copied" | "failed">("idle");
   const fallbackField = useRef<HTMLTextAreaElement>(null);
+  const titleId = useId();
   const blockingCount = problems.filter((problem) => problem.severity === "blocking").length;
   const warningCount = problems.length - blockingCount;
 
@@ -40,10 +44,12 @@ export function PublishProblemList({
     }
   };
 
-  return <section aria-labelledby="publish-problem-list-title" className="space-y-2">
+  return <section aria-labelledby={titleId} className="space-y-2">
     <div className="flex flex-wrap items-center justify-between gap-2">
-      <h3 id="publish-problem-list-title" className="text-xs font-semibold text-zinc-700">
-        問題の一覧（変換できない問題 {blockingCount}件{warningCount > 0 ? `・注意 ${warningCount}件` : ""}）
+      <h3 id={titleId} className="text-xs font-semibold text-zinc-700">
+        {blockingCount > 0
+          ? `問題の一覧（変換できない問題 ${blockingCount}件${warningCount > 0 ? `・注意 ${warningCount}件` : ""}）`
+          : `注意の一覧（${warningCount}件）`}
       </h3>
       <button type="button" onClick={() => void copyReport()} className="preview-button preview-button-light min-h-10 text-xs">
         <Copy size={13} aria-hidden="true" />
@@ -64,6 +70,11 @@ export function PublishProblemList({
       <p role="alert" className="text-xs text-rose-700">自動でコピーできませんでした。下の枠内のテキストを選択してコピーしてください。</p>
       <textarea ref={fallbackField} readOnly value={report} rows={6} aria-label="コピー用の問題の内容" className="w-full rounded-md border border-zinc-300 bg-white p-2 font-mono text-[11px] leading-5 text-zinc-800" />
     </div> : null}
-    <p className="text-xs leading-relaxed text-zinc-500">この画面を閉じてHierarchyで該当するEntityを選び、Inspectorで修正してから、もう一度送信してください。直し方が分からないときは、コピーした内容を添えて報告してください。</p>
+    <p className="text-xs leading-relaxed text-zinc-500">
+      {blockingCount > 0
+        ? "この画面を閉じてHierarchyで該当するEntityを選び、Inspectorで修正してから、もう一度送信してください。"
+        : "注意があってもアップロードできます。直す場合は、この画面を閉じてHierarchyで該当するEntityを選び、Inspectorで修正してください。"}
+      直し方が分からないときは、コピーした内容を添えて報告してください。
+    </p>
   </section>;
 }

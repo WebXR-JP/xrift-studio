@@ -5287,6 +5287,19 @@ function EntityInspector({
   const addComponentSearchInputRef = useRef<HTMLInputElement>(null);
   const [scaleLinked, setScaleLinked] = useState<boolean>(DEFAULT_SCALE_LINKED);
   const registeredComponents = entity.components as RegisteredSceneComponent[];
+  // Only the plainest case: no children and nothing of the Entity's own but
+  // official wrappers and physics. The publish check gives the full answer;
+  // this early hint must never warn about an Entity that does hold something.
+  const nothingToHold =
+    entity.children.length === 0 &&
+    registeredComponents.every(
+      (component) =>
+        component.type === "transform" ||
+        component.type === "collider" ||
+        component.type === "rigid-body" ||
+        (component.type === "xrift-component" &&
+          getXriftComponentDefinition(component.schemaId)?.attachBehavior.kind === "wrapper"),
+    );
   const liveRuntimeTuning = readOnly && playMode;
   const searchingComponents = addComponentSearchQuery.trim().length > 0;
   const matchesComponentSearch = (...values: Array<string | undefined>) =>
@@ -5748,6 +5761,7 @@ function EntityInspector({
             key={component.id}
             component={component}
             readOnly={readOnly && !liveRuntimeTuning}
+            nothingToHold={nothingToHold}
             onPropertyChange={(name: string, value: JsonValue | undefined) =>
               onUpdateXriftComponent(component.id, {
                 properties: { [name]: value },

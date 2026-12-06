@@ -1,6 +1,11 @@
 import { compileVisualProject } from "./compiler/compile";
 import { PublishModelTransformError } from "./compiler/download-plan";
-import type { CompilerDiagnostic, VisualCompilerDocuments } from "./compiler/types";
+import {
+  VISUAL_COMPILER_VERSION,
+  type CompilerDiagnostic,
+  type VisualCompilerDocuments,
+  type VisualCompilerOptions,
+} from "./compiler/types";
 import { describeCompilerDiagnostics } from "./publish-problem-locations";
 import type { PublishProblemPlace } from "./publish-problems";
 import type { PrototypeVisualProject } from "./prototype-project";
@@ -9,6 +14,11 @@ import { estimateWorldVram } from "./vram-estimate";
 export type PublishReviewRequest = {
   bundle: PrototypeVisualProject;
   scriptSources: Readonly<Record<string, string>>;
+  /**
+   * The output the publish will build. The browser uploads Runtime JSON and
+   * checks for it; the desktop default is the Classic JSX it builds locally.
+   */
+  outputMode?: VisualCompilerOptions["outputMode"];
 };
 
 /** A review diagnostic with the names the editor shows for its target. */
@@ -29,7 +39,10 @@ function reviewDocuments({ bundle, scriptSources }: PublishReviewRequest): Visua
 export function analyzePublishReview(request: PublishReviewRequest) {
   let diagnostics: CompilerDiagnostic[];
   try {
-    diagnostics = compileVisualProject(reviewDocuments(request)).diagnostics;
+    diagnostics = compileVisualProject(
+      reviewDocuments(request),
+      request.outputMode ? { outputMode: request.outputMode } : {},
+    ).diagnostics;
   } catch (error) {
     if (!(error instanceof PublishModelTransformError)) throw error;
     // Keep the actionable setting error in the normal review UI. The worker's
@@ -45,6 +58,8 @@ export function analyzePublishReview(request: PublishReviewRequest) {
   return {
     diagnostics,
     vramEstimate: estimateWorldVram(request.bundle),
+    /** For the copied report, which says which compiler found the problems. */
+    compilerVersion: VISUAL_COMPILER_VERSION,
   };
 }
 

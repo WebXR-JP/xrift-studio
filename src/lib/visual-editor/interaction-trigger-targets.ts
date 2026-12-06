@@ -252,11 +252,16 @@ export function collectInteractionTriggerTargets(
  * It reads every action node rather than walking forward from
  * `xrift/onInteract`: a graph that starts itself, or one behind
  * `event/receive`, still needs the Assets it names to be published.
+ *
+ * A Prefab's Entities hold triggers too, so anything with `entities` can be
+ * passed; the same object comes back when nothing changed.
  */
-export function syncInteractionTriggerReferences(
-  scene: SceneDocument,
+export function syncInteractionTriggerReferences<
+  T extends Pick<SceneDocument, "entities">,
+>(
+  scene: T,
   assets: AssetManifest,
-): SceneDocument {
+): T {
   let changed = false;
   const entities = Object.fromEntries(
     Object.entries(scene.entities).map(([entityId, entity]) => {

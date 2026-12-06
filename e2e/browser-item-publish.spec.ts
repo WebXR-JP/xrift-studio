@@ -72,7 +72,7 @@ async function openUpload(page: Page) {
   return dialog;
 }
 
-async function openSeededItem(page: Page, mode: "shader" | "script" | "unconvertible") {
+async function openSeededItem(page: Page, mode: "shader" | "script" | "unconvertible" | "warning") {
   await page.goto("/e2e.html?scenario=ready");
   const name = await page.evaluate(async mode => {
     const fixtureUrl = "/e2e/browser-item-publish.fixture.ts";
@@ -177,30 +177,29 @@ test("スクリプトを含むItemは送信前にデスクトップ版を案内�
   const fixture = await publicationApi(page);
   await openSeededItem(page, "script");
   const dialog = await openUpload(page);
-  await dialog.getByLabel("XRift APIキー", { exact: true }).fill(token);
-  await dialog.getByRole("button", { name: "アイテムをアップロード", exact: true }).click();
+  // The check that runs as the dialog opens says so before a key is entered.
   await expect(dialog.getByRole("alert")).toContainText("スクリプトを含む作品はブラウザ版から公開できません。デスクトップ版から公開してください。", uploadOutcome);
+  await expect(dialog.getByRole("button", { name: "アイテムをアップロード", exact: true })).toBeDisabled();
   expect(fixture.calls).toEqual([]);
   expect(fixture.files.size).toBe(0);
   await dialog.getByRole("button", { name: "閉じる", exact: true }).click();
   await expect(page.getByRole("tree", { name: "シーンのEntity階層" })).toBeVisible();
 });
 
-test("変換できない問題は場所の名前と一緒に一覧にし、報告用にコピーできる", async ({ page, context }, testInfo) => {
+test("公開前のチェックで変換できない問題を場所の名前と一緒に一覧にし、報告用にコピーできる", async ({ page, context }, testInfo) => {
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   const fixture = await publicationApi(page);
   await openSeededItem(page, "unconvertible");
   const dialog = await openUpload(page);
-  await dialog.getByLabel("XRift APIキー", { exact: true }).fill(token);
-  await dialog.getByRole("button", { name: "アイテムをアップロード", exact: true }).click();
-  await expect(dialog.getByRole("alert")).toContainText("変換できない原因となる問題が1件あります。", uploadOutcome);
   const problems = dialog.getByRole("region", { name: /問題の一覧/ });
-  await expect(problems).toContainText("変換できない問題 1件");
-  await expect(problems).toContainText("Interaction TriggerのNode Graphが見つかりません。");
-  await expect(problems).toContainText("Component: Interaction Trigger");
+  await expect(problems).toContainText("変換できない問題 1件・注意 1件", uploadOutcome);
+  await expect(problems).toContainText("マテリアルが見つかりません");
+  await expect(problems).toContainText("Component: Mesh Renderer");
   await expect(problems).toContainText("Asset: 見つかりません");
+  await expect(problems).toContainText("Interaction TriggerのNode Graphが見つからないため、公開ワールドではこのTriggerは動きません。");
   // IDs are for the report, not for reading in the dialog.
   await expect(problems).not.toContainText("component-item-orphan-trigger");
+  await expect(dialog.getByRole("button", { name: "アイテムをアップロード", exact: true })).toBeDisabled();
 
   await problems.getByRole("button", { name: "問題の内容をコピー", exact: true }).click();
   await expect(problems.getByRole("button", { name: "コピーしました", exact: true })).toBeVisible();
@@ -208,12 +207,49 @@ test("変換できない問題は場所の名前と一緒に一覧にし、報�
   const report = await page.evaluate(() => navigator.clipboard.readText());
   expect(report).toContain("XRift Studio 公開チェックの結果");
   expect(report).toContain("公開方法: ブラウザ版");
+  expect(report).toContain("変換できない問題: 1件 / 注意: 1件");
+  expect(report).toContain("1. [変換できない問題] マテリアルが見つかりません");
+  expect(report).toContain("Asset: 見つかりません (asset-item-deleted-material)");
+  expect(report).toContain("コード: material-asset-missing");
   expect(report).toContain("Component: Interaction Trigger (component-item-orphan-trigger)");
-  expect(report).toContain("Asset: 見つかりません (asset-item-deleted-graph)");
   expect(report).toContain("コード: interaction-trigger-asset-missing");
-  expect(report).not.toContain(token);
   expect(fixture.calls).toEqual([]);
-  await expect(dialog.getByRole("button", { name: "アイテムをアップロード", exact: true })).toBeEnabled();
+});
+
+test("注意だけのItemは公開前に一覧を示してそのまま送信でき、前後に書き出しを案内する", async ({ page }, testInfo) => {
+  const fixture = await publicationApi(page);
+  await openSeededItem(page, "warning");
+  const dialog = await openUpload(page);
+  const notes = dialog.getByRole("region", { name: /注意の一覧/ });
+  await expect(notes).toContainText("注意の一覧（1件）", uploadOutcome);
+  await expect(notes).toContainText("Interaction TriggerのNode Graphが見つからないため、公開ワールドではこのTriggerは動きません。");
+  await expect(notes).toContainText("注意があってもアップロードできます。");
+
+  // Before the upload: the export opens above the publish dialog, which is
+  // still there once the export is closed.
+  const saveBefore = dialog.getByRole("region", { name: "作品ファイルの保存" });
+  await expect(saveBefore).toContainText("ブラウザのデータを消去すると作品も消えてしまうため");
+  await saveBefore.getByRole("button", { name: "プロジェクトを書き出す", exact: true }).click();
+  const exportDialog = page.getByRole("dialog", { name: "プロジェクトを書き出す", exact: true });
+  const download = exportDialog.getByRole("link", { name: "ダウンロード", exact: true });
+  await expect(download).toBeVisible();
+  const [file] = await Promise.all([page.waitForEvent("download"), download.click()]);
+  expect(file.suggestedFilename()).toMatch(/\.xriftstudio$/);
+  await exportDialog.getByRole("button", { name: "閉じる", exact: true }).click();
+  await expect(exportDialog).toBeHidden();
+  await expect(dialog).toBeVisible();
+
+  await dialog.getByLabel("XRift APIキー", { exact: true }).fill(token);
+  await dialog.getByRole("button", { name: "アイテムをアップロード", exact: true }).click();
+  await expect(dialog).toContainText("XRiftへのファイル送信が完了しました", uploadOutcome);
+  expect(fixture.calls).toContain("POST /api/public/v1/items");
+  expect(fixture.files.size).toBeGreaterThan(0);
+  // After the upload the dialog asks for a file of the finished work.
+  const saveAfter = dialog.getByRole("region", { name: "作品ファイルの保存" });
+  await expect(saveAfter).toContainText("作品を.xriftstudioファイルに書き出してください");
+  await dialog.screenshot({ path: testInfo.outputPath("upload-done-export.png") });
+  await saveAfter.getByRole("button", { name: "プロジェクトを書き出す", exact: true }).click();
+  await expect(exportDialog.getByRole("link", { name: "ダウンロード", exact: true })).toBeVisible();
 });
 
 for (const stage of ["urls", "complete"] as const) {

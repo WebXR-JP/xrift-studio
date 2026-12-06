@@ -24,7 +24,9 @@ const MAX_HIERARCHY_DEPTH = 64;
  * compiler expanded it before giving up on a name.
  *
  * The Entity is shown with its Hierarchy path, because two Entities called
- * "Seat" are common and the path is what tells them apart.
+ * "Seat" are common and the path is what tells them apart. A diagnostic that
+ * names only a Component, as the material checks do, is placed on the Entity
+ * that holds the Component.
  *
  * Returned in the order given, one problem per diagnostic, so a caller can
  * pair them up; sort with `sortPublishProblems` to list blocking ones first.
@@ -68,20 +70,25 @@ export function describeCompilerDiagnostics(
       const scene =
         documents.scenes[diagnostic.sceneId ?? documents.project.entrySceneId];
 
-      const found = diagnostic.entityId
-        ? findEntity(diagnostic.entityId, scene, prefab, expandedScene)
+      const entityId =
+        diagnostic.entityId ??
+        (diagnostic.componentId
+          ? findComponentOwnerId(diagnostic.componentId, scene, prefab, expandedScene)
+          : undefined);
+      const found = entityId
+        ? findEntity(entityId, scene, prefab, expandedScene)
         : null;
       // An Entity of the Prefab itself is read inside that Prefab, so the
       // Prefab comes first. A placed instance is an ordinary Scene Entity, and
       // the Prefab it places is only related information.
       if (prefabPlace && found?.inPrefab) places.push(prefabPlace);
-      if (diagnostic.entityId) {
+      if (entityId) {
         places.push({
           label: "Entity",
           name: found
             ? hierarchyPath(found.entity, found.entities)
             : MISSING_PLACE_NAME,
-          id: diagnostic.entityId,
+          id: entityId,
         });
       } else if (diagnostic.sceneId && !diagnostic.prefabId) {
         places.push({
@@ -144,6 +151,23 @@ function findEntity(
   return own && prefab
     ? { entity: own, entities: prefab.entities, inPrefab: true }
     : null;
+}
+
+/** The Entity holding a Component, looked up in the same order as Entities. */
+function findComponentOwnerId(
+  componentId: string,
+  scene: SceneDocument | undefined,
+  prefab: PrefabDocument | undefined,
+  expandedScene: (scene: SceneDocument) => SceneDocument,
+): string | undefined {
+  const owner = (entities: Readonly<Record<string, SceneEntity>>) =>
+    Object.values(entities).find((entity) =>
+      entity.components.some((component) => component.id === componentId),
+    )?.id;
+  return (
+    (scene ? owner(scene.entities) ?? owner(expandedScene(scene).entities) : undefined) ??
+    (prefab ? owner(prefab.entities) : undefined)
+  );
 }
 
 /** `Parent / Child / Entity`, as the Hierarchy nests it. */

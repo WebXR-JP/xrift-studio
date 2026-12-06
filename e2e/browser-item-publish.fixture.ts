@@ -9,17 +9,26 @@ import { GRABBABLE_USER_DATA_KEY } from "@xrift/world-components";
 import { createDevGrabStore } from "@xrift/world-components/dist/components/DevEnvironment/components/GrabSystem/store";
 
 /** Independent IndexedDB project using the same persistence codec as the editor. */
-export async function seedBrowserItem(mode: "shader" | "script" | "unconvertible") {
+export async function seedBrowserItem(mode: "shader" | "script" | "unconvertible" | "warning") {
   const bundle = createPrototypeProject("item", `Item ${mode}公開検証`);
   if (mode === "shader") {
     const material = bundle.assets.assets[BUILTIN_ASSET_IDS.material.violet];
     if (material?.kind !== "material") throw new Error("Item fixture Material missing");
     material.shader = { ...createDefaultCustomShader(), animatedTimeUniform: undefined,
       fragmentShader: "void main() { gl_FragColor = vec4(0.9, 0.12, 0.03, 1.0); }", uniforms: {} };
-  } else if (mode === "unconvertible") {
-    // A trigger whose Node Graph was deleted, which Asset deletion used to allow.
-    bundle.scene.entities["entity-item-object"]!.components.push(
+  } else if (mode === "unconvertible" || mode === "warning") {
+    const object = bundle.scene.entities["entity-item-object"]!;
+    // A trigger whose Node Graph was deleted, which Asset deletion used to
+    // allow. It runs nothing in Play either, so it is a warning, not a stop.
+    object.components.push(
       createInteractionTriggerComponent("component-item-orphan-trigger", "asset-item-deleted-graph")!);
+    if (mode === "unconvertible") {
+      // A material gone from the manifest still stops the upload.
+      const mesh = object.components.find((component) => component.type === "mesh");
+      if (mesh?.type !== "mesh") throw new Error("Item fixture Mesh missing");
+      mesh.materialBindings = mesh.materialBindings.map((binding) =>
+        ({ ...binding, materialAssetId: "asset-item-deleted-material" }));
+    }
   } else {
     const assetId = "asset-item-script-fixture";
     bundle.assets.assets[assetId] = { id: assetId, name: "Item Script", kind: "script", status: "ready",

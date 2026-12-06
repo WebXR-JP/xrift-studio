@@ -33,6 +33,7 @@ import {
 import { describeCompilerDiagnostics } from "./publish-problem-locations";
 import {
   formatPublishProblemReport,
+  publishProblemFromDiagnostic,
   sortPublishProblems,
   type PublishProblem,
   type PublishProblemChannel,
@@ -118,17 +119,7 @@ export class VisualCompilationError extends Error {
     const problems = sortPublishProblems(
       documents
         ? describeCompilerDiagnostics(result.diagnostics, documents)
-        : result.diagnostics.map((diagnostic) => ({
-            severity: diagnostic.severity,
-            code: diagnostic.code,
-            message: diagnostic.message,
-            places: [
-              ...(diagnostic.entityId ? [{ label: "Entity", name: diagnostic.entityId }] : []),
-              ...(diagnostic.componentId ? [{ label: "Component", name: diagnostic.componentId }] : []),
-              ...(diagnostic.assetId ? [{ label: "Asset", name: diagnostic.assetId }] : []),
-            ],
-            ...(diagnostic.fieldPath ? { fieldPath: diagnostic.fieldPath } : {}),
-          })),
+        : result.diagnostics.map(publishProblemFromDiagnostic),
     );
     const blockingCount = problems.filter(
       (problem) => problem.severity === "blocking",

@@ -202,6 +202,7 @@ import {
   compileRuntimeManifest,
   INTERACTION_TRIGGER_GRAPH_MISSING_CODE,
   INTERACTION_TRIGGER_GRAPH_MISSING_MESSAGE,
+  XRIFT_WRAPPER_CHILDREN_REQUIRED_CODE,
 } from "./runtime-manifest";
 import {
   publishedClassicShader,
@@ -280,6 +281,12 @@ type RenderedXriftWrapper = {
   componentId: string;
   importName: string;
   childrenRequired: boolean;
+  /**
+   * Adds the imports and declarations the wrapper's JSX uses. It runs only
+   * once the wrapper is emitted: an unused import fails the published world's
+   * `tsc`, and a wrapper with nothing to hold is left out.
+   */
+  register: () => void;
 };
 
 export function compileVisualProject(
@@ -1327,16 +1334,19 @@ function resolveInteractionTriggers(
     if (component.type !== "interaction-trigger" || !component.enabled) continue;
     const asset = context.assets.assets[component.interactivityAssetId];
     if (asset?.kind !== "interactivity") {
-      addDiagnostic(
-        context,
-        componentDiagnostic(
+      // The trigger is left out and the rest of the world publishes. Play runs
+      // nothing for a trigger without its graph either, so the author is told
+      // rather than stopped.
+      addDiagnostic(context, {
+        ...componentDiagnostic(
           entity,
           component.id,
           INTERACTION_TRIGGER_GRAPH_MISSING_CODE,
           INTERACTION_TRIGGER_GRAPH_MISSING_MESSAGE,
           component.interactivityAssetId || undefined,
         ),
-      );
+        severity: "warning",
+      });
       continue;
     }
     const programs = collectXriftInteractionPrograms(asset.extension);
@@ -2572,6 +2582,10 @@ function renderEntity(
       addDiagnostic(context, componentDiagnostic(entity, unknownComponent.id, "component-unsupported", `未対応のComponent種別です: ${unknownComponent.type}`));
     }
   }
+  // What a wrapper such as Seat can hold: the Entity's own content and its
+  // children. The colliders a Rigid Body adds beside them are not something a
+  // player can point at, so they do not count.
+  let holdsContent = localContent.length > 0 || scriptWrappers.length > 0;
   if (rigidBodyOwner) {
     const ownedContent = renderOwnedColliderContent(
       entity,
@@ -2601,7 +2615,10 @@ function renderEntity(
       depth + 1,
       rigidBodyOwner,
     );
-    if (rendered) localContent.push(rendered);
+    if (rendered) {
+      localContent.push(rendered);
+      holdsContent = true;
+    }
   }
 
   let children = localContent.join("\n");
@@ -2609,18 +2626,23 @@ function renderEntity(
     children = wrapper.replace(/\/>$/, `>\n${indent(children, 1)}\n</XriftScriptHost>`);
   }
   for (const wrapper of wrappers) {
-    if (wrapper.childrenRequired && !children.trim()) {
+    if (wrapper.childrenRequired && (!holdsContent || !children.trim())) {
+      // A Seat or Interactable with nothing inside has nothing a player can
+      // point at, in Play and in the published world alike. Leaving it out
+      // lets the rest of the world publish; the warning says what to add.
       addDiagnostic(context, {
-        severity: "blocking",
-        code: "xrift-wrapper-children-required",
+        severity: "warning",
+        code: XRIFT_WRAPPER_CHILDREN_REQUIRED_CODE,
         // The Entity's own Mesh Renderer counts as well as its children, so
         // the author is told both ways to give the wrapper something to hold.
-        message: `${wrapper.importName}の対象になる見た目がありません。このEntityにMesh Rendererを追加するか、見た目のあるEntityを子にしてください`,
+        message: `${wrapper.importName}の対象になる見た目がないため、公開ワールドではこの${wrapper.importName}を使えません。このEntityにMesh Rendererを追加するか、見た目のあるEntityを子にしてください`,
         sceneId: context.scene.sceneId,
         entityId: entity.id,
         componentId: wrapper.componentId,
       });
+      continue;
     }
+    wrapper.register();
     children = wrapper.jsx.replace(
       "{children}",
       `\n${indent(children, 1)}\n`,
@@ -6428,40 +6450,58 @@ function renderRegisteredXriftComponent(
     bindingOverrides,
   );
   compiled.diagnostics.forEach((diagnostic) => addDiagnostic(context, diagnostic));
-  // `emitXriftInteraction` is imported only once a registry callback actually
-  // takes the override. An Entity whose Trigger has no Interactable renders no
-  // `onInteract`, and an unused import fails the published world's `tsc`.
-  if (compiled.appliedBindingOverrides?.includes("onInteract")) {
-    context.extraImports.add(
-      'import { emitXriftInteraction } from "./xrift-studio/interaction-trigger-runtime";',
+  const register = () => {
+    // `emitXriftInteraction` is imported only once a registry callback actually
+    // takes the override. An Entity whose Trigger has no Interactable renders
+    // no `onInteract`, and an unused import fails the published world's `tsc`.
+    if (compiled.appliedBindingOverrides?.includes("onInteract")) {
+      context.extraImports.add(
+        'import { emitXriftInteraction } from "./xrift-studio/interaction-trigger-runtime";',
+      );
+    }
+    if (compiled.importName === "Interactable") {
+      context.extraImports.add('import { XriftInteractable as Interactable } from "./xrift-studio/interactable";');
+    } else if (compiled.importName) {
+      context.imports.add(compiled.importName);
+    }
+    compiled.reactValueImports.forEach((name) => context.reactValueImports.add(name));
+    compiled.reactTypeImports.forEach((name) => context.reactTypeImports.add(name));
+    compiled.supportDeclarations.forEach((declaration) =>
+      context.supportDeclarations.set(declaration.key, declaration.source),
     );
-  }
-  if (compiled.importName === "Interactable") {
-    context.extraImports.add('import { XriftInteractable as Interactable } from "./xrift-studio/interactable";');
-  } else if (compiled.importName) {
-    context.imports.add(compiled.importName);
-  }
-  compiled.reactValueImports.forEach((name) => context.reactValueImports.add(name));
-  compiled.reactTypeImports.forEach((name) => context.reactTypeImports.add(name));
-  compiled.supportDeclarations.forEach((declaration) =>
-    context.supportDeclarations.set(declaration.key, declaration.source),
-  );
-  if (compiled.mode === "leaf" && compiled.jsx) localContent.push(compiled.jsx);
+  };
   if (compiled.mode === "wrapper" && compiled.jsx) {
+    // Registered by `renderEntity` once it knows the wrapper has something to
+    // hold.
     wrappers.push({
       jsx: compiled.jsx,
       componentId: component.id,
       importName: compiled.importName ?? component.schemaId,
       childrenRequired:
         compiled.definition?.attachBehavior.childrenRequired ?? false,
+      register,
     });
+    return;
   }
+  register();
+  if (compiled.mode === "leaf" && compiled.jsx) localContent.push(compiled.jsx);
 }
 
 function diagnoseReferencedUnsupportedAssets(context: CompileContext): void {
   for (const assetId of [...context.referencedAssetIds].sort()) {
     const asset = context.assets.assets[assetId];
     if (!asset) {
+      // A Component that names a missing Asset has already said so, with the
+      // Entity it sits on. A second line without a place would count one
+      // deleted material as two problems.
+      if (
+        context.diagnostics.some(
+          (diagnostic) =>
+            diagnostic.severity === "blocking" && diagnostic.assetId === assetId,
+        )
+      ) {
+        continue;
+      }
       addDiagnostic(context, {
         severity: "blocking",
         code: "referenced-asset-missing",
