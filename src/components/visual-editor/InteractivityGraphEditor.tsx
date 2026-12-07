@@ -1124,6 +1124,18 @@ function InteractivityGraphEditorBody({
     setClipboard(entry);
   }, [graph, selectedNodeIndex]);
 
+  /** Copy, then delete: the node is gone only once the clipboard holds it. */
+  const handleCutNode = useCallback(() => {
+    if (readOnly || selectedNodeIndex === null) return;
+    const entry = readInteractivityNodeForCopy(graph, selectedNodeIndex);
+    if (!entry) return;
+    setClipboard(entry);
+    updateGraph((nextGraph) => {
+      removeNodesAndReindex(nextGraph, [selectedNodeIndex]);
+    });
+    setSelectedNodeIndex(null);
+  }, [graph, readOnly, selectedNodeIndex, updateGraph]);
+
   const handlePasteNode = useCallback(() => {
     if (readOnly || !clipboard) return;
     const created = graph.nodes?.length ?? 0;
@@ -1161,6 +1173,13 @@ function InteractivityGraphEditorBody({
         handleCopyNode();
         return;
       }
+      if (modifier && event.key.toLowerCase() === "x") {
+        // As with Ctrl+C, an empty selection leaves the key to the browser.
+        if (selectedNodeIndex === null) return;
+        event.preventDefault();
+        handleCutNode();
+        return;
+      }
       if (modifier && event.key.toLowerCase() === "v") {
         if (!clipboard) return;
         event.preventDefault();
@@ -1194,6 +1213,7 @@ function InteractivityGraphEditorBody({
     active,
     graphMenuOpen,
     handleCopyNode,
+    handleCutNode,
     handleDuplicateNode,
     handlePasteNode,
     clipboard,

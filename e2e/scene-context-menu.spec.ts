@@ -32,7 +32,7 @@ async function mountMenu(page: Page, options: { clipboardAvailable?: boolean; en
 
 test("Scene menu contains editing actions, not creation presets", async ({ page }) => {
   const menu = await mountMenu(page);
-  for (const label of ["コピー", "貼り付け", "反転して貼り付け", "複製", "名前を変更", "フォーカス", "削除"]) {
+  for (const label of ["切り取り", "コピー", "貼り付け", "反転して貼り付け", "複製", "名前を変更", "フォーカス", "削除"]) {
     await expect(menu.getByRole("menuitem", { name: label, exact: true })).toBeVisible();
   }
   await expect(menu).not.toContainText(/Create|メッシュ|Cube|光るキューブ|光るパネル/);
@@ -141,4 +141,51 @@ test("Real editor: copy, mirror paste, Undo and Redo keep the source and selecte
   await expect(scales[0]).toHaveValue(String(-Number(original[0])));
   await tree.getByText("Plane", { exact: true }).first().click();
   await expect(scales[0]).toHaveValue(original[0]);
+});
+
+test("Real editor: Ctrl+X cuts, Ctrl+D duplicates, and neither reaches the browser", async ({ page }) => {
+  await page.goto("/e2e.html?scenario=ready");
+  await page.getByRole("button", { name: /新規プロジェクト/ }).click();
+  await page.getByRole("button", { name: /ワールドをビジュアルで作る/ }).click();
+  await page.getByRole("radio", { name: /空のワールド|Blank/ }).click();
+  await page.getByLabel("プロジェクト名").fill("keyboard-cut");
+  await page.getByRole("button", { name: "作成して開く" }).click();
+  // The editor re-registers its listener as the selection changes, so the
+  // event is read after dispatch ends rather than from a listener's turn.
+  await page.evaluate(() => {
+    const log: KeyboardEvent[] = [];
+    (window as unknown as { __shortcutLog: typeof log }).__shortcutLog = log;
+    window.addEventListener("keydown", (event) => {
+      if (event.ctrlKey || event.metaKey) log.push(event);
+    }, true);
+  });
+  const lastKey = () => page.evaluate(() => {
+    const event = (window as unknown as { __shortcutLog: KeyboardEvent[] }).__shortcutLog.at(-1);
+    return event ? { key: event.key.toLowerCase(), prevented: event.defaultPrevented } : null;
+  });
+  const tree = page.getByRole("tree", { name: "シーンのEntity階層" });
+  await tree.getByText("Plane", { exact: true }).click();
+  const initialCount = await tree.getByRole("treeitem").count();
+
+  await page.keyboard.press("ControlOrMeta+d");
+  await expect(tree.getByRole("treeitem")).toHaveCount(initialCount + 1);
+  expect(await lastKey()).toEqual({ key: "d", prevented: true });
+
+  await page.keyboard.press("ControlOrMeta+x");
+  await expect(tree.getByRole("treeitem")).toHaveCount(initialCount);
+  await expect.poll(async () => page.getByRole("status").allTextContents()).toContainEqual(expect.stringContaining("切り取りました"));
+  expect(await lastKey()).toEqual({ key: "x", prevented: true });
+
+  // Nothing is selected now, so duplicating declines to run; the key must
+  // still not open the browser's bookmark dialog.
+  await page.keyboard.press("ControlOrMeta+d");
+  await expect(tree.getByRole("treeitem")).toHaveCount(initialCount);
+  expect(await lastKey()).toEqual({ key: "d", prevented: true });
+
+  await page.keyboard.press("ControlOrMeta+v");
+  await expect(tree.getByRole("treeitem")).toHaveCount(initialCount + 1);
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect(tree.getByRole("treeitem")).toHaveCount(initialCount);
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect(tree.getByRole("treeitem")).toHaveCount(initialCount + 1);
 });

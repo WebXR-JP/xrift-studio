@@ -153,6 +153,7 @@ export function SceneContextMenu(props: SceneContextMenuProps) {
         <p className="truncate px-2 py-1 text-[11px] font-semibold text-slate-500" title={entityName ?? undefined}>
           {selectionCount > 1 ? `${selectionCount}件のEntity` : entityName ?? "Entity"}
         </p>
+        {item("edit.cut", "切り取り", "cut", disabledReason)}
         {item("edit.copy", "コピー", "copy", disabledReason)}
       </> : null}
       {props.renderCreation ? <>

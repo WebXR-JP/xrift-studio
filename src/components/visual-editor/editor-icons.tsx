@@ -66,6 +66,7 @@ import {
   type LucideIcon,
   Maximize2,
   Minimize2,
+  Scissors,
 } from "lucide-react";
 import {
   getXriftComponentDefinition,
@@ -95,6 +96,7 @@ export const EDITOR_ICONS = {
   upload: UploadCloud,
   play: Play,
   stop: Square,
+  cut: Scissors,
   copy: Copy,
   paste: ClipboardPaste,
   duplicate: CopyPlus,
