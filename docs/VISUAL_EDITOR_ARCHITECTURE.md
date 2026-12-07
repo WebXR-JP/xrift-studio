@@ -214,6 +214,7 @@ Tauri 側のプロジェクト探索では、ルートに有効な `xrift-studio
 | `edit.rotate` | `Rotate3d` | 回転 | 回転ツール | `E` | 押下中 active |
 | `edit.scale` | `Scale3d` | 拡大縮小 | 拡大縮小ツール | `R` | 押下中 active |
 | `edit.focus` | `Focus` | 選択へフォーカス | 選択へフォーカス | `F` | neutral |
+| `edit.cut` | `Scissors` | 切り取り | 切り取り | `Ctrl/Cmd+X` | neutral |
 | `edit.copy` | `Copy` | コピー | コピー | `Ctrl/Cmd+C` | neutral |
 | `edit.paste` | `ClipboardPaste` | 貼り付け | 貼り付け | `Ctrl/Cmd+V` | neutral / 不可時 disabled |
 | `edit.duplicate` | `CopyPlus` | 複製 | 複製 | `Ctrl/Cmd+D` | neutral |

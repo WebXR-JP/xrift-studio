@@ -101,6 +101,7 @@ import {
   getXriftComponentDefinition,
   normalizeMaterialProperties,
   commandForKeyboardEvent,
+  shouldSuppressBrowserShortcut,
   copyEntityHierarchy,
   deleteEntityHierarchy,
   deleteAssetIfUnreferenced,
@@ -11779,6 +11780,22 @@ export function VisualEditorPrototype({
           if (!handleCopy(payload.entityId)) return false;
           hierarchyTransfer.copy(payload.entityId);
           return true;
+        case "edit.cut": {
+          if (!payload.entityId && assetSelection) return false;
+          if (importBusy || editorMode !== "edit") return false;
+          // Copy into this window's clipboard first: deleting before the copy
+          // succeeds would lose the Entity. The cross-window clipboard is not
+          // used here because it reads the Scene after the Entity is gone.
+          if (!handleCopy(payload.entityId)) return false;
+          const clipboard = clipboardRef.current;
+          handleDelete(payload.entityId);
+          if (clipboard) {
+            setNotice(clipboard.rootEntityIds.length === 1
+              ? `「${clipboard.scene.entities[clipboard.rootEntityIds[0]]?.name ?? "Entity"}」を切り取りました`
+              : `${clipboard.rootEntityIds.length}件のEntityを切り取りました`);
+          }
+          return true;
+        }
         case "edit.paste":
           // The context menu is an explicit Scene action, even when Assets
           // was the last focused panel. Keyboard paste still respects Assets.
@@ -12043,6 +12060,17 @@ export function VisualEditorPrototype({
 
   useEffect(() => {
     const handleShortcut = (event: KeyboardEvent) => {
+      const command = commandForKeyboardEvent(event, resolvedCommands);
+      const suppressBrowserShortcut = (
+        matched: typeof command = command,
+      ) => {
+        if (
+          !event.defaultPrevented &&
+          shouldSuppressBrowserShortcut(event, matched)
+        ) {
+          event.preventDefault();
+        }
+      };
       if (
         deleteDialog ||
         pendingMaterialAssignment ||
@@ -12054,12 +12082,19 @@ export function VisualEditorPrototype({
         (interactivityEditorAssetId !== null && graphTabActive) ||
         (scriptEditor.state.openAssetId !== null && scriptTabActive)
       ) {
+        // The editor's command is not run here, but Ctrl/Cmd+D must still
+        // not open the browser's bookmark dialog over the dialog or tab.
+        suppressBrowserShortcut(null);
         return;
       }
-      if (event.repeat) return;
-      const command = commandForKeyboardEvent(event, resolvedCommands);
-      if (!command) return;
+      // Holding a key repeats the browser action, not the command: a held
+      // Ctrl+D would otherwise duplicate once and then open the bookmark.
+      if (event.repeat || !command) {
+        suppressBrowserShortcut();
+        return;
+      }
       if (executeCommand(command.id)) event.preventDefault();
+      else suppressBrowserShortcut();
     };
     window.addEventListener("keydown", handleShortcut);
     return () => window.removeEventListener("keydown", handleShortcut);

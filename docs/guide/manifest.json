@@ -442,10 +442,12 @@
     {
       "slug": "objects",
       "title": "配置・移動・整理する",
-      "description": "Entityを配置し、位置、回転、大きさを調整できます。複製、コピー、親子関係、削除の操作も説明します。",
+      "description": "Entityを配置し、位置、回転、大きさを調整できます。複製、コピー、切り取り、親子関係、削除の操作も説明します。",
       "group": "basics",
       "file": "objects.md",
-      "keywords": "移動 回転 大きさ 拡大 縮小 複製 削除 親子 Transform Entity Item Item ID Placement ID world.items アイテム",
+      "keywords": "移動 回転 大きさ 拡大 縮小 複製 コピー 切り取り 貼り付け 削除 親子 Transform Entity Item Item ID Placement ID world.items アイテム",
+      "reviewedVersion": "1.0.22",
+      "reviewedOn": "2026-12-07",
       "related": [
         "assets",
         "prefabs",
@@ -825,10 +827,12 @@
     {
       "slug": "shortcuts",
       "title": "よく使うショートカット",
-      "description": "保存、取り消し、視点合わせ、Playのキーを確認できます。",
+      "description": "保存、取り消し、コピー・切り取り・複製、視点合わせ、Playのキーを確認できます。",
       "group": "support",
       "file": "shortcuts.md",
-      "keywords": "ショートカット キーボード Ctrl Cmd F6 F 保存 取り消し",
+      "keywords": "ショートカット キーボード Ctrl Cmd F6 F 保存 取り消し コピー 切り取り 貼り付け 複製 Ctrl+C Ctrl+X Ctrl+V Ctrl+D",
+      "reviewedVersion": "1.0.22",
+      "reviewedOn": "2026-12-07",
       "related": [
         "editor-basics",
         "play-mode"
