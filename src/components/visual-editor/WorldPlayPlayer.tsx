@@ -3,6 +3,7 @@ import { PointerLockControls } from "@react-three/drei";
 import { useThree } from "@react-three/fiber";
 import { XR, createXRStore } from "@react-three/xr";
 import {
+  useCallback,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -50,6 +51,7 @@ import {
 import { isGameKeyEvent } from "@xrift/world-components/dist/components/DevEnvironment/utils";
 
 import type { Vec3 } from "../../lib/visual-editor/scene-document";
+import { WORLD_PLAY_TOUCH_GRAB_EVENT } from "./WorldPlayTouchControls";
 import { createDevTeleportStore, type DevTeleportStore } from "@xrift/world-components/dist/components/DevEnvironment/components/DevTeleport/store";
 
 /** The aim reticle a player sees in a published world. */
@@ -220,6 +222,7 @@ export function WorldPlayPlayer({
   seatStore,
   movementRef,
   teleportStore,
+  touchAim = false,
   onLockRefused,
 }: {
   /** Capsule centre, already lifted off the floor the SpawnPoint marks. */
@@ -238,6 +241,12 @@ export function WorldPlayPlayer({
   seatStore: WorldPlaySeatStore;
   movementRef: RefObject<PlayerMovement>;
   teleportStore: DevTeleportStore;
+  /**
+   * Touch Play: aim at grabbable objects without a pointer lock, as XRift does
+   * on a phone. The touch controls' 掴む button then picks up what the
+   * crosshair is on.
+   */
+  touchAim?: boolean;
   /** Called when the browser turns the pointer lock down, so Play can say so. */
   onLockRefused?: (reason: WorldPlayLockFailure) => void;
 }) {
@@ -444,7 +453,8 @@ export function WorldPlayPlayer({
   // on in a layout effect, ahead of the player's own, and does with the press
   // what `GrabSystem` does: put down what is held, or pick up what the
   // crosshair is on while the mouse is captured. The store, the reach and the
-  // hold are still the official ones; only the key is carried across.
+  // hold are still the official ones; only the key is carried across. The
+  // touch controls' 掴む button arrives here too, as a canvas event.
   //
   // A press it acted on stops here, so a package version that lets G through
   // to `GrabSystem` cannot pick something up and put it down in one press.
@@ -454,24 +464,43 @@ export function WorldPlayPlayer({
   // `GrabSystem` is stuck in.
   const cameraRef = useRef(camera);
   cameraRef.current = camera;
+  const touchAimRef = useRef(touchAim);
+  touchAimRef.current = touchAim;
+  // Where the crosshair may pick something up: while the mouse is captured, or
+  // always in touch Play, where there is no lock to take. The same rule the
+  // official DevEnvironment and a published world on a phone follow.
+  const canAimGrab = useCallback(
+    () => document.pointerLockElement === surface || touchAimRef.current,
+    [surface],
+  );
   useLayoutEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.repeat || event.key.toLowerCase() !== GRAB_KEY) return;
-      if (!isGameKeyEvent(event)) return;
+    // Put down what is held, or pick up what the crosshair is on. Reports
+    // whether it did either.
+    const toggleGrab = (): boolean => {
       const state = grabStore.getState();
       if (state.phase === "holding") {
         grabStore.release();
-      } else if (document.pointerLockElement === surface && state.hoveredId) {
-        grabStore.grab(state.hoveredId, cameraRef.current.position);
-      } else {
-        return;
+        return true;
       }
+      if (!canAimGrab() || !state.hoveredId) return false;
+      grabStore.grab(state.hoveredId, cameraRef.current.position);
+      return true;
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.repeat || event.key.toLowerCase() !== GRAB_KEY) return;
+      if (!isGameKeyEvent(event)) return;
+      if (!toggleGrab()) return;
       event.preventDefault();
       event.stopImmediatePropagation();
     };
+    const onTouchGrab = () => { toggleGrab(); };
     window.addEventListener("keydown", onKeyDown, true);
-    return () => window.removeEventListener("keydown", onKeyDown, true);
-  }, [grabStore, surface]);
+    surface.addEventListener(WORLD_PLAY_TOUCH_GRAB_EVENT, onTouchGrab);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown, true);
+      surface.removeEventListener(WORLD_PLAY_TOUCH_GRAB_EVENT, onTouchGrab);
+    };
+  }, [canAimGrab, grabStore, surface]);
 
   // The official PhysicsPlayer owns seated movement. Studio only gates occupancy
   // to a mounted player and releases it on Stop.
@@ -517,7 +546,7 @@ export function WorldPlayPlayer({
         touchInputRef={touchInputRef}
         xrOriginRef={xrOriginRef}
       />
-      <GrabSystem store={grabStore} canAim={() => document.pointerLockElement === surface} />
+      <GrabSystem store={grabStore} canAim={canAimGrab} />
     </XR>
   );
 }

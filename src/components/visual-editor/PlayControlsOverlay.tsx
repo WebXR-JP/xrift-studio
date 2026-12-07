@@ -163,10 +163,10 @@ export function PlayControlsOverlay({
       {/* Bottom left. The official panel moved to the bottom right in 0.74 to
           stay clear of the platform's chat; Play in the editor has no chat.
           On touch the movement buttons own this corner, so the notes sit
-          above them. */}
+          above them and stop short of the action buttons on the right. */}
       <div
-        className={`pointer-events-none absolute left-2.5 z-10 flex max-w-[70%] select-none flex-col items-start gap-1.5 ${
-          touch ? "bottom-[7.25rem]" : "bottom-2.5"
+        className={`pointer-events-none absolute left-2.5 z-10 flex select-none flex-col items-start gap-1.5 ${
+          touch ? "bottom-[7.25rem] max-w-[min(70%,calc(100%-9.5rem))]" : "bottom-2.5 max-w-[70%]"
         }`}
       >
         {touch ? null : <ControlsHelp phase={helpPhase} />}
