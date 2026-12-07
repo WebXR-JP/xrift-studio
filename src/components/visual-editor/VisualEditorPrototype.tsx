@@ -1940,6 +1940,11 @@ export function VisualEditorPrototype({
 
   useEffect(() => {
     if (editorMode !== "edit" || playPreparing || !scriptExecutionScopeRenderCurrent) return;
+    // `playPreparing` is state, so an effect left over from the render before
+    // Play was pressed can still run once Play has started compiling. The
+    // newer compile wins, and this one would replace the Play scripts with
+    // the edit preview's - usually none, so Play ran without its Scripts.
+    if (playPreparationActiveRef.current) return;
     let current = true;
     void scriptRuntime.compile({ scene: editPreviewScene }).then(errors => {
       if (current && errors.length) setNotice(`編集中のスクリプト表示を更新できません: ${errors[0].message}`);

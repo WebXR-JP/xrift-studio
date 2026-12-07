@@ -6711,7 +6711,7 @@ export function SceneViewport({
   // Read out with the view's name. The same controls drive both kinds of
   // project, so the guide no longer depends on which one is playing.
   const profileGuide = tablet
-    ? "方向ボタンで移動 · 画面をドラッグで視点 · ジャンプ / 操作ボタン"
+    ? "方向ボタンで移動 · 画面をドラッグで視点 · 掴む / インタラクト / ジャンプボタン"
     : playPointerLocked
       ? "WASD / 矢印キーで移動 · マウスで視点 · Space / Eでジャンプ（着席中はSpaceで降車） · Gで掴む · クリックでインタラクト · Escでマウス固定を解除"
       : "クリックして操作を開始 · ドラッグでも視点を動かせます";
@@ -6724,7 +6724,7 @@ export function SceneViewport({
         }
       : { tone: "loading", text: "3DモデルとColliderを準備中…" }
     : tablet
-      ? { tone: "waiting", text: "中央の照準を対象に合わせて「操作」を押します" }
+      ? { tone: "waiting", text: "中央の照準を対象に合わせて「掴む」か「インタラクト」を押します" }
       : playLockRefused === "unsupported"
         ? { tone: "warning", text: "マウスを固定できません。ドラッグで視点を動かせます" }
         : playLockRefused === "retry"
@@ -7707,6 +7707,7 @@ export function SceneViewport({
                   seatStore={playSeatStore}
                   movementRef={playUsers.movementRef}
                   teleportStore={playTeleport}
+                  touchAim={tablet}
                   onLockRefused={handlePlayLockRefused}
                 />
               ) : null}
@@ -7838,7 +7839,11 @@ export function SceneViewport({
           <WorldPlayCrosshair active={playAimHit} />
         ) : null}
         {tablet && playActive && playPlayerReady && !thumbnailCaptureActive ? (
-          <WorldPlayTouchControls viewportRef={viewportRef} canInteract={playAimHit} />
+          <WorldPlayTouchControls
+            viewportRef={viewportRef}
+            canInteract={playAimHit}
+            grabStore={playGrabStore}
+          />
         ) : null}
 
         {/* The same information a world author sees on `npm run dev`, in the

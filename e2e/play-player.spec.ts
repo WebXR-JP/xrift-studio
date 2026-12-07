@@ -353,3 +353,62 @@ test("World PlayでもGキーでGrabbableを掴んで運び、置ける", async 
   await write(page, "set_play_mode", { mode: "edit" });
   expect(errors).toEqual([]);
 });
+
+test.describe("スマホ表示のPlay", () => {
+  test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
+
+  /** Holds an on-screen movement button until the probe reports what the test waits for. */
+  async function holdButtonUntil(page: Page, label: string, reached: () => Promise<boolean>) {
+    const box = (await page.getByRole("button", { name: label, exact: true }).boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    try {
+      await expect.poll(reached, { intervals: [100] }).toBe(true);
+    } finally {
+      await page.mouse.up();
+    }
+  }
+
+  test("Item Playでは「掴む」ボタンでアイテムを掴んで運び、「離す」で置ける", async ({ page }) => {
+    const errors: string[] = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    await page.goto("/e2e.html?scenario=ready");
+    await expect(page.getByRole("button", { name: /新規プロジェクト/ })).toBeVisible();
+    expect(
+      (await call(page, "create_project", { name: "item-play-touch-grab", kind: "item", templateId: "basic-item" })).ok,
+    ).toBe(true);
+    await addProbe(page, "entity-item-object");
+    // Play starts once. Its Scripts must already be running, which a phone
+    // layout used to miss when the edit preview recompiled behind it.
+    await startItemPlay(page);
+
+    // Grabbing and interacting are separate buttons, stacked above jump. With
+    // no mouse to capture, the crosshair still finds the Item it starts on.
+    const actions = page.getByRole("group", { name: "アクション", exact: true });
+    const grab = actions.getByRole("button", { name: "掴む", exact: true });
+    await expect(actions.getByRole("button")).toHaveText(["掴む", "インタラクト", "ジャンプ"]);
+    await expect(grab).toBeEnabled();
+    const held = (await reported(page, "ITEM"))!;
+
+    await grab.tap();
+    await expect(actions.getByRole("button")).toHaveText(["離す", "使う", "ジャンプ"]);
+    expect(await page.evaluate(() => document.pointerLockElement)).toBeNull();
+
+    // What is held stays in front of the eyes while the player walks right.
+    await holdButtonUntil(page, "右へ移動", async () => ((await reported(page, "ITEM"))?.x ?? 0) >= held.x + 1.5);
+    await page.waitForTimeout(500);
+    const carried = (await reported(page, "ITEM"))!;
+    const carrier = (await reported(page, "PLAYER"))!;
+    expect(Math.abs(carried.x - carrier.x)).toBeLessThanOrEqual(0.5);
+    expect(carried.y).toBe(held.y);
+
+    // Put down, it stays where it was left while the player walks away.
+    await actions.getByRole("button", { name: "離す", exact: true }).tap();
+    await expect(actions.getByRole("button")).toHaveText(["掴む", "インタラクト", "ジャンプ"]);
+    await holdButtonUntil(page, "左へ移動", async () => ((await reported(page, "PLAYER"))?.x ?? carrier.x) <= carrier.x - 1.5);
+    expect(await reported(page, "ITEM")).toEqual(carried);
+
+    await write(page, "set_play_mode", { mode: "edit" });
+    expect(errors).toEqual([]);
+  });
+});
