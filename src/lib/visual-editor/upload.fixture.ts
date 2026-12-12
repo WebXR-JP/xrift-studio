@@ -5,6 +5,7 @@ import { normalizeTextureImportSettings, type TextureAsset } from "./asset-manif
 import { createTextComponent } from "./scene-document";
 import {
   assertCompiledModuleEntry,
+  assertRemoteEntryImportsResolved,
   parseStagedXriftConfig,
   resolveExistingPublicationId,
 } from "./publish";
@@ -336,6 +337,31 @@ function assertStagedConfigParsing(): void {
     { remotePath: "./remoteEntry.js" },
     { remotePath: "__federation_shared_@pmndrs_uikit-abc.js" },
   ]);
+
+  // Desktop builds from 1.0.22 to 1.1.1 kept federation's placeholder instead
+  // of the exposed chunk's file name, so XRift could not import the World.
+  const importHelper =
+    "async function __federation_import(name) {\n  currentImports[name] ??= import(name);\n  return currentImports[name];\n}\n";
+  const exposeLine = (specifier: string) =>
+    `return __federation_import("${specifier}").then((module) => Object.keys(module).every((item) => exportSet.has(item)) ? () => module.default : () => module);\n`;
+  assertRemoteEntryImportsResolved(
+    importHelper + exposeLine("./__federation_expose_World-abc.js"),
+    ["remoteEntry.js", "__federation_expose_World-abc.js"],
+  );
+  assertThrows(
+    () => assertRemoteEntryImportsResolved(
+      importHelper + exposeLine("${__federation_expose_./World}"),
+      ["remoteEntry.js", "index-abc.js"],
+    ),
+    "a remoteEntry.js without the exposed World chunk name was accepted",
+  );
+  assertThrows(
+    () => assertRemoteEntryImportsResolved(
+      importHelper + exposeLine("./__federation_expose_Item-abc.js"),
+      ["remoteEntry.js"],
+    ),
+    "a remoteEntry.js importing a file that is not uploaded was accepted",
+  );
   assert(
     resolveExistingPublicationId(
       { uploadedAt: "2026-09-22T00:00:00.000Z", worldId: "world-existing" },

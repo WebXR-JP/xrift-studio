@@ -224,6 +224,12 @@ export function runVisualCompilerFixtureAssertions(
       publicationConfig.includes("'./World': './src/index.tsx'"),
     "Compiler-owned builds must emit flat federation entries and chunks",
   );
+  // Federation writes the exposed chunk's file name into remoteEntry.js only
+  // when it finds a chunk with this name. An unnamed entry is named index.
+  assert(
+    publicationConfig.includes("{ __federation_expose_World: path.resolve(__dirname, 'src/index.tsx') }"),
+    "The World build entry must carry the exposed chunk name that remoteEntry.js resolves",
+  );
   const publicationMetadata = first.overlayFiles.find((file) => file.relativePath === "xrift.json");
   assert(publicationMetadata, "Compiler publication metadata was not emitted");
   const publicationIgnores = parseWorldConfig(publicationMetadata.content).ignore;
@@ -4346,6 +4352,12 @@ export function runVisualCompilerFixtureAssertions(
         file.content.includes("export default Item"),
     ),
     "Item source contract was not generated",
+  );
+  const itemPublicationConfig = itemResult.overlayFiles.find((file) => file.relativePath === "vite.config.ts")?.content ?? "";
+  assert(
+    itemPublicationConfig.includes("'./Item': './src/index.tsx'") &&
+      itemPublicationConfig.includes("{ __federation_expose_Item: path.resolve(__dirname, 'src/index.tsx') }"),
+    "The Item build entry must carry the exposed chunk name that remoteEntry.js resolves",
   );
 
   assertItemLeavesWorldSettingsBehind(fixedTime);
