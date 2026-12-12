@@ -303,6 +303,8 @@ Studio 内ではビューアーが 1 人だけであり、パッケージ既定�
 
 `skyboxImage`、`skyboxExposure`、`skyboxRotation` は背景と IBL（環境照明）の両方に作用する。画像を差し替えるとグラデーション・Box・Dome・Sky Shader による空も置き換わる。これらは `scene.background` ではなくメッシュとして配置されているため、空を構築する 3 つの経路すべてで `userData.xriftSceneSkybox` を付与し、ランタイム側から確実に発見できるようにしている。
 
+`skyboxImage` で切り替えられるのは、Interaction Trigger の `assetReferences` に記録した画像である。デスクトップ公開（`compile.ts` の `registerSceneGraphRuntime`）とブラウザ公開（`XriftRuntimeScene` の `runtimeTriggerSkyAssets`）は、どちらもこの一覧にある画像を Scene ブリッジへ渡す。一覧にない画像は公開物に含まれず、切り替え先にも使えない。
+
 `ambient` は、元のシーンに環境光が存在しない場合でもランタイム側が所有する環境光を有効にする。これにより、環境光がオフになっているシーンで「明るくする」アクションが黙って失敗するのを防いでいる。
 
 ポストエフェクトの**レイヤー適用順**（`postprocessing.order`）だけは、ビューアー側で表示される項目でありながら意図的にオーバーライド対象から外している。他の項目がいずれも「この端末でどこまで描くか」という利用者ごとの負荷調整に関わるのに対し、適用順は「どんな絵作りにするか」という作者側の表現意図であり、順番を入れ替えても処理が軽くなるわけではなく意図しない見た目になるだけだからである。また数量ではないため `KHR_interactivity` に文字列型がない制約上、`configuration` 経由でしか扱えず補間もできない。なお各レイヤーの ON/OFF（`bloom`、`ao`、`grading`）は引き続き切り替えられるため、「画質を上げる」ボタンによる端末別の負荷調整は支障なく機能する。

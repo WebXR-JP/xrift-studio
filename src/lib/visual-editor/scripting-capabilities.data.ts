@@ -369,7 +369,7 @@ export const XRIFT_SCRIPTING_CAPABILITIES: Record<string, unknown> = {
     },
     graphEvents: {
       methods: ["ctx.graph.on(eventName, handler): () => void", "ctx.graph.emit(eventName): void"],
-      scope: "Named notifications shared with Graph event/send and event/receive in the same Three.js Scene, in both Studio Play and published worlds. No payload, replay, persistence, or cross-viewer synchronization. Stop, failure and hot reload unsubscribe automatically.",
+      scope: "Named notifications shared with Graph event/send and event/receive inside one world, in both Studio Play and published worlds. A published Item keeps its notifications inside that one placed Item: they never reach the world it is placed in or another Item there, and theirs never reach it. No payload, replay, persistence, or cross-viewer synchronization. Stop, failure and hot reload unsubscribe automatically.",
       recipe: 'Graph event/send("door.open") -> ctx.graph.on("door.open", handler); after the Script work, ctx.graph.emit("door.opened") -> Graph event/receive("door.opened"). Configure the same event ID/name on both sides.',
     },
     events: {

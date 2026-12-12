@@ -1,14 +1,16 @@
 import { GRABBABLE_USER_DATA_KEY } from "@xrift/world-components";
 import { createDevGrabStore } from "@xrift/world-components/dist/components/DevEnvironment/components/GrabSystem/store";
 import { createWebScriptCompiler } from "../src/lib/script-modules";
-import { SCRIPT_ASSET_CONTRACT_VERSION, type AssetManifest } from "../src/lib/visual-editor/asset-manifest";
+import { normalizeTextureImportSettings, SCRIPT_ASSET_CONTRACT_VERSION, type AssetManifest } from "../src/lib/visual-editor/asset-manifest";
 import { compileVisualProject } from "../src/lib/visual-editor/compiler/compile";
 import { createXriftComponent, XRIFT_COMPONENT_SCHEMA_IDS } from "../src/lib/visual-editor/component-registry";
 import { BUILTIN_PRIMITIVE_CREATION_IDS } from "../src/lib/visual-editor/creation-catalog";
+import { syncInteractionTriggerReferences } from "../src/lib/visual-editor/interaction-trigger-targets";
 import {
   addDefaultInteractivityAsset,
   configureInteractivityTriggerAction,
   getXriftInteractionProperty,
+  setInteractivityTriggerActionAsset,
   setInteractivityTriggerActionValue,
   XRIFT_INTERACTION_OPERATIONS,
   XRIFT_INTERACTION_SCENE_ENTITY_ID,
@@ -48,6 +50,10 @@ const WORLD_FLOOR_ID = "entity-world-floor";
 const ITEM_ROOT_ID = "entity-item-grab";
 const ITEM_HELD_ID = "entity-item-object";
 const PLACED_ITEM_ID = "12345678-1234-1234-1234-123456789abc";
+/** The image the held Entity's graph puts up as the sky. */
+const SKY_ASSET_ID = "asset-scope-night-sky";
+const SKY_NAME = "Night sky";
+const SKY_SIZE = { width: 8, height: 4 };
 
 /**
  * The same key the runtime keeps the Scene's bridge under.
@@ -78,8 +84,14 @@ export default defineScript({
 });
 `;
 
-/** One published project: its Runtime JSON, and the Script modules beside it. */
-export type PublishedProject = { manifest: string; files: Record<string, string> };
+/**
+ * One project published from the browser: its Runtime JSON, the Script modules
+ * beside it, and the images it carries, as base64 by their place in the upload.
+ */
+export type PublishedProject = { manifest: string; files: Record<string, string>; images: Record<string, string> };
+
+/** One project published from the desktop: the sources the build is given. */
+export type GeneratedProject = { sources: { relativePath: string; content: string }[]; entry: string };
 
 function emptyGraph(): { extension: KhrInteractivityExtension; graph: KhrInteractivityGraph } {
   const extension = createInteractionTriggerGraphExtension("grab");
@@ -116,6 +128,16 @@ function switchFogOff(graph: KhrInteractivityGraph): number {
   return action;
 }
 
+function swapSky(graph: KhrInteractivityGraph): number {
+  const action = place(graph, XRIFT_INTERACTION_OPERATIONS.setProperty);
+  if (!configureInteractivityTriggerAction(graph, action, {
+    entityId: XRIFT_INTERACTION_SCENE_ENTITY_ID, componentId: "", targetKind: "scene", property: "skyboxImage",
+  }) || !setInteractivityTriggerActionAsset(graph, action, SKY_ASSET_ID)) {
+    throw new Error("The trigger scope fixture could not swap the sky image");
+  }
+  return action;
+}
+
 function scopeEvent(graph: KhrInteractivityGraph, op: "event/send" | "event/receive"): number {
   const index = place(graph, op);
   const node = graph.nodes?.[index];
@@ -126,7 +148,8 @@ function scopeEvent(graph: KhrInteractivityGraph, op: "event/send" | "event/rece
 
 /**
  * What picking the Entity up does, one step after another: its own colour,
- * another Entity's colour, the Scene's fog, then an event for whoever listens.
+ * another Entity's colour, the Scene's fog and sky, then an event for whoever
+ * listens.
  *
  * The first is the only one a trigger could do while it started its search at
  * its own Entity.
@@ -138,6 +161,7 @@ function heldGraph(otherEntityId: string): KhrInteractivityExtension {
     writeMaterial(graph, XRIFT_INTERACTION_SELF_ENTITY_ID, "baseColor", [1, 0, 0]),
     writeMaterial(graph, otherEntityId, "baseColor", [0, 0, 1]),
     switchFogOff(graph),
+    swapSky(graph),
     scopeEvent(graph, "event/send"),
   ];
   steps.slice(1).forEach((step, index) => connectInteractivityFlow(graph, steps[index]!, "out", step));
@@ -158,13 +182,28 @@ function addGraph(assets: AssetManifest, id: string, name: string, extension: Kh
   return added.manifest;
 }
 
+/** What a project is before it is published either way. */
+type AuthoredProject = {
+  bundle: PrototypeVisualProject;
+  scene: SceneDocument;
+  assets: AssetManifest;
+  scriptSources: Record<string, string>;
+};
+
+/** A small picture of a known size, standing in for the sky image's file. */
+function skyImageBase64(): string {
+  const canvas = document.createElement("canvas");
+  canvas.width = SKY_SIZE.width;
+  canvas.height = SKY_SIZE.height;
+  const context = canvas.getContext("2d");
+  if (!context) throw new Error("The trigger scope fixture could not draw its sky image");
+  context.fillStyle = "#102040";
+  context.fillRect(0, 0, canvas.width, canvas.height);
+  return canvas.toDataURL("image/png").split(",")[1] ?? "";
+}
+
 /** Compiles as the browser's publish does, Script modules included. */
-async function publish(
-  bundle: PrototypeVisualProject,
-  scene: SceneDocument,
-  assets: AssetManifest,
-  scriptSources: Record<string, string>,
-): Promise<PublishedProject> {
+async function publish({ bundle, scene, assets, scriptSources }: AuthoredProject): Promise<PublishedProject> {
   const compilation = compileVisualProject({ project: bundle.project, scenes: { [scene.sceneId]: scene },
     assets, prefabs: bundle.prefabs, scriptSources }, { outputMode: "classic-runtime" });
   if (!compilation.canStage || !compilation.runtimeManifestFile) throw new Error(JSON.stringify(compilation.diagnostics));
@@ -175,7 +214,23 @@ async function publish(
     createWebScriptCompiler(),
     new Set(shell.files),
   );
-  return { manifest: compilation.runtimeManifestFile.content, files: Object.fromEntries(emitted.files) };
+  // The image goes where the Runtime JSON says the world keeps it.
+  const published = JSON.parse(compilation.runtimeManifestFile.content) as { assets: Record<string, { url?: string }> };
+  const skyUrl = published.assets[SKY_ASSET_ID]?.url;
+  const images = skyUrl ? { [new URL(skyUrl, "https://upload.invalid/").pathname.slice(1)]: skyImageBase64() } : {};
+  return { manifest: compilation.runtimeManifestFile.content, files: Object.fromEntries(emitted.files), images };
+}
+
+/** Compiles as the desktop's publish does: the sources its build is given. */
+function publishGenerated({ bundle, scene, assets, scriptSources }: AuthoredProject): GeneratedProject {
+  const compilation = compileVisualProject({ project: bundle.project, scenes: { [scene.sceneId]: scene },
+    assets, prefabs: bundle.prefabs, scriptSources });
+  if (!compilation.canStage) throw new Error(JSON.stringify(compilation.diagnostics));
+  return {
+    sources: compilation.overlayFiles.filter(file => file.relativePath.startsWith("src/"))
+      .map(({ relativePath, content }) => ({ relativePath, content })),
+    entry: bundle.project.projectKind === "world" ? "src/World.tsx" : "src/Item.tsx",
+  };
 }
 
 /**
@@ -186,7 +241,7 @@ async function publish(
  * Either way the other Entity carries a graph and a Script that both wait for
  * the held Entity's event.
  */
-export async function buildTriggerScopeProject(kind: "item" | "world") {
+function authorTriggerScopeProject(kind: "item" | "world") {
   const bundle = createPrototypeProject(kind, `Runtime shell trigger scope ${kind}`);
   let scene = bundle.scene;
   let heldEntityId = WORLD_HELD_ID;
@@ -216,6 +271,10 @@ export async function buildTriggerScopeProject(kind: "item" | "world") {
   const scriptAssetId = "asset-scope-probe-script";
   bundle.assets.assets[scriptAssetId] = { id: scriptAssetId, name: "Scope probe", kind: "script", status: "ready",
     contractVersion: SCRIPT_ASSET_CONTRACT_VERSION, language: "ts", source: { kind: "project", relativePath: "scripts/scope-probe.ts" } };
+  // Flipped on import, so the published sky has to be flipped as well.
+  bundle.assets.assets[SKY_ASSET_ID] = { id: SKY_ASSET_ID, name: SKY_NAME, kind: "texture", status: "ready",
+    source: { kind: "project", relativePath: "assets/textures/night-sky.png" }, thumbnail: { status: "missing" },
+    importSettings: normalizeTextureImportSettings({ flipY: true }) };
   const heldGraphId = "asset-scope-held-graph";
   const listeningGraphId = "asset-scope-listening-graph";
   const assets = addGraph(addGraph(bundle.assets, heldGraphId, "Reach past itself", heldGraph(otherEntityId)),
@@ -223,9 +282,24 @@ export async function buildTriggerScopeProject(kind: "item" | "world") {
   held.components.push(createInteractionTriggerComponent("component-scope-held-trigger", heldGraphId)!);
   other.components.push(createInteractionTriggerComponent("component-scope-listening-trigger", listeningGraphId)!);
   other.components.push(createScriptComponent("component-scope-probe", scriptAssetId)!);
+  // The editor records what a graph names on its trigger, the sky image
+  // included; the compiler publishes what is recorded.
+  scene = syncInteractionTriggerReferences(scene, assets);
 
-  const published = await publish(bundle, scene, assets, { [scriptAssetId]: PROBE_SOURCE });
-  return { ...published, heldEntityId, otherEntityId };
+  const authored: AuthoredProject = { bundle, scene, assets, scriptSources: { [scriptAssetId]: PROBE_SOURCE } };
+  return { authored, heldEntityId, otherEntityId };
+}
+
+/** The project as the browser publishes it. */
+export async function buildTriggerScopeProject(kind: "item" | "world") {
+  const { authored, ...entities } = authorTriggerScopeProject(kind);
+  return { ...(await publish(authored)), ...entities };
+}
+
+/** The same project as the desktop publishes it. */
+export function buildGeneratedTriggerScopeProject(kind: "item" | "world") {
+  const { authored, ...entities } = authorTriggerScopeProject(kind);
+  return { ...publishGenerated(authored), ...entities };
 }
 
 /**
@@ -234,7 +308,7 @@ export async function buildTriggerScopeProject(kind: "item" | "world") {
  * Its floor waits for the same event the Item sends. That gives the world a
  * Scene bridge to be reached by mistake, and a graph to be run by mistake.
  */
-export async function buildTriggerScopeHostWorld() {
+function authorTriggerScopeHostWorld(): AuthoredProject {
   const bundle = createPrototypeProject("world", "Runtime shell trigger scope host");
   const carrier = bundle.scene.entities[WORLD_HELD_ID];
   const floor = bundle.scene.entities[WORLD_FLOOR_ID];
@@ -248,8 +322,17 @@ export async function buildTriggerScopeHostWorld() {
   const graphId = "asset-scope-host-graph";
   const assets = addGraph(bundle.assets, graphId, "Wait for the event", listeningGraph());
   floor.components.push(createInteractionTriggerComponent("component-scope-host-trigger", graphId)!);
-  const published = await publish(bundle, bundle.scene, assets, {});
-  return { ...published, listenerEntityId: WORLD_FLOOR_ID };
+  return { bundle, scene: bundle.scene, assets, scriptSources: {} };
+}
+
+/** The host world as the browser publishes it. */
+export async function buildTriggerScopeHostWorld() {
+  return { ...(await publish(authorTriggerScopeHostWorld())), listenerEntityId: WORLD_FLOOR_ID };
+}
+
+/** The same host world as the desktop publishes it. */
+export function buildGeneratedTriggerScopeHostWorld() {
+  return { ...publishGenerated(authorTriggerScopeHostWorld()), listenerEntityId: WORLD_FLOOR_ID };
 }
 
 export type TriggerScopeRun = {
@@ -260,11 +343,24 @@ export type TriggerScopeRun = {
   itemShellBase?: string;
   /** The world's own Entity that waits for the Item's event. */
   hostListenerEntityId?: string;
+  /** The sky the grab is expected to put up, which arrives after a decode. */
+  awaitedSky?: string;
 };
+
+/** The entry modules the desktop's publish generated, as this page reaches them. */
+export type GeneratedTriggerScopeRun = TriggerScopeRun & { worldModuleUrl: string; itemModuleUrl?: string };
 
 type Surface = import("three").Mesh<import("three").BufferGeometry, import("three").MeshStandardMaterial>;
 type ScopeProbe = { scene: unknown; heard: number };
 type SceneBridge = { read(): { fog: boolean | null; cameraFov: number | null } };
+type Mounted = import("react").ComponentType;
+type Uploads = {
+  /** Where the world's own files are served from. */
+  base: string;
+  World: Mounted;
+  /** The Item the world's official `Item` is given, and where it came from. */
+  placed?: { Item: Mounted; sceneUrl: string };
+};
 
 /**
  * Picks the Entity up in the built shell and reports what changed around it.
@@ -275,14 +371,37 @@ type SceneBridge = { read(): { fog: boolean | null; cameraFov: number | null } }
  * did to the world it was placed in.
  */
 export async function runTriggerScopeInBuiltShell(run: TriggerScopeRun) {
+  const base = `${location.origin}/xrift-runtime-shell/`;
+  const World = await rendering.loadBuiltShellWorld(`${base}remoteEntry.js`, "./World");
+  const itemShellBase = run.itemShellBase;
+  const placed = itemShellBase
+    ? { Item: await rendering.loadBuiltShellWorld(`${itemShellBase}remoteEntry.js`, "./Item"), sceneUrl: `${itemShellBase}remoteEntry.js` }
+    : undefined;
+  return runTriggerScope(run, { base, World, ...(placed ? { placed } : {}) });
+}
+
+/**
+ * The same grab, in the code the desktop's publish generates.
+ *
+ * A world and an Item published from the desktop are each built from their own
+ * copy of the runtime sources, which is what importing the two generated
+ * entries gives here: two sets of modules, one set of shared libraries.
+ */
+export async function runTriggerScopeInGeneratedCode(run: GeneratedTriggerScopeRun) {
+  const entry = async (url: string) => await import(/* @vite-ignore */ url) as { World?: Mounted; Item?: Mounted };
+  const publicBase = (url: string) => new URL("../public/", new URL(url, location.href)).href;
+  const World = (await entry(run.worldModuleUrl)).World;
+  const Item = run.itemModuleUrl ? (await entry(run.itemModuleUrl)).Item : undefined;
+  if (!World || (run.itemModuleUrl && !Item)) throw new Error("The generated entry did not export its World or Item");
+  const placed = Item && run.itemModuleUrl ? { Item, sceneUrl: `${publicBase(run.itemModuleUrl)}remoteEntry.js` } : undefined;
+  return runTriggerScope(run, { base: publicBase(run.worldModuleUrl), World, ...(placed ? { placed } : {}) });
+}
+
+async function runTriggerScope(run: TriggerScopeRun, { base, World, placed }: Uploads) {
   const m = rendering;
   const T = m.THREE;
   // Every three class by its own name, as the editor's Canvas registers them.
   m.extend(T as unknown as Parameters<typeof m.extend>[0]);
-  const base = `${location.origin}/xrift-runtime-shell/`;
-  const World = await m.loadBuiltShellWorld(`${base}remoteEntry.js`, "./World");
-  const itemShellBase = run.itemShellBase;
-  const PlacedItem = itemShellBase ? await m.loadBuiltShellWorld(`${itemShellBase}remoteEntry.js`, "./Item") : null;
   const renderer = new T.WebGLRenderer(); renderer.setSize(64, 64);
   const scene = new T.Scene();
   const camera = new T.PerspectiveCamera(60, 1, 0.1, 100); camera.position.set(0, 2, 4);
@@ -293,17 +412,20 @@ export async function runTriggerScopeInBuiltShell(run: TriggerScopeRun) {
     size: { width: 64, height: 64, top: 0, left: 0 }, events: undefined });
 
   const grabs = createDevGrabStore();
-  const itemLoaderImplementation = {
-    load: async () => ({ Item: PlacedItem!, sceneUrl: `${itemShellBase}remoteEntry.js` }),
-  };
+  const itemLoaderImplementation = { load: async () => placed! };
   const store = root.render(m.React.createElement(m.XRiftProvider, {
     baseUrl: base, grabbableImplementation: grabs.contextValue,
-    ...(PlacedItem ? { itemLoaderImplementation } : {}),
+    ...(placed ? { itemLoaderImplementation } : {}),
     children: m.React.createElement(m.Physics, { paused: true, children: m.React.createElement(World) }),
   }));
   let time = 0;
   const frame = () => { time += 1 / 60; store.getState().advance(time, false); };
 
+  /** The Entity an object stands for: the shell and generated code each mark it their own way. */
+  const entityIdOf = (object: import("three").Object3D): string | undefined => {
+    const owner = object.userData.xriftStudioEntityId ?? object.userData.xriftEntityId;
+    return typeof owner === "string" ? owner : undefined;
+  };
   /** The Mesh an Entity draws, not one of an Entity below it. */
   const entityMesh = (entityId: string): Surface | undefined => {
     let found: Surface | undefined;
@@ -311,8 +433,8 @@ export async function runTriggerScopeInBuiltShell(run: TriggerScopeRun) {
       const mesh = object as Surface;
       if (found || !mesh.isMesh || mesh.userData.xriftCollisionOnlyMesh === true) return;
       for (let node: import("three").Object3D | null = mesh; node; node = node.parent) {
-        const owner = node.userData.xriftStudioEntityId;
-        if (typeof owner !== "string") continue;
+        const owner = entityIdOf(node);
+        if (owner === undefined) continue;
         if (owner === entityId) found = mesh;
         return;
       }
@@ -348,19 +470,32 @@ export async function runTriggerScopeInBuiltShell(run: TriggerScopeRun) {
   }
   if (!mounted) {
     root.unmount(); renderer.dispose();
-    throw new Error("The built shell did not mount the held Entity, the other Entity and its Script");
+    throw new Error("The published world did not mount the held Entity, the other Entity and its Script");
   }
   const { held, other, hostListener, probe, grabId } = mounted;
 
   const rounded = (color: import("three").Color | undefined) =>
     color ? color.toArray().map(value => Math.round(value * 1000) / 1000) : null;
-  /** Which object the Script was handed as `ctx.scene`. */
+  /**
+   * Which object the Script was handed as `ctx.scene`.
+   *
+   * An Item's root is above everything the Item holds and stands for no Entity
+   * itself; an Entity is what a Script was handed while it started from its own.
+   */
   const scriptScene = () => {
     if (probe.scene === scene) return "world-scene";
     for (let node: import("three").Object3D | null = held; node; node = node.parent) {
-      if (node === probe.scene) return typeof node.userData.xriftStudioSceneId === "string" ? "item-root" : "an-entity";
+      if (node === probe.scene) return entityIdOf(node) === undefined ? "item-root" : "an-entity";
     }
     return "elsewhere";
+  };
+  /** What the Scene draws behind everything: an image by its name, size and way up. */
+  const sky = () => {
+    const background = scene.background as import("three").Texture | import("three").Color | null;
+    if (!background) return null;
+    if (!("isTexture" in background)) return `#${background.getHexString()}`;
+    const image = background.image as { width?: number; height?: number } | null;
+    return `${background.name} ${image?.width}x${image?.height}${background.flipY ? " flipped" : ""}`;
   };
   // The graph gives a Mesh its own Material on the first write, so each
   // Material is read from its Mesh every time rather than kept.
@@ -374,6 +509,7 @@ export async function runTriggerScopeInBuiltShell(run: TriggerScopeRun) {
       heard: probe.heard,
       scriptScene: scriptScene(),
       fog: fog ? `${fog.color.getHexString()} ${fog.near}-${fog.far}` : null,
+      sky: sky(),
       fov: camera.fov,
       // What graphs and Scripts have asked the world's picture for.
       asked: picture ? { fog: picture.fog, cameraFov: picture.cameraFov } : null,
@@ -391,6 +527,11 @@ export async function runTriggerScopeInBuiltShell(run: TriggerScopeRun) {
   const before = read();
   grabs.grab(grabId, camera.position);
   await settle();
+  // An image is decoded off the frame and put up on the one after it arrives.
+  for (let attempt = 0; run.awaitedSky !== undefined && attempt < 100 && sky() !== run.awaitedSky; attempt++) {
+    await new Promise(resolve => setTimeout(resolve, 50));
+    frame();
+  }
   const afterGrab = read();
 
   root.unmount();

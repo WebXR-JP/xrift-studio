@@ -1,5 +1,6 @@
 import {
   ASSET_MANIFEST_SCHEMA_VERSION,
+  SCRIPT_ASSET_CONTRACT_VERSION,
   normalizeMaterialProperties,
   type AssetManifest,
 } from "./asset-manifest";
@@ -74,10 +75,15 @@ import {
 import { VISUAL_PROJECT_SCHEMA_VERSION } from "./project-document";
 import {
   SCENE_DOCUMENT_SCHEMA_VERSION,
+  createScriptComponent,
   type SceneDocument,
   type SceneEntity,
   type XRiftComponent,
 } from "./scene-document";
+import {
+  DEFAULT_SCRIPT_TEMPLATE_ID,
+  createScriptTemplateSource,
+} from "./scripting/script-templates";
 import {
   createXriftComponent,
   XRIFT_COMPONENT_SCHEMA_IDS,
@@ -111,6 +117,7 @@ export function runInteractionTriggerFixtureAssertions(): void {
   assertSharedActionReachesTheRoom();
   assertPublishedWorldRunsTheTrigger();
   assertPublishedWorldRunsAGraphNobodyPresses();
+  assertPublishedItemKeepsItsBehaviorToItself();
   assertPublishedWorldOmitsTheUnusedInteractionEmitter();
   assertRuntimeJsonOutputCarriesTheTrigger();
   assertGrabEntriesAreReadByEvent();
@@ -1166,6 +1173,203 @@ function assertPublishedWorldRunsAGraphNobodyPresses(): void {
       (diagnostic) => diagnostic.code === "interaction-trigger-without-interactable",
     ),
     "a graph that starts itself was asked for an Interactable",
+  );
+}
+
+/**
+ * One Scene that asks for everything behavior can reach: a graph that swaps
+ * the Scene's sky, moves the player and shares an action with the room, and a
+ * Script beside it.
+ *
+ * Published as a World or as an Item, so the two can be told apart by what the
+ * compiler does with the same request. Exported for the staged typecheck,
+ * which builds the generated Item with the publish template's compiler
+ * options.
+ */
+export function compileBehaviorProject(
+  projectKind: "item" | "world",
+): ReturnType<typeof compileVisualProject> {
+  const documents = buildDocuments();
+  const graphAsset = documents.assets.assets[GRAPH_ASSET_ID];
+  if (graphAsset?.kind !== "interactivity") {
+    throw new Error("the fixture's Interactivity Asset is missing");
+  }
+  const extension = cloneKhrInteractivityExtension(graphAsset.extension);
+  const graph = graphOf(extension);
+  const swap = appendInteractivityOperation(
+    graph,
+    XRIFT_INTERACTION_OPERATIONS.setProperty,
+    { x: 1000, y: 160 },
+  );
+  const move = appendInteractivityOperation(
+    graph,
+    XRIFT_INTERACTION_OPERATIONS.setProperty,
+    { x: 1000, y: 480 },
+  );
+  const open = appendInteractivityOperation(
+    graph,
+    XRIFT_INTERACTION_OPERATIONS.setProperty,
+    { x: 1000, y: 800 },
+  );
+  assert(
+    configureInteractivityTriggerAction(graph, swap, {
+      entityId: XRIFT_INTERACTION_SCENE_ENTITY_ID,
+      componentId: "",
+      targetKind: "scene",
+      property: "skyboxImage",
+    }) &&
+      setInteractivityTriggerActionAsset(graph, swap, SKYBOX_ASSET_ID) &&
+      configureInteractivityTriggerAction(graph, move, {
+        entityId: XRIFT_INTERACTION_PLAYER_ENTITY_ID,
+        componentId: "",
+        targetKind: "player",
+        property: "teleport",
+      }) &&
+      configureInteractivityTriggerAction(graph, open, {
+        entityId: "entity_sign",
+        componentId: "",
+        targetKind: "transform",
+        property: "position",
+      }) &&
+      setInteractivityTriggerActionShared(graph, open, true),
+    "the behavior fixture's graph could not be written",
+  );
+
+  const scriptAssetId = "asset_script_behavior";
+  const scriptSource = createScriptTemplateSource(
+    DEFAULT_SCRIPT_TEMPLATE_ID,
+    "Behavior Rotator",
+  );
+  const scriptComponent = createScriptComponent(
+    "component_behavior_script",
+    scriptAssetId,
+  );
+  if (!scriptSource || !scriptComponent) {
+    throw new Error("the behavior fixture could not create its Script");
+  }
+  const assets: AssetManifest = {
+    ...documents.assets,
+    assets: {
+      ...documents.assets.assets,
+      [GRAPH_ASSET_ID]: { ...graphAsset, extension },
+      [scriptAssetId]: {
+        id: scriptAssetId,
+        name: "Behavior Rotator",
+        kind: "script",
+        status: "ready",
+        contractVersion: SCRIPT_ASSET_CONTRACT_VERSION,
+        language: "ts",
+        source: { kind: "project", relativePath: "scripts/behavior-rotator.ts" },
+      },
+    },
+  };
+  const scene = documents.scenes.scene_main;
+  const speaker = scene.entities.entity_speaker;
+  if (!speaker) throw new Error("the behavior fixture lost its Speaker");
+  const authored: SceneDocument = {
+    ...scene,
+    entities: {
+      ...scene.entities,
+      entity_speaker: {
+        ...speaker,
+        components: [...speaker.components, scriptComponent],
+      },
+    },
+  };
+  return compileVisualProject(
+    {
+      ...documents,
+      project: { ...documents.project, projectKind },
+      // What the editor records on a trigger: the sky image its graph names.
+      scenes: { scene_main: syncInteractionTriggerReferences(authored, assets) },
+      assets,
+      scriptSources: { [scriptAssetId]: scriptSource },
+    },
+    { generatedAt: "2026-12-12T00:00:00.000Z" },
+  );
+}
+
+/**
+ * An Item's graphs and Scripts stay inside the Item.
+ *
+ * An Item is mounted in somebody else's world. While it started from the
+ * renderer's scene, as a World does, that scene was the world's: the Item's
+ * Scene bridge replaced the world's own, its graphs found the world's
+ * Entities, and its events reached every graph there that used the same name.
+ * The generated Item now starts from a root of its own and carries no Scene
+ * bridge, which is what the Item published from the browser does.
+ */
+function assertPublishedItemKeepsItsBehaviorToItself(): void {
+  const worldResult = compileBehaviorProject("world");
+  const world = worldResult.overlayFiles.find(
+    (file) => file.relativePath === "src/World.tsx",
+  )?.content;
+  assert(
+    worldResult.canStage && Boolean(world),
+    `the World with behavior was not emitted: ${JSON.stringify(worldResult.diagnostics)}`,
+  );
+  // The request is real: a World given the same Scene mounts all of it, with
+  // the sky image handed to its Scene bridge.
+  for (const marker of [
+    "<XRiftStudioSceneGraphRuntime />",
+    "<XriftPlayerRuntime />",
+    "<XriftInstanceStateRuntime />",
+    "<XriftInteractionTriggerRuntime",
+    "<XriftPublishedScriptRoot>",
+    "userData={{ xriftScriptScope: true }}",
+  ]) {
+    assert(world!.includes(marker), `a World with behavior lost ${marker}`);
+  }
+  assert(
+    !world!.includes("XriftRuntimeScopeRoot"),
+    "a World was given a root of its own, away from the scene its bridge is on",
+  );
+
+  const itemResult = compileBehaviorProject("item");
+  const item = itemResult.overlayFiles.find(
+    (file) => file.relativePath === "src/Item.tsx",
+  )?.content;
+  assert(
+    itemResult.canStage && Boolean(item),
+    `the Item with behavior was not emitted: ${JSON.stringify(itemResult.diagnostics)}`,
+  );
+  assert(
+    !item!.includes("XriftSceneRuntime") &&
+      !item!.includes("XRiftStudioSceneGraphRuntime"),
+    "an Item mounts a Scene bridge on the world it is placed in",
+  );
+  assert(
+    item!.includes(
+      'import { XriftRuntimeScopeRoot } from "./xrift-studio/scene-runtime";',
+    ) &&
+      itemResult.overlayFiles.some(
+        (file) => file.relativePath === SCENE_RUNTIME_OVERLAY_PATH,
+      ),
+    "an Item with behavior does not import the root it starts from",
+  );
+  // Everything that looks for the root has to be under it: the graph, the
+  // bridges a graph still reaches from an Item, and the Scripts.
+  const opened = item!.indexOf("<XriftRuntimeScopeRoot>");
+  const closed = item!.indexOf("</XriftRuntimeScopeRoot>");
+  assert(opened >= 0 && closed > opened, "an Item's root does not wrap its content");
+  for (const marker of [
+    "<XriftPlayerRuntime />",
+    "<XriftInstanceStateRuntime />",
+    "<XriftInteractionTriggerRuntime",
+    "<XriftPublishedScriptRoot>",
+    "<XriftScriptHost",
+  ]) {
+    const at = item!.indexOf(marker);
+    assert(
+      at > opened && at < closed,
+      `an Item's ${marker} is not under the Item's own root`,
+    );
+  }
+  // The root is what a Script's `ctx.find` searches, so the mark a World
+  // leaves for it has nothing to say here.
+  assert(
+    !item!.includes("xriftScriptScope"),
+    "an Item still marks a search root outside the one it starts from",
   );
 }
 

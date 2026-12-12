@@ -1568,6 +1568,19 @@ function generateComponentSource(
   }
   diagnoseReferencedUnsupportedAssets(context);
 
+  // An Item's graphs and Scripts start from the Item's own root. They are
+  // mounted in place, so the renderer would hand them the scene of the world
+  // the Item was placed in: that world's Entities, its bridges, and every
+  // event sent under the same name, shared with each other Item there. The
+  // Item published from the browser starts from its own root as well.
+  const usesItemRuntimeScope =
+    projectKind === "item" && sceneRunsBehavior(scene, assets);
+  if (usesItemRuntimeScope) {
+    context.extraImports.add(
+      'import { XriftRuntimeScopeRoot } from "./xrift-studio/scene-runtime";',
+    );
+  }
+
   const worldImports = [...context.imports].sort();
   if (worldImports.includes("Item")) {
     context.extraImports.add('import { installPositionalAudioCleanup } from "./xrift-studio/positional-audio-cleanup";');
@@ -1633,16 +1646,22 @@ function generateComponentSource(
     : context.usesScriptRuntime
       ? "        {null}"
       : "      {null}";
-  const body = context.usesScriptRuntime
+  const scriptBody = context.usesScriptRuntime
     ? `      <XriftPublishedScriptRoot>\n${sceneBody}\n      </XriftPublishedScriptRoot>`
     : sceneBody;
-  const scriptScopeProperty = context.usesScriptRuntime
-    ? " userData={{ xriftScriptScope: true }}"
-    : "";
   if (projectKind === "world") {
-    return `${imports.join("\n")}\n\nexport interface WorldProps {\n  position?: [number, number, number];\n  scale?: number;\n}\n\nexport const World: FC<WorldProps> = ({ position = [0, 0, 0], scale = 1 }) => (\n  <group position={position} scale={scale}${scriptScopeProperty}>\n${body}\n  </group>\n);\n`;
+    // A world's graphs and Scripts start from the scene it is mounted in, which
+    // is where its Scene bridge is. The mark says where this world starts
+    // there, so a Script's `ctx.find` stays out of whatever else shares it.
+    const scriptScopeProperty = context.usesScriptRuntime
+      ? " userData={{ xriftScriptScope: true }}"
+      : "";
+    return `${imports.join("\n")}\n\nexport interface WorldProps {\n  position?: [number, number, number];\n  scale?: number;\n}\n\nexport const World: FC<WorldProps> = ({ position = [0, 0, 0], scale = 1 }) => (\n  <group position={position} scale={scale}${scriptScopeProperty}>\n${scriptBody}\n  </group>\n);\n`;
   }
-  return `${imports.join("\n")}\n\nexport interface ItemProps {\n  position?: [number, number, number];\n  scale?: number;\n}\n\nexport const Item: FC<ItemProps> = ({ position = [0, 0, 0], scale = 1 }) => (\n  <group position={position} scale={scale}${scriptScopeProperty}>\n${body}\n  </group>\n);\n\nexport default Item;\n`;
+  const body = usesItemRuntimeScope
+    ? `    <XriftRuntimeScopeRoot>\n${scriptBody}\n    </XriftRuntimeScopeRoot>`
+    : scriptBody;
+  return `${imports.join("\n")}\n\nexport interface ItemProps {\n  position?: [number, number, number];\n  scale?: number;\n}\n\nexport const Item: FC<ItemProps> = ({ position = [0, 0, 0], scale = 1 }) => (\n  <group position={position} scale={scale}>\n${body}\n  </group>\n);\n\nexport default Item;\n`;
 }
 
 const PROJECTED_SKYBOX_VERTEX_SHADER = `
@@ -2222,7 +2241,14 @@ function renderSceneEnvironment(
   }
   // Scene-wide behavior writes. Emitted only where something can send them, so
   // a world with no behavior never carries the overlay or the extra frame work.
-  if (behaviorNeedsSceneRuntime) {
+  //
+  // Never for an Item. The bridge sits on the scene the Item was placed in, so
+  // an Item that mounted one replaced the world's own: the world's graphs then
+  // wrote to the Item's bridge, and its fog, sky and camera went with the Item
+  // when the Item was taken away. A Scene action in an Item's graph, and
+  // `ctx.viewer` in its Script, find no bridge and change nothing, which is
+  // what the Item published from the browser does.
+  if (ownsWorldSettings && behaviorNeedsSceneRuntime) {
     context.extraImports.add(
       'import { XriftSceneRuntime } from "./xrift-studio/scene-runtime";',
     );
@@ -2230,7 +2256,9 @@ function renderSceneEnvironment(
   }
   // The player bridge, for graphs that move whoever pressed the button. Play
   // mounts the same component against the same `useTeleport()`, so a teleport
-  // that works in the editor works after upload.
+  // that works in the editor works after upload. The player and the room's
+  // shared state are not the world's settings, so an Item keeps both; they
+  // hang from the Item's own root, where its graphs look for them.
   if (sceneMovesPlayer(context.scene, context.assets)) {
     context.extraImports.add(
       'import { XriftPlayerRuntime } from "./xrift-studio/player-runtime-host";',
