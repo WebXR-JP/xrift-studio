@@ -138,7 +138,7 @@ test("MCPの制作中はUIから別のChatGPT制作を開始せず、project側�
   await expect(panel.getByRole("combobox", { name: "ワールド制作のモデル", exact: true })).toHaveValue("fixture-model");
   await panel.getByRole("textbox", { name: "ワールドへの依頼", exact: true }).fill("MCPの制作と同じSceneを別の制作で変更");
   await panel.getByRole("textbox", { name: "ワールドへの依頼", exact: true }).press("Enter");
-  await expect(panel).toContainText("MCPでワールドを制作中");
+  await expect(panel).toContainText("MCPのワールド制作が進行中です");
   expect(await page.evaluate(() => window.__XRIFT_MCP_AUTHORING_TEST__!.modelCalls)).toBe(0);
   const model = { name: "失敗を確認する模型", parts: [{ name: "body", shape: "box", position: [0, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1], color: [0.5, 0.5, 0.5, 1], metallic: 0, roughness: 0.8 }] };
   let failed: XriftMcpEditorResponse | undefined;
