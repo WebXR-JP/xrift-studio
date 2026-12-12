@@ -42,7 +42,7 @@ async function openAvatar(page: Page, version: "dense" | "0" | "1" = "dense", pa
   if (parentPose) {
     await page.getByPlaceholder("名前・種類・状態で検索").fill("Skinned Avatar");
     await tree.getByText("Skinned Avatar", { exact: true }).click();
-    await page.getByRole("spinbutton", { name: "Bone回転 Z", exact: true }).fill("90");
+    await page.getByRole("spinbutton", { name: "ボーン回転 Z", exact: true }).fill("90");
     await expect.poll(async () => Object.values((await read(page)).bonePoses ?? {}).some(rotation => Math.abs(rotation[2] - Math.PI / 2) < 1e-6)).toBe(true);
     await page.getByPlaceholder("名前・種類・状態で検索").fill(state.targetName);
     await tree.getByText(state.targetName, { exact: true }).click();
@@ -207,7 +207,7 @@ test("Bone回転・Morph・ポーズリセットで既存Nodeの位置設定を�
   const tree = page.getByRole("tree", { name: "シーンのEntity階層" });
   await page.getByPlaceholder("名前・種類・状態で検索").fill("Skinned Avatar");
   await tree.getByText("Skinned Avatar", { exact: true }).click();
-  await page.getByRole("spinbutton", { name: "Bone回転 Z", exact: true }).fill("10");
+  await page.getByRole("spinbutton", { name: "ボーン回転 Z", exact: true }).fill("10");
   await expect.poll(async () => (await read(page)).nodePose).toEqual(before.nodePose);
   const smile = page.locator("label").filter({ hasText: "Smile" }).getByRole("slider");
   await smile.focus(); await smile.press("ArrowRight");

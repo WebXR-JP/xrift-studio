@@ -10,8 +10,14 @@ allowBuilds:
 # The editor, publish staging and web-upload shell must stay on one
 # @xrift/world-components release. Its update is reviewed here, so keep it
 # installable while the registry's minimum release age policy is active.
+# @xrift/code-security is the checker the official CLI runs before an upload;
+# the browser's pre-send check has to judge by the same release.
 minimumReleaseAgeExclude:
-  - "@xrift/world-components@0.74.0"
+  - "@xrift/world-components@0.77.1"
+  - "@xrift/code-security@0.5.0"
 
 overrides:
   dompurify: 3.4.12
+
+patchedDependencies:
+  '@xrift/world-components@0.77.1': patches/@xrift__world-components@0.77.1.patch

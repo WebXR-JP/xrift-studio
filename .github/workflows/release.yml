@@ -179,6 +179,9 @@ jobs:
       - name: Check a Mesh Collider shape Rapier refuses leaves the rest of the world loaded
         run: pnpm exec playwright test e2e/mesh-collider-refusal.spec.ts
 
+      - name: Check a placed Studio Item loads in a world and leaves that world's settings alone
+        run: pnpm exec playwright test e2e/world-studio-item.spec.ts
+
       - name: Upload E2E failure report
         if: failure()
         uses: actions/upload-artifact@v4

@@ -1,4 +1,4 @@
-import { importShared } from './__federation_fn_import-DoFQjxz0.js';
+import { importShared } from './__federation_fn_import-Cv31_kr6.js';
 
 function workerBootstrap() {
   var modules = /* @__PURE__ */ Object.create(null);

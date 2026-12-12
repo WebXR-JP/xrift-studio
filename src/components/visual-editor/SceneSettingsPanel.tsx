@@ -838,6 +838,15 @@ export function SceneSettingsInspector({
           </button>
         </Section>
 
+        {projectKind === "item" ? (
+          // An Item is placed in somebody else's world. These settings are how
+          // it looks while it is being made; the world it is placed in has its
+          // own, and those are the ones a visitor gets.
+          <p className="rounded border border-slate-200 bg-slate-50 px-3 py-2 text-[11px] leading-4 text-slate-600">
+            Skybox、Fog、Ambient Light、Shadow Map、Post Processing、プレイヤーの物理、カメラは、編集中とPlayでアイテムを確認するための設定です。ワールドに置いたときは、そのワールドの設定が使われます。
+          </p>
+        ) : null}
+
         <Section title="Skybox" reading="背景" description="空や周囲の景色を、シーンの背景に表示します。">
           <Toggle
             label="背景に表示"
@@ -1293,7 +1302,9 @@ export function SceneSettingsInspector({
 
         <Section
           title="プレイヤーの物理"
-          description="重力とジャンプを調整します。公開後も同じ設定を使います。"
+          description={projectKind === "world"
+            ? "重力とジャンプを調整します。公開後も同じ設定を使います。"
+            : "重力とジャンプを調整します。"}
         >
           <NumberField
             label="重力"
@@ -1322,7 +1333,9 @@ export function SceneSettingsInspector({
 
         <Section
           title="カメラ"
-          description="カメラに映す距離と画角です。公開後も同じ設定を使います。"
+          description={projectKind === "world"
+            ? "カメラに映す距離と画角です。公開後も同じ設定を使います。"
+            : "カメラに映す距離と画角です。"}
         >
           <NumberField label="Near Clip（描画する最短距離）" value={settings.camera.near} min={0.01} max={settings.camera.far - 0.0001} step={0.01} disabled={readOnly} onChange={(near) => update({ ...settings, camera: { ...settings.camera, near } })} />
           <NumberField label="Far Clip（描画する最長距離）" value={settings.camera.far} min={1} step={1} disabled={readOnly} onChange={(far) => update({ ...settings, camera: { ...settings.camera, far: Math.max(far, settings.camera.near + 0.0001) } })} />

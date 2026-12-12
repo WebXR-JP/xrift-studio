@@ -1,11 +1,11 @@
-import { importShared } from './__federation_fn_import-DoFQjxz0.js';
-import { ae as HDRLoader, af as EXRLoader, ag as InteractivityEngine, ah as INTERACTIVITY_EXECUTED_OPERATIONS, ai as INTERACTIVITY_VALUE_OPERATIONS, aj as XRIFT_PLAYER_RUNTIME_USER_DATA_KEY, ak as XRIFT_INSTANCE_STATE_RUNTIME_USER_DATA_KEY, y as XriftShadowMapSettings, al as createXriftAnimationRuntimeBridge, am as XRIFT_ANIMATION_RUNTIME_USER_DATA_KEY, w as XriftScriptParticleEmitter, s as XriftAudioSource, t as XriftInteractionTriggerRuntime, an as XriftSceneRuntime, x as XriftScriptRoot, $ as isCompiledScript, a7 as resolveXriftGrabSources, u as XriftScriptHost, P as emitXriftInteraction, O as emitXriftGrabHold } from './interaction-trigger-runtime-CZYUphQw.js';
-import { X as XriftInteractable } from './interactable-6MYRqISZ.js';
+import { importShared } from './__federation_fn_import-Cv31_kr6.js';
+import { ae as HDRLoader, af as EXRLoader, ag as InteractivityEngine, ah as INTERACTIVITY_EXECUTED_OPERATIONS, ai as INTERACTIVITY_VALUE_OPERATIONS, aj as XRIFT_PLAYER_RUNTIME_USER_DATA_KEY, ak as XRIFT_INSTANCE_STATE_RUNTIME_USER_DATA_KEY, y as XriftShadowMapSettings, al as createXriftAnimationRuntimeBridge, am as XRIFT_ANIMATION_RUNTIME_USER_DATA_KEY, w as XriftScriptParticleEmitter, s as XriftAudioSource, t as XriftInteractionTriggerRuntime, an as XriftSceneRuntime, x as XriftScriptRoot, $ as isCompiledScript, a7 as resolveXriftGrabSources, u as XriftScriptHost, P as emitXriftInteraction, O as emitXriftGrabHold } from './interaction-trigger-runtime-D5jHGeI3.js';
+import { X as XriftInteractable } from './interactable-DgWIm5Cf.js';
 import { _ as __vitePreload } from './preload-helper-Dea3Szod.js';
-import { G as GLTFLoader, c as clone } from './GLTFLoader-DYixZ5En.js';
-import { DRACOLoader } from './__federation_shared_three/addons/loaders/DRACOLoader.js-QdchcLj6.js';
-import { KTX2Loader } from './__federation_shared_three/addons/loaders/KTX2Loader.js-dV-64M-I.js';
-import { T as Text, p as preloadFont } from './troika-three-text.esm-DALX7ye4.js';
+import { G as GLTFLoader, c as clone } from './GLTFLoader-CrGugxCy.js';
+import { DRACOLoader } from './__federation_shared_three/addons/loaders/DRACOLoader.js-1ybSt2LY.js';
+import { KTX2Loader } from './__federation_shared_three/addons/loaders/KTX2Loader.js-BTHEZ17d.js';
+import { T as Text, p as preloadFont } from './troika-three-text.esm-szExcRTD.js';
 
 /**
  * Coordinates this far below the mesh's own size are float noise, not shape.
@@ -211,7 +211,7 @@ const {Fragment:_Fragment$1,jsx:_jsx$2,jsxs:_jsxs$1} = await importShared('react
 
 const {createPortal: createPortal$1} = await importShared('@react-three/fiber');
 
-const {Component,createContext,useCallback,useContext,useEffect: useEffect$5,useLayoutEffect: useLayoutEffect$2,useMemo: useMemo$4,useRef: useRef$4,useState: useState$1} = await importShared('react');
+const {Component: Component$1,createContext,useCallback,useContext,useEffect: useEffect$5,useLayoutEffect: useLayoutEffect$2,useMemo: useMemo$4,useRef: useRef$4,useState: useState$1} = await importShared('react');
 
 const {BallCollider,ConvexHullCollider,CuboidCollider: CuboidCollider$1,TrimeshCollider,useRapier} = await importShared('@react-three/rapier');
 const XriftColliderLoadContext = createContext(null);
@@ -232,7 +232,7 @@ function isXriftEngineTrap(error) {
  * A trap is not a refusal. Passing it on shows the failure instead of a world
  * that looks loaded and cannot be walked.
  */
-class XriftMeshColliderBoundary extends Component {
+class XriftMeshColliderBoundary extends Component$1 {
     constructor() {
         super(...arguments);
         this.state = { refused: undefined };
@@ -372,6 +372,35 @@ function XRiftStudioMeshColliders({ type, children, ...surface }) {
         ? _jsx$2(XriftCommittedMeshColliders, { projection: projection, type: type, surface: surface, report: report }, projection.revision)
         : null;
     return (_jsxs$1("group", { userData: { r3RapierType: "MeshCollider" }, children: [_jsx$2("group", { ref: source, children: children }), projection.body ? createPortal$1(colliders, projection.body) : colliders] }));
+}
+
+const {Component} = await importShared('react');
+
+/**
+ * Keeps a placed Item's failure to that Item.
+ *
+ * An Item is somebody else's code, loaded after the world is already drawn.
+ * XRift draws a world inside one error boundary, so an Item that threw took the
+ * whole world with it: the visitor was told the world could not be loaded when
+ * one object in it could not. The Item is left out and the error goes to the
+ * console. Nothing is drawn in its place: the official Item draws its
+ * placeholder box only for an Item it could not fetch and does not export it,
+ * and a look-alike made here would be a second thing to keep in step with it.
+ */
+class XriftPlacedItemBoundary extends Component {
+    constructor() {
+        super(...arguments);
+        this.state = { failed: false };
+    }
+    static getDerivedStateFromError() {
+        return { failed: true };
+    }
+    componentDidCatch(error) {
+        console.error(`[XRift Studio] アイテム（${this.props.itemId}）を表示できませんでした。`, error);
+    }
+    render() {
+        return this.state.failed ? null : this.props.children;
+    }
 }
 
 const {Audio,PositionalAudio} = await importShared('three');
@@ -2429,7 +2458,7 @@ class SSAOPass extends Pass {
 
 		// ssao render target
 
-		this.ssaoRenderTarget = new WebGLRenderTarget$3( this.width, this.height, { type: HalfFloatType$5 } );
+		this.ssaoRenderTarget = new WebGLRenderTarget$3( this.width, this.height, { type: HalfFloatType$5, depthBuffer: false } );
 
 		this.blurRenderTarget = this.ssaoRenderTarget.clone();
 
@@ -2945,20 +2974,20 @@ class UnrealBloomPass extends Pass {
 		let resx = Math.round( this.resolution.x / 2 );
 		let resy = Math.round( this.resolution.y / 2 );
 
-		this.renderTargetBright = new WebGLRenderTarget$2( resx, resy, { type: HalfFloatType$4 } );
+		this.renderTargetBright = new WebGLRenderTarget$2( resx, resy, { type: HalfFloatType$4, depthBuffer: false } );
 		this.renderTargetBright.texture.name = 'UnrealBloomPass.bright';
 		this.renderTargetBright.texture.generateMipmaps = false;
 
 		for ( let i = 0; i < this.nMips; i ++ ) {
 
-			const renderTargetHorizontal = new WebGLRenderTarget$2( resx, resy, { type: HalfFloatType$4 } );
+			const renderTargetHorizontal = new WebGLRenderTarget$2( resx, resy, { type: HalfFloatType$4, depthBuffer: false } );
 
 			renderTargetHorizontal.texture.name = 'UnrealBloomPass.h' + i;
 			renderTargetHorizontal.texture.generateMipmaps = false;
 
 			this.renderTargetsHorizontal.push( renderTargetHorizontal );
 
-			const renderTargetVertical = new WebGLRenderTarget$2( resx, resy, { type: HalfFloatType$4 } );
+			const renderTargetVertical = new WebGLRenderTarget$2( resx, resy, { type: HalfFloatType$4, depthBuffer: false } );
 
 			renderTargetVertical.texture.name = 'UnrealBloomPass.v' + i;
 			renderTargetVertical.texture.generateMipmaps = false;
@@ -3230,17 +3259,35 @@ class UnrealBloomPass extends Pass {
 
 		}
 
+		// merge adjacent taps into single bilinear fetches (linear sampling)
+
+		const offsets = [];
+		const weights = [];
+
+		for ( let i = 1; i < kernelRadius; i += 2 ) {
+
+			const wa = coefficients[ i ];
+			const wb = ( i + 1 < kernelRadius ) ? coefficients[ i + 1 ] : 0;
+			const w = wa + wb;
+
+			offsets.push( ( i * wa + ( i + 1 ) * wb ) / w );
+			weights.push( w );
+
+		}
+
 		return new ShaderMaterial$4( {
 
 			defines: {
-				'KERNEL_RADIUS': kernelRadius
+				'KERNEL_PAIRS': offsets.length
 			},
 
 			uniforms: {
 				'colorTexture': { value: null },
 				'invSize': { value: new Vector2$5( 0.5, 0.5 ) }, // inverse texture size
 				'direction': { value: new Vector2$5( 0.5, 0.5 ) },
-				'gaussianCoefficients': { value: coefficients } // precomputed Gaussian coefficients
+				'centerWeight': { value: coefficients[ 0 ] },
+				'gaussianOffsets': { value: offsets },
+				'gaussianWeights': { value: weights }
 			},
 
 			vertexShader: /* glsl */`
@@ -3263,21 +3310,20 @@ class UnrealBloomPass extends Pass {
 				uniform sampler2D colorTexture;
 				uniform vec2 invSize;
 				uniform vec2 direction;
-				uniform float gaussianCoefficients[KERNEL_RADIUS];
+				uniform float centerWeight;
+				uniform float gaussianOffsets[KERNEL_PAIRS];
+				uniform float gaussianWeights[KERNEL_PAIRS];
 
 				void main() {
 
-					float weightSum = gaussianCoefficients[0];
-					vec3 diffuseSum = texture2D( colorTexture, vUv ).rgb * weightSum;
+					vec3 diffuseSum = texture2D( colorTexture, vUv ).rgb * centerWeight;
 
-					for ( int i = 1; i < KERNEL_RADIUS; i ++ ) {
+					for ( int i = 0; i < KERNEL_PAIRS; i ++ ) {
 
-						float x = float( i );
-						float w = gaussianCoefficients[i];
-						vec2 uvOffset = direction * invSize * x;
+						vec2 uvOffset = direction * invSize * gaussianOffsets[ i ];
 						vec3 sample1 = texture2D( colorTexture, vUv + uvOffset ).rgb;
 						vec3 sample2 = texture2D( colorTexture, vUv - uvOffset ).rgb;
-						diffuseSum += ( sample1 + sample2 ) * w;
+						diffuseSum += ( sample1 + sample2 ) * gaussianWeights[ i ];
 
 					}
 
@@ -4012,15 +4058,19 @@ function ParserState() {
 			const vLen = this.vertices.length;
 			const uvLen = this.uvs.length;
 
-			for ( let vi = 0, l = vertices.length; vi < l; vi ++ ) {
+			// a line statement defines a polyline, so convert it to pairs of vertices for line segments
+
+			for ( let vi = 0, l = vertices.length - 1; vi < l; vi ++ ) {
 
 				this.addVertexLine( this.parseVertexIndex( vertices[ vi ], vLen ) );
+				this.addVertexLine( this.parseVertexIndex( vertices[ vi + 1 ], vLen ) );
 
 			}
 
-			for ( let uvi = 0, l = uvs.length; uvi < l; uvi ++ ) {
+			for ( let uvi = 0, l = uvs.length - 1; uvi < l; uvi ++ ) {
 
 				this.addUVLine( this.parseUVIndex( uvs[ uvi ], uvLen ) );
+				this.addUVLine( this.parseUVIndex( uvs[ uvi + 1 ], uvLen ) );
 
 			}
 
@@ -4087,6 +4137,8 @@ class OBJLoader extends Loader$1 {
 		const scope = this;
 
 		const loader = new FileLoader$1( this.manager );
+		loader.setPriority( this.priority );
+		loader.setCache( this.cache );
 		loader.setPath( this.path );
 		loader.setRequestHeader( this.requestHeader );
 		loader.setWithCredentials( this.withCredentials );
@@ -4256,7 +4308,7 @@ class OBJLoader extends Loader$1 {
 
 			} else if ( lineFirstChar === 'l' ) {
 
-				const lineParts = line.substring( 1 ).trim().split( ' ' );
+				const lineParts = line.substring( 1 ).trim().split( _face_vertex_data_separator_pattern );
 				let lineVertices = [];
 				const lineUVs = [];
 
@@ -4282,7 +4334,7 @@ class OBJLoader extends Loader$1 {
 			} else if ( lineFirstChar === 'p' ) {
 
 				const lineData = line.slice( 1 ).trim();
-				const pointData = lineData.split( ' ' );
+				const pointData = lineData.split( _face_vertex_data_separator_pattern );
 
 				state.addPointGeometry( pointData );
 
@@ -4714,6 +4766,11 @@ class Reflector extends Mesh$5 {
 
 			reflectionCamera.updateMatrixWorld();
 			reflectionCamera.projectionMatrix.copy( camera.projectionMatrix );
+
+			// The reflection is mirrored horizontally, so the view offset must be mirrored as well.
+
+			reflectionCamera.projectionMatrix.elements[ 8 ] *= -1;
+			reflectionCamera.projectionMatrix.elements[ 12 ] *= -1;
 
 			// Update the texture matrix
 			textureMatrix.set(
@@ -12109,6 +12166,9 @@ class XriftTextPanelObject extends Group$3 {
         this.text.dispose();
         this.plate.geometry.dispose();
         this.plate.material.dispose();
+        // three r186 gave Object3D its own dispose() and asks subclasses to call
+        // it. A host on an older three has none, so it runs only where it exists.
+        Group$3.prototype.dispose?.call(this);
     }
     /**
      * Decides the font before the Text is ever rendered, then typesets once.
@@ -12312,6 +12372,9 @@ class XriftImageQuadObject extends Group$2 {
     dispose() {
         this.plate.geometry.dispose();
         this.plate.material.dispose();
+        // three r186 gave Object3D its own dispose() and asks subclasses to call
+        // it. A host on an older three has none, so it runs only where it exists.
+        Group$2.prototype.dispose?.call(this);
     }
     applyMaterial(config, texture) {
         const wantsLit = config.lit;
@@ -13726,19 +13789,25 @@ const {BufferGeometry: BufferGeometry$1,InstancedBufferAttribute} = await import
  * Per-instance attributes of `EXT_mesh_gpu_instancing`, delivered per instance.
  *
  * three.js builds an InstancedMesh from TRANSLATION / ROTATION / SCALE and turns
- * `_COLOR_0` into `instanceColor`, but it puts every other instance attribute
- * (an application's own, such as `_AOFFSET`) on the geometry as a plain
- * per-vertex BufferAttribute. A shader reading it then receives the values of
- * the first few instances as if they belonged to the first few vertices.
+ * `_COLOR_0` into `instanceColor`. What it does with every other instance
+ * attribute (an application's own, such as `_AOFFSET`) depends on its release.
+ * Up to r185 it put them on the geometry as plain per-vertex BufferAttributes,
+ * on the one geometry every node of that mesh shares, so a shader reading one
+ * received the values of the first few instances as if they belonged to the
+ * first few vertices. From r186 it gives the instanced Mesh a geometry of its
+ * own and delivers them per instance, under the glTF spelling only.
  *
- * This plugin gives the instanced Mesh InstancedBufferAttributes instead, one
- * value per instance. Which attribute belongs to which Mesh is read from the
- * glTF JSON through the parser's associations, never guessed from counts, so a
- * model that declares no such attribute is returned before any object is read.
+ * This plugin gives the instanced Mesh InstancedBufferAttributes, one value
+ * per instance, under the glTF spelling and the lower-cased one, whichever of
+ * the two loaders built the Mesh. Which attribute belongs to which Mesh is
+ * read from the glTF JSON through the parser's associations, never guessed
+ * from counts, so a model that declares no such attribute is returned before
+ * any object is read.
  *
  * The Editor, the Runtime loader and the generated world all register it, so
- * one GLB draws the same way in Edit, Play and a published world. The GLB
- * bytes are never rewritten.
+ * one GLB draws the same way in Edit, Play and a published world. A generated
+ * world is built with the official template's three, which is older than the
+ * editor's, so both loaders stay in use. The GLB bytes are never rewritten.
  */
 function registerGltfInstanceAttributes(loader) {
     // GLTFLoader ignores a callback it already holds, so a loader shared by
@@ -13826,11 +13895,13 @@ async function bindDeclaredInstanceAttributes(parser, declared) {
                     continue;
                 }
                 // glTF requires one value per instance. A shorter accessor would make
-                // the draw call read past its buffer, so it stays as three.js loads it.
+                // the draw call read past its buffer, so it is read per vertex instead.
                 console.warn(`[XRift Studio] ${GPU_INSTANCING_EXTENSION}のノード${nodeIndex}は${mesh.count}個のインスタンスを描きますが、${semantic}の値は${count}個です。頂点ごとの属性のまま読み込みました。`);
             }
-            if (usable.size === 0)
+            if (usable.size === 0) {
+                keepShortAccessorsPerVertex(mesh, accessorIndices, sources);
                 continue;
+            }
             const key = `${nodeIndex}:${[...usable].join(",")}`;
             let derived = geometriesBySource.get(mesh.geometry);
             if (!derived)
@@ -13838,8 +13909,9 @@ async function bindDeclaredInstanceAttributes(parser, declared) {
             let geometry = derived.get(key);
             if (!geometry) {
                 geometry = shareGeometry(mesh.geometry);
-                // three.js wrote every node's instance accessors onto the one geometry
-                // these nodes share. Only this node's own belong on its copy.
+                // Up to r185 three.js wrote every node's instance accessors onto the
+                // one geometry these nodes share. Only this node's own belong on its
+                // copy.
                 for (const [name, attribute] of Object.entries(geometry.attributes)) {
                     if (semantics.has(name) && loaded.has(attribute))
                         geometry.deleteAttribute(name);
@@ -13868,6 +13940,21 @@ async function bindDeclaredInstanceAttributes(parser, declared) {
                 derived.set(key, geometry);
             }
             mesh.geometry = geometry;
+        }
+    }
+}
+/**
+ * Keeps what the warning above says: an accessor too short for the instance
+ * count is read per vertex.
+ *
+ * Up to r185 that is how three.js loaded it and there is nothing to do. From
+ * r186 three.js makes it an instanced attribute on a geometry only this Mesh
+ * uses, so the accessor is put back there.
+ */
+function keepShortAccessorsPerVertex(mesh, accessorIndices, sources) {
+    for (const [semantic, accessorIndex] of accessorIndices) {
+        if (mesh.geometry.getAttribute(semantic) instanceof InstancedBufferAttribute) {
+            mesh.geometry.setAttribute(semantic, sources.get(accessorIndex));
         }
     }
 }
@@ -14616,7 +14703,7 @@ class XriftThreeLoader {
     const dracoLoader = new DRACOLoader(this.manager).setDecoderPath(dracoDecoderPath);
     loader.setDRACOLoader(dracoLoader);
     if (asset.openBrush?.renderer === "three-icosa") {
-      const { createOpenBrushMaterialExtension } = await __vitePreload(async () => { const { createOpenBrushMaterialExtension } = await import('./material-extension-DmVo13iB.js');return { createOpenBrushMaterialExtension }},true              ?[]:void 0);
+      const { createOpenBrushMaterialExtension } = await __vitePreload(async () => { const { createOpenBrushMaterialExtension } = await import('./material-extension-D5hK7-pW.js');return { createOpenBrushMaterialExtension }},true              ?[]:void 0);
       loader.register((parser) => createOpenBrushMaterialExtension(parser, asset.openBrush.brushBaseUrl));
     }
     let gltf;
@@ -15922,7 +16009,15 @@ function XriftRuntimeScene({ manifest, assetBaseUrl, fallback = null, onLoad, on
     }, [result, scripts]);
     if (!result)
         return fallback;
-    const content = (_jsxs(_Fragment, { children: [_jsx("primitive", { object: result.root }), _jsx(XriftModelInstancing, { root: result.root, entityKey: "xriftStudioEntityId", entityIds: result.manifest.scenes[result.manifest.entryScene]?.modelInstancingEntityIds ?? EMPTY_INSTANCING_ENTITIES }), _jsx(XriftRuntimeSceneEnvironment, { result: result }), _jsx(XriftShadowMapSettings, { type: runtimeShadowMapType(result.manifest.scenes[result.manifest.entryScene]?.settings) }), _jsx(XriftRuntimeOfficialComponentAdapters, { result: result }), _jsx(XriftRuntimeMeshVisibility, { result: result }), _jsx(XriftRuntimePostprocessing, { result: result }), _jsx(XriftRuntimeVegetationWind, { result: result }), _jsx(XriftRuntimeAnimations, { result: result }), _jsx(XriftRuntimeTimeUniforms, { result: result }), _jsx(XriftRuntimeSpawnPointAdapter, { result: result }), _jsx(XriftRuntimeParticleAdapters, { result: result }), _jsx(XriftRuntimeAudioAdapters, { result: result }), _jsx(XriftRuntimeInteractionTriggers, { result: result }), _jsx(XriftRuntimeWrappersAndScripts, { result: result, modules: scripts })] }));
+    // An Item is placed in somebody else's world, next to that world's own
+    // content. The Scene settings it was authored under stay behind: fog, the
+    // sky and its lighting, the ambient light, the camera, the shadow map, tone
+    // mapping with the compositor, and the spawn point all belong to the world.
+    // Mounting them rewrote that world for everyone in it and took its render
+    // loop, and inside a world whose Item sits under an Entity the scene they
+    // reached for was that Entity, which is not a Scene to read settings from.
+    const ownsWorldSettings = expectedKind === "world";
+    const content = (_jsxs(_Fragment, { children: [_jsx("primitive", { object: result.root }), _jsx(XriftModelInstancing, { root: result.root, entityKey: "xriftStudioEntityId", entityIds: result.manifest.scenes[result.manifest.entryScene]?.modelInstancingEntityIds ?? EMPTY_INSTANCING_ENTITIES }), ownsWorldSettings ? _jsx(XriftRuntimeSceneEnvironment, { result: result }) : null, ownsWorldSettings ? _jsx(XriftShadowMapSettings, { type: runtimeShadowMapType(result.manifest.scenes[result.manifest.entryScene]?.settings) }) : null, _jsx(XriftRuntimeOfficialComponentAdapters, { result: result }), _jsx(XriftRuntimeMeshVisibility, { result: result }), ownsWorldSettings ? _jsx(XriftRuntimePostprocessing, { result: result }) : null, _jsx(XriftRuntimeVegetationWind, { result: result }), _jsx(XriftRuntimeAnimations, { result: result }), _jsx(XriftRuntimeTimeUniforms, { result: result }), ownsWorldSettings ? _jsx(XriftRuntimeSpawnPointAdapter, { result: result }) : null, _jsx(XriftRuntimeParticleAdapters, { result: result }), _jsx(XriftRuntimeAudioAdapters, { result: result }), _jsx(XriftRuntimeInteractionTriggers, { result: result }), _jsx(XriftRuntimeWrappersAndScripts, { result: result, modules: scripts })] }));
     if (!physicsEnabled)
         return content;
     const physicsContent = (_jsxs(_Fragment, { children: [content, _jsx(XriftRuntimePhysicsBodies, { result: result, dynamicBodies: dynamicBodies })] }));
@@ -16417,7 +16512,10 @@ function XriftRuntimeOfficialLeaves({ components, }) {
             const properties = component.properties;
             switch (component.schemaId) {
                 case "xrift.item":
-                    return _jsx(Item, { ...properties }, component.id);
+                    {
+                        const itemProps = properties;
+                        return (_jsx(XriftPlacedItemBoundary, { itemId: String(itemProps.itemId), children: _jsx(Item, { ...itemProps }) }, `${component.id}:${String(itemProps.itemId)}`));
+                    }
                 case "xrift.video-screen":
                     return (_jsx(VideoScreen, { ...properties }, component.id));
                 case "xrift.video-player":

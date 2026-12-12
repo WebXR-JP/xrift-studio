@@ -46,7 +46,7 @@ JSONを直接編集する場合は、既存の`world`設定に次の項目を追
 
 ### 3. ローカルで確認する
 
-Itemに対応した`@xrift/world-components`と`@xrift/sdk` 0.2.0以降が必要です。現在のXRift Studioでは`@xrift/world-components` 0.74.0を使っています。古いコードプロジェクトでは依存パッケージを更新してください。
+Itemに対応した`@xrift/world-components`と`@xrift/sdk` 0.2.0以降が必要です。現在のXRift Studioでは`@xrift/world-components` 0.77.1を使っています。古いコードプロジェクトでは依存パッケージを更新してください。
 
 `vite.config.ts`の既存の`plugins`に、`xriftDev()`を追加します。
 
@@ -71,5 +71,7 @@ Itemが表示されず仮の箱が出るときは、次の点を確認してく�
 - アイテムが審査中でないか
 
 表示される仮の箱は読み込みできなかったときの代わりであり、Itemの本体ではありません。
+
+XRift Studioで作ったアイテムを置いたワールドが読み込みエラーになるとき、またはそのアイテムだけが表示されないときは、XRift Studioを最新版に更新してから、アイテムを公開し直してください。
 
 ワールドに配置したItemでは、`useItem().placedBy`が`null`になります。設置者だけに操作を許可しているItemでは、この条件も確認してください。複数人での操作や同期はXRift上で確認します。

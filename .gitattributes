@@ -39,3 +39,7 @@ src-tauri/Cargo.lock -diff
 
 # Shell scripts must keep LF even on Windows checkouts.
 *.sh     text eol=lf
+
+# pnpm patches are applied to the LF files inside a package tarball; keep them
+# LF on every checkout so the patch and its lockfile hash match everywhere.
+patches/*.patch text eol=lf

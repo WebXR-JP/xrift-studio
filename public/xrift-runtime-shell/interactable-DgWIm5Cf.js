@@ -1,4 +1,4 @@
-import { importShared } from './__federation_fn_import-DoFQjxz0.js';
+import { importShared } from './__federation_fn_import-Cv31_kr6.js';
 
 /** Keep late-loaded/replaced children in the official raycaster's layer.
  * Object3D child events avoid traversing every model on every frame. */

@@ -13,9 +13,9 @@ export async function loadBuiltShellWorld(url: string, moduleName: "./World" | "
   ]);
   const modules: Record<string, [string, unknown]> = {
     react: ["19.2.9", react], "react-dom": ["19.2.9", reactDom], "react-dom/client": ["19.2.9", reactDomClient], "react/jsx-runtime": ["19.2.9", jsx],
-    three: ["0.185.1", three], "three/addons/loaders/GLTFLoader.js": ["0.185.1", gltf], "three/addons/loaders/DRACOLoader.js": ["0.185.1", draco], "three/addons/loaders/KTX2Loader.js": ["0.185.1", ktx],
+    three: ["0.187.0", three], "three/addons/loaders/GLTFLoader.js": ["0.187.0", gltf], "three/addons/loaders/DRACOLoader.js": ["0.187.0", draco], "three/addons/loaders/KTX2Loader.js": ["0.187.0", ktx],
     "@react-three/fiber": ["9.7.0", fiber], "@react-three/rapier": ["2.2.0", rapier], "@react-three/drei": ["10.7.7", drei],
-    "@react-three/uikit": ["1.0.76", uikit], "@xrift/world-components": ["0.74.0", components],
+    "@react-three/uikit": ["1.0.76", uikit], "@xrift/world-components": ["0.77.1", components],
   };
   remote.init(Object.fromEntries(Object.entries(modules).map(([name, [version, module]]) => [name, { [version]: { get: async () => () => module, loaded: true } }])));
   const factory = await remote.get(moduleName);

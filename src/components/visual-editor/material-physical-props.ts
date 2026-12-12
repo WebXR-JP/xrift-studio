@@ -28,7 +28,8 @@ export type PhysicalMaterialExtensionProps = {
   ior: number;
   iridescence: number;
   iridescenceIOR: number;
-  iridescenceThicknessRange: [number, number];
+  iridescenceThicknessMinimum: number;
+  iridescenceThicknessMaximum: number;
   sheen: number;
   sheenColor: Color;
   sheenRoughness: number;
@@ -92,10 +93,8 @@ export function physicalMaterialExtensionProps(
     ior: ior?.ior === 0 ? 1000 : (ior?.ior ?? 1.5),
     iridescence: iridescence?.iridescenceFactor ?? 0,
     iridescenceIOR: iridescence?.iridescenceIor ?? 1.3,
-    iridescenceThicknessRange: [
-      iridescence?.iridescenceThicknessMinimum ?? 100,
-      iridescence?.iridescenceThicknessMaximum ?? 400,
-    ],
+    iridescenceThicknessMinimum: iridescence?.iridescenceThicknessMinimum ?? 100,
+    iridescenceThicknessMaximum: iridescence?.iridescenceThicknessMaximum ?? 400,
     // The extension's own strength lives in the colour, so presence is the
     // only thing the scalar carries.
     sheen: sheen ? 1 : 0,

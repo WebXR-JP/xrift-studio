@@ -18,6 +18,7 @@
 // here instead of by comments alone.
 
 import fs from "node:fs";
+import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -127,6 +128,34 @@ if (missingPlayModules.length > 0) {
       "src/components/visual-editor/WorldPlayPlayer.tsx imports these by path. " +
       "Update the imports to the new layout, or take the parts from the " +
       "package's public entry point if it now exports them.",
+  );
+}
+
+// Being on disk is not being importable. From 0.75 the package declares an
+// `exports` map that lists only its entry points, so a bundler and TypeScript
+// both refuse `dist/...` even though the files are there. Studio reopens those
+// paths with a pnpm patch that adds one `./dist/*` line to that map and changes
+// no code. The patch is tied to the exact version, so resolve each part the way
+// an importer does instead of trusting the file list above.
+const requireFromEditor = createRequire(path.join(repoRoot, "package.json"));
+const unreachablePlayModules = PLAY_PLAYER_MODULES.filter((relativePath) => {
+  try {
+    requireFromEditor.resolve(`@xrift/world-components/dist/${relativePath}`);
+    return false;
+  } catch {
+    return true;
+  }
+});
+
+if (unreachablePlayModules.length > 0) {
+  throw new Error(
+    "World Play's player parts are installed but cannot be imported from " +
+      `@xrift/world-components ${packageVersion}:\n` +
+      `${unreachablePlayModules.map((name) => `  dist/${name}`).join("\n")}\n` +
+      "The package's `exports` map does not list `./dist/*`. Carry " +
+      "`patches/@xrift__world-components@<version>.patch` over to this version " +
+      "(`pnpm patch @xrift/world-components@<version>`, add the `./dist/*` entry, " +
+      "`pnpm patch-commit`) and reinstall.",
   );
 }
 

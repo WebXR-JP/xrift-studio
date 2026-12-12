@@ -38,7 +38,7 @@ test("water store supports filtering, live preview, install failure and retry", 
   await search.fill("雨の港");
   await expect(page.getByRole("heading", { name: "雨の港", exact: true })).toBeVisible();
   await expect(page.locator("aside canvas")).toBeVisible();
-  await expect(page.getByRole("img", { name: "Water Shaderの実描画プレビュー" })).toBeVisible();
+  await expect(page.getByRole("img", { name: "Water Shaderのプレビュー" })).toBeVisible();
   await search.fill("no-such-water");
   await expect(page.getByText("条件に合うWater Shaderがありません")).toBeVisible();
   await search.fill("波のある海");
@@ -71,7 +71,7 @@ test("river presets draw from the bank and say how they differ from wind-driven 
   await page.getByRole("combobox", { name: "Water Shaderのカテゴリ" }).selectOption("river");
   await expect(page.getByRole("heading", { name: "澄んだ小川", exact: true })).toBeVisible();
   // One card per river, each a real render rather than a placeholder.
-  await expect(page.getByRole("img", { name: "Water Shaderの実描画プレビュー" })).toHaveCount(3);
+  await expect(page.getByRole("img", { name: "Water Shaderのプレビュー" })).toHaveCount(3);
   await expect(page.locator("aside canvas")).toBeVisible();
   await expect(page.getByText("割り当てたメッシュの中心線に沿ってまっすぐ流れ", { exact: false })).toBeVisible();
   await expect(page.getByText("流れはシーンの風が止まっていても動き", { exact: false })).toBeVisible();

@@ -35,9 +35,15 @@ import type {
  * catch. `scripts/check-world-components-alignment.mjs` fails the build if any
  * of these paths stops resolving, so a package upgrade that moves them is a
  * build error rather than a silent behaviour change.
+ *
+ * From 0.75 the package's `exports` map lists only its entry points, which
+ * closes every `dist/...` path to a bundler and to TypeScript. The patch in
+ * `patches/` adds a single `./dist/*` line to that map and changes no code, so
+ * these are still the published files. `dist/*` maps to `dist/*.js`, which is
+ * why a folder is named by its `index`.
  */
 import { Crosshair } from "@xrift/world-components/dist/components/DevEnvironment/components/Crosshair";
-import { GrabSystem } from "@xrift/world-components/dist/components/DevEnvironment/components/GrabSystem";
+import { GrabSystem } from "@xrift/world-components/dist/components/DevEnvironment/components/GrabSystem/index";
 import { GRAB_KEY } from "@xrift/world-components/dist/components/DevEnvironment/components/GrabSystem/constants";
 import {
   createDevGrabStore,

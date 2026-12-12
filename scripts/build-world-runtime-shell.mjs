@@ -57,7 +57,7 @@ const RUNTIME_PACKAGE_DIR = path.join(repoRoot, "packages", "xrift-studio-runtim
  * src/lib/visual-editor/compiler/runtime-packages.ts — `pnpm cli:test` fails when they drift
  * (scripts/check-world-components-alignment.mjs).
  */
-const WORLD_COMPONENTS_SPEC = "@xrift/world-components@0.74.0";
+const WORLD_COMPONENTS_SPEC = "@xrift/world-components@0.77.1";
 const SHELL_ENTRY = "remoteEntry.js";
 /** Imported by the World and Item; a browser upload replaces the empty one. */
 const WORLD_SCRIPTS_FILE = "xrift-world-scripts.js";
