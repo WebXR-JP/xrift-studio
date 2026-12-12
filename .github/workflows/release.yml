@@ -182,6 +182,9 @@ jobs:
       - name: Check a placed Studio Item loads in a world and leaves that world's settings alone
         run: pnpm exec playwright test e2e/world-studio-item.spec.ts
 
+      - name: Check a published Interaction Trigger reaches other Entities and the fog, and stays inside a placed Item
+        run: pnpm exec playwright test e2e/runtime-shell-trigger-scope.spec.ts
+
       - name: Upload E2E failure report
         if: failure()
         uses: actions/upload-artifact@v4

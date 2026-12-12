@@ -9,7 +9,7 @@ export const XRIFT_STUDIO_RUNTIME_SCHEMA_VERSION = "1.0.0" as const;
  * manifest, and the browser upload path refuses an older shell.
  */
 export const XRIFT_RUNTIME_CONTRACT_VERSION =
-  "2026-12-12-item-world-settings-v1" as const;
+  "2026-12-12-trigger-scope-v1" as const;
 
 export type XriftRuntimeDiagnostic = {
   severity: "warning" | "error";

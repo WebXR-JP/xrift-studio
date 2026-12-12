@@ -655,6 +655,11 @@ Play は `iframe` や Worker を挟まず、アプリ本体と同一の実行領
 
 ブラウザ版の公開（Runtime JSON）は作品ごとのビルドを行わない。スクリプトは Play と同じ変換器で JavaScript にし、ワールドの直下に置くモジュールとして同梱する。シェルのエントリーがそれを静的インポートし、Play と同じ `XriftScriptHost` で実行する。子 Entity を包むスクリプトも Play と同じ入れ子で組み立てる。型検査は行わないが、送信前に生成したモジュールを XRift のコード検査にかける。ファイル構成は [ブラウザからのワールド・アイテム公開](./WEB_UPLOAD.md#スクリプト) を参照する。
 
+ブラウザ版から公開した作品では、`ctx.scene`、`ctx.graph`、`ctx.viewer` の届く範囲がワールドとアイテムで異なる。
+
+- ワールドでは、ワールドの Scene 全体に届く。
+- アイテムでは、アイテムの中だけに届く。`ctx.scene` はアイテムの根を返し、`ctx.graph` の通知はそのアイテムの中だけで共有する。`ctx.viewer` は置き先のワールドの表示を変えない。
+
 ## 参照
 
 - 例外範囲の定義: [ビジュアルエディター設計 4.8](./VISUAL_EDITOR_ARCHITECTURE.md#48-scripting-script-asset--script-component)
