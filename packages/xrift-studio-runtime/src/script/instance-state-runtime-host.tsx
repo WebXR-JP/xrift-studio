@@ -13,13 +13,13 @@
  * room of one.
  */
 import { useEffect, useMemo, useRef } from "react";
-import { useThree } from "@react-three/fiber";
 import { useInstanceStateContext } from "@xrift/world-components";
 import {
   XRIFT_INSTANCE_STATE_RUNTIME_USER_DATA_KEY,
   type XriftInstanceStateRuntimeBridge,
   type XriftSharedActionPayload,
 } from "./instance-state-runtime.js";
+import { useXriftRuntimeScope } from "./scene-runtime.js";
 
 /** Only the ids this runtime owns, so an unrelated world state is left alone. */
 const SHARED_ACTION_PREFIX = "xrift-action:";
@@ -35,7 +35,8 @@ export function XriftInstanceStateRuntime({
 }: {
   enabled?: boolean;
 }) {
-  const scene = useThree((state) => state.scene);
+  // The same object a graph starts its search from, so the two always meet.
+  const scene = useXriftRuntimeScope();
   const { states, sendState } = useInstanceStateContext();
   const listeners = useRef(
     new Set<(stateId: string, payload: XriftSharedActionPayload) => void>(),

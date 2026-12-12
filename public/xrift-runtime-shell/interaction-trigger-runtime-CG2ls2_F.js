@@ -4239,9 +4239,9 @@ const {jsx:_jsx$4,jsxs:_jsxs$2} = await importShared('react/jsx-runtime');
  * and leaves every other viewer alone. Nothing is synchronised and nothing is
  * saved: the authored Scene settings are what a fresh viewer sees.
  */
-const {useEffect: useEffect$4,useMemo: useMemo$5,useRef: useRef$5} = await importShared('react');
+const {createContext: createContext$1,useContext: useContext$1,useEffect: useEffect$4,useMemo: useMemo$5,useRef: useRef$5} = await importShared('react');
 
-const {useFrame: useFrame$5,useThree: useThree$4} = await importShared('@react-three/fiber');
+const {useFrame: useFrame$5,useThree: useThree$3} = await importShared('@react-three/fiber');
 
 const {AmbientLight: AmbientLight$1,Color: Color$3,EquirectangularReflectionMapping,Fog: Fog$1,LinearSRGBColorSpace: LinearSRGBColorSpace$2,SRGBColorSpace: SRGBColorSpace$3,TextureLoader: TextureLoader$1} = await importShared('three');
 const XRIFT_SCENE_RUNTIME_USER_DATA_KEY = "xriftSceneRuntime";
@@ -4389,6 +4389,42 @@ function isXriftSceneRuntimeBridge(value) {
 function findXriftSceneRuntimeBridge(root) {
     const candidate = root.userData[XRIFT_SCENE_RUNTIME_USER_DATA_KEY];
     return isXriftSceneRuntimeBridge(candidate) ? candidate : null;
+}
+/**
+ * The object one running world, or one Item, keeps its shared state on.
+ *
+ * A graph and a Script reach everything outside their own Entity by starting
+ * from this object: another Entity is found below it, the bridges are read off
+ * it, and a named event is heard by whoever else names it. Asking React Three
+ * Fiber for the scene answers that only where nothing is portalled. Inside
+ * `createPortal` the scene it hands back is the object the portal was opened
+ * on, and a world published from the browser mounts every trigger and Script
+ * on its Entity that way. The search then began at that Entity, so a button
+ * could recolour itself and nothing else, fog included.
+ *
+ * Whoever mounts the content names the object instead. A world names the scene
+ * it was mounted in. An Item names its own root: everything above that belongs
+ * to the world it was placed in, and the Item leaves it alone.
+ */
+const XriftRuntimeScopeContext = createContext$1(null);
+function XriftRuntimeScope({ root, children, }) {
+    return (_jsx$4(XriftRuntimeScopeContext.Provider, { value: root, children: children }));
+}
+/** The object a surface named with `XriftRuntimeScope`, or `null` without one. */
+function useXriftProvidedRuntimeScope() {
+    return useContext$1(XriftRuntimeScopeContext);
+}
+/**
+ * The object to start from.
+ *
+ * Studio's Play and a generated world mount triggers and Scripts in place,
+ * with no portal and no provider, and for them the renderer's scene is the
+ * answer it always was.
+ */
+function useXriftRuntimeScope() {
+    const provided = useContext$1(XriftRuntimeScopeContext);
+    const scene = useThree$3((state) => state.scene);
+    return provided ?? scene;
 }
 const defaultEventScope = {};
 const sceneEventScopes = new WeakMap();
@@ -4795,7 +4831,7 @@ function restoreAuthoredScene(scene, camera, authored) {
  * written into it from two places.
  */
 function XriftSceneRuntime({ enabled = true, assets, }) {
-    const scene = useThree$4((state) => state.scene);
+    const scene = useThree$3((state) => state.scene);
     const bridge = useMemo$5(() => createXriftSceneRuntimeBridge(), []);
     const fadeRef = useRef$5(null);
     const authoredExposure = useRef$5(null);
@@ -4884,15 +4920,15 @@ const {Fragment:_Fragment$1,jsx:_jsx$3,jsxs:_jsxs$1} = await importShared('react
 
 const {useLayoutEffect: useLayoutEffect$1,useMemo: useMemo$4,useRef: useRef$4} = await importShared('react');
 
-const {useFrame: useFrame$4,useThree: useThree$3} = await importShared('@react-three/fiber');
+const {useFrame: useFrame$4,useThree: useThree$2} = await importShared('@react-three/fiber');
 
 const {AmbientLight,BasicShadowMap,DirectionalLight,HemisphereLight,Object3D,PCFShadowMap,PCFSoftShadowMap,PointLight,RectAreaLight,SpotLight,VSMShadowMap} = await importShared('three');
 
 const XRIFT_LIGHT_RUNTIME_USER_DATA_KEY = "xriftLightRuntime";
 function XriftShadowMapSettings({ type }) {
-    const gl = useThree$3((state) => state.gl);
-    const scene = useThree$3((state) => state.scene);
-    const invalidate = useThree$3((state) => state.invalidate);
+    const gl = useThree$2((state) => state.gl);
+    const scene = useThree$2((state) => state.scene);
+    const invalidate = useThree$2((state) => state.invalidate);
     useLayoutEffect$1(() => {
         const previous = gl.shadowMap.type;
         gl.shadowMap.type = type === "basic" ? BasicShadowMap : type === "pcfSoft" ? PCFSoftShadowMap : type === "vsm" ? VSMShadowMap : PCFShadowMap;
@@ -5471,7 +5507,7 @@ const {jsx:_jsx$2} = await importShared('react/jsx-runtime');
 
 const {useEffect: useEffect$3,useLayoutEffect,useMemo: useMemo$3,useRef: useRef$3} = await importShared('react');
 
-const {useFrame: useFrame$3,useThree: useThree$2} = await importShared('@react-three/fiber');
+const {useFrame: useFrame$3,useThree: useThree$1} = await importShared('@react-three/fiber');
 
 const {Audio:ThreeAudio,AudioListener,AudioLoader,PositionalAudio} = await importShared('three');
 
@@ -5722,7 +5758,7 @@ function createXriftAudioSourceRuntimeBridge(options) {
  * mounted it behaves identically in Studio Play and generated classic JSX.
  */
 function XriftAudioSource({ componentId, audioAssetId, assetUrl, sourceStatus = assetUrl ? "available" : "missing", enabled, volume, loop, autoplay, spatial, refDistance, rolloffFactor, maxDistance, }) {
-    const camera = useThree$2((fiberState) => fiberState.camera);
+    const camera = useThree$1((fiberState) => fiberState.camera);
     const listener = useMemo$3(() => listenerForCamera(camera), [camera]);
     const sound = useMemo$3(() => spatial
         ? new PositionalAudio(listener)
@@ -6413,7 +6449,7 @@ const {Fragment:_Fragment,jsx:_jsx,jsxs:_jsxs} = await importShared('react/jsx-r
 
 const {Component,createContext,useCallback,useContext,useEffect: useEffect$1,useMemo: useMemo$1,useRef: useRef$1,useState} = await importShared('react');
 
-const {useFrame: useFrame$1,useThree: useThree$1} = await importShared('@react-three/fiber');
+const {useFrame: useFrame$1,useThree} = await importShared('@react-three/fiber');
 
 const {ClampToEdgeWrapping,Color: Color$1,LinearFilter,LinearMipmapLinearFilter,LinearMipmapNearestFilter,LinearSRGBColorSpace: LinearSRGBColorSpace$1,Mesh,MirroredRepeatWrapping,NearestFilter,NearestMipmapLinearFilter,NearestMipmapNearestFilter,RawShaderMaterial,RepeatWrapping,SRGBColorSpace: SRGBColorSpace$1,ShaderMaterial,Texture,TextureLoader} = await importShared('three');
 const MAX_FRAME_DELTA = 0.1;
@@ -6542,9 +6578,11 @@ function XriftScriptHost({ script, properties, entityId, entityName, componentId
   onFailureRef.current = onFailure;
   const assetReferenceKey = JSON.stringify(assetReferences);
   const entityReferenceKey = JSON.stringify(entityReferences);
-  const scene = useThree$1((state) => state.scene);
-  const camera = useThree$1((state) => state.camera);
-  const renderer = useThree$1((state) => state.gl);
+  const fiberScene = useThree((state) => state.scene);
+  const scope = useXriftProvidedRuntimeScope();
+  const scene = scope ?? fiberScene;
+  const camera = useThree((state) => state.camera);
+  const renderer = useThree((state) => state.gl);
   const handleRenderError = useCallback((error) => {
     failedRenderRef.current = Render;
     setRenderStopped(true);
@@ -6587,6 +6625,7 @@ function XriftScriptHost({ script, properties, entityId, entityName, componentId
       entityId,
       componentId,
       order,
+      ...scope ? { sceneRoot: scope } : {},
       resolveAsset: (assetId) => {
         if (!allowedAssetIds.has(assetId))
           return null;
@@ -6621,6 +6660,8 @@ function XriftScriptHost({ script, properties, entityId, entityName, componentId
     const context = {
       entity: { id: entityId, name: entityName, enabled: true },
       object3d,
+      // The Scene, except inside an Item placed in a world: its root stands in
+      // there, because the Scene above it is the world's.
       scene,
       camera,
       renderer,
@@ -6771,6 +6812,7 @@ function XriftScriptHost({ script, properties, entityId, entityName, componentId
     assetResolutionKey,
     entityReferenceKey,
     scene,
+    scope,
     camera,
     renderer,
     previewOnly
@@ -6807,7 +6849,7 @@ const MATERIAL_TEXTURE_TRANSFORM_FIELDS = [
   "rotation"
 ];
 const materialStates = /* @__PURE__ */ new WeakMap();
-function createScriptResources({ object3d, entityId, componentId, order, resolveAsset }) {
+function createScriptResources({ object3d, entityId, componentId, order, sceneRoot, resolveAsset }) {
   let disposed = false;
   const textureLoader = new TextureLoader();
   const texturePromises = /* @__PURE__ */ new Map();
@@ -7420,6 +7462,8 @@ function createScriptResources({ object3d, entityId, componentId, order, resolve
     reset: resetParticles
   };
   const sceneBridge = () => {
+    if (sceneRoot)
+      return findXriftSceneRuntimeBridge(sceneRoot);
     let root = object3d;
     while (root.parent)
       root = root.parent;
@@ -12261,7 +12305,7 @@ function collectGraphIssues(parsed) {
 
 const {useEffect,useMemo,useRef} = await importShared('react');
 
-const {useFrame,useThree} = await importShared('@react-three/fiber');
+const {useFrame} = await importShared('@react-three/fiber');
 
 const {Color,Fog,LinearSRGBColorSpace,MathUtils,SRGBColorSpace} = await importShared('three');
 const interactionHandlers = new Map();
@@ -12987,7 +13031,11 @@ function createXriftInteractionApplier({ root, componentId, order, selfEntityId 
             case "skyboxExposure":
                 return float(state.skyboxExposure, scene.environmentIntensity);
             case "skyboxRotation":
-                return float(state.skyboxRotation, (scene.environmentRotation.y * 180) / Math.PI);
+                // Only a Scene has this. Anything else has no authored rotation to
+                // report, which is not a reason to stop the graph that asked.
+                return float(state.skyboxRotation, scene.environmentRotation
+                    ? (scene.environmentRotation.y * 180) / Math.PI
+                    : undefined);
             default:
                 return null;
         }
@@ -13528,7 +13576,10 @@ function createXriftInteractionHost(applier, eventScope) {
     };
 }
 function XriftInteractionTriggerRuntime({ entityId, grabEntityId, graph, componentId = "interaction-trigger", order = 0, playing = true, }) {
-    const scene = useThree((state) => state.scene);
+    // Where the graph's targets, the bridges and its named events are found.
+    // Not the renderer's scene: a published world mounts this on its Entity
+    // through a portal, where that scene is the Entity itself.
+    const scene = useXriftRuntimeScope();
     const applier = useMemo(() => createXriftInteractionApplier({
         root: scene,
         componentId,
@@ -13666,4 +13717,4 @@ function XriftInteractionTriggerRuntime({ entityId, grabEntityId, graph, compone
     return null;
 }
 
-export { isCompiledScript as $, collectXriftInteractionAssetIds as A, collectXriftInteractionEventKinds as B, collectXriftInteractionIssues as C, collectXriftInteractionPrograms as D, createScriptAudioPlayer as E, createScriptResources as F, createXriftAudioSourceRuntimeBridge as G, createXriftInteractionApplier as H, createXriftInteractionHost as I, createXriftLightRuntimeBridge as J, createXriftLightRuntimeResources as K, createXriftParticleEmissionPlan as L, createXriftParticleRuntimeBridge as M, defineScript as N, emitXriftGrabHold as O, emitXriftInteraction as P, getXriftGrabEventUsage as Q, getXriftInteractionEventKind as R, ScriptMaterialTextureClonePool as S, getXriftInteractionProperties as T, getXriftInteractionProperty as U, getXriftInteractionScope as V, hasXriftInteractionRuntimeWork as W, XRIFT_AUDIO_SOURCE_RUNTIME_USER_DATA_KEY as X, hasXriftInteractionTrigger as Y, hasXriftSelfStartingEntry as Z, invokeScriptEventHandler as _, XRIFT_INTERACTION_ENTITY_SCOPED_TARGETS as a, isXriftGrabEventKind as a0, isXriftInteractionEntityScoped as a1, normalizeScriptAudioOptions as a2, normalizeScriptTextureOptions as a3, prop as a4, releaseScriptAudioElement as a5, resolveProps as a6, resolveXriftGrabSources as a7, resolveXriftInteractionEntityId as a8, resolveXriftParticleBirthTime as a9, subscribeXriftInteraction as aa, xriftInteractionAllowsUnnamedComponent as ab, xriftInteractionEnumIndex as ac, xriftInteractionTargetHasNoComponent as ad, HDRLoader as ae, EXRLoader as af, InteractivityEngine as ag, INTERACTIVITY_EXECUTED_OPERATIONS as ah, INTERACTIVITY_VALUE_OPERATIONS as ai, XRIFT_PLAYER_RUNTIME_USER_DATA_KEY as aj, XRIFT_INSTANCE_STATE_RUNTIME_USER_DATA_KEY as ak, createXriftAnimationRuntimeBridge as al, XRIFT_ANIMATION_RUNTIME_USER_DATA_KEY as am, XriftSceneRuntime as an, XRIFT_INTERACTION_EVENT_KINDS as b, XRIFT_INTERACTION_EVENT_LABELS as c, XRIFT_INTERACTION_EVENT_OPERATIONS as d, XRIFT_INTERACTION_EXTENSION_NAME as e, XRIFT_INTERACTION_OPERATIONS as f, XRIFT_INTERACTION_PLAYER_ENTITY_ID as g, XRIFT_INTERACTION_PROPERTIES as h, XRIFT_INTERACTION_SCENE_ENTITY_ID as i, XRIFT_INTERACTION_SCOPE_LABELS as j, XRIFT_INTERACTION_SCOPE_NOTES as k, XRIFT_INTERACTION_SELF_ENTITY_ID as l, XRIFT_INTERACTION_TARGET_KINDS as m, XRIFT_INTERACTION_TARGET_LABELS as n, XRIFT_LIGHT_BAKED_USER_DATA_KEY as o, XRIFT_LIGHT_RUNTIME_USER_DATA_KEY as p, XRIFT_LIGHT_TYPES as q, XRIFT_PARTICLE_RUNTIME_USER_DATA_KEY as r, XriftAudioSource as s, XriftInteractionTriggerRuntime as t, XriftScriptHost as u, XriftScriptLight as v, XriftScriptParticleEmitter as w, XriftScriptRoot as x, XriftShadowMapSettings as y, collectXriftInteractionActions as z };
+export { isCompiledScript as $, collectXriftInteractionAssetIds as A, collectXriftInteractionEventKinds as B, collectXriftInteractionIssues as C, collectXriftInteractionPrograms as D, createScriptAudioPlayer as E, createScriptResources as F, createXriftAudioSourceRuntimeBridge as G, createXriftInteractionApplier as H, createXriftInteractionHost as I, createXriftLightRuntimeBridge as J, createXriftLightRuntimeResources as K, createXriftParticleEmissionPlan as L, createXriftParticleRuntimeBridge as M, defineScript as N, emitXriftGrabHold as O, emitXriftInteraction as P, getXriftGrabEventUsage as Q, getXriftInteractionEventKind as R, ScriptMaterialTextureClonePool as S, getXriftInteractionProperties as T, getXriftInteractionProperty as U, getXriftInteractionScope as V, hasXriftInteractionRuntimeWork as W, XRIFT_AUDIO_SOURCE_RUNTIME_USER_DATA_KEY as X, hasXriftInteractionTrigger as Y, hasXriftSelfStartingEntry as Z, invokeScriptEventHandler as _, XRIFT_INTERACTION_ENTITY_SCOPED_TARGETS as a, isXriftGrabEventKind as a0, isXriftInteractionEntityScoped as a1, normalizeScriptAudioOptions as a2, normalizeScriptTextureOptions as a3, prop as a4, releaseScriptAudioElement as a5, resolveProps as a6, resolveXriftGrabSources as a7, resolveXriftInteractionEntityId as a8, resolveXriftParticleBirthTime as a9, subscribeXriftInteraction as aa, xriftInteractionAllowsUnnamedComponent as ab, xriftInteractionEnumIndex as ac, xriftInteractionTargetHasNoComponent as ad, HDRLoader as ae, EXRLoader as af, InteractivityEngine as ag, INTERACTIVITY_EXECUTED_OPERATIONS as ah, INTERACTIVITY_VALUE_OPERATIONS as ai, useXriftRuntimeScope as aj, XRIFT_PLAYER_RUNTIME_USER_DATA_KEY as ak, XRIFT_INSTANCE_STATE_RUNTIME_USER_DATA_KEY as al, XriftRuntimeScope as am, createXriftAnimationRuntimeBridge as an, XRIFT_ANIMATION_RUNTIME_USER_DATA_KEY as ao, XriftSceneRuntime as ap, XRIFT_INTERACTION_EVENT_KINDS as b, XRIFT_INTERACTION_EVENT_LABELS as c, XRIFT_INTERACTION_EVENT_OPERATIONS as d, XRIFT_INTERACTION_EXTENSION_NAME as e, XRIFT_INTERACTION_OPERATIONS as f, XRIFT_INTERACTION_PLAYER_ENTITY_ID as g, XRIFT_INTERACTION_PROPERTIES as h, XRIFT_INTERACTION_SCENE_ENTITY_ID as i, XRIFT_INTERACTION_SCOPE_LABELS as j, XRIFT_INTERACTION_SCOPE_NOTES as k, XRIFT_INTERACTION_SELF_ENTITY_ID as l, XRIFT_INTERACTION_TARGET_KINDS as m, XRIFT_INTERACTION_TARGET_LABELS as n, XRIFT_LIGHT_BAKED_USER_DATA_KEY as o, XRIFT_LIGHT_RUNTIME_USER_DATA_KEY as p, XRIFT_LIGHT_TYPES as q, XRIFT_PARTICLE_RUNTIME_USER_DATA_KEY as r, XriftAudioSource as s, XriftInteractionTriggerRuntime as t, XriftScriptHost as u, XriftScriptLight as v, XriftScriptParticleEmitter as w, XriftScriptRoot as x, XriftShadowMapSettings as y, collectXriftInteractionActions as z };

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef } from "react";
-import { useFrame, useThree } from "@react-three/fiber";
+import { useFrame } from "@react-three/fiber";
 import {
   Color,
   Fog,
@@ -50,6 +50,7 @@ import {
   findXriftSceneRuntimeBridge,
   type XriftSceneRuntimeBridge,
   readXriftScenePostprocessingBaseline,
+  useXriftRuntimeScope,
   XRIFT_SCENE_SKYBOX_USER_DATA_KEY,
 } from "./scene-runtime.js";
 import { findXriftPlayerRuntimeBridge } from "./player-runtime.js";
@@ -1052,9 +1053,13 @@ export function createXriftInteractionApplier({
       case "skyboxExposure":
         return float(state.skyboxExposure, scene.environmentIntensity);
       case "skyboxRotation":
+        // Only a Scene has this. Anything else has no authored rotation to
+        // report, which is not a reason to stop the graph that asked.
         return float(
           state.skyboxRotation,
-          (scene.environmentRotation.y * 180) / Math.PI,
+          scene.environmentRotation
+            ? (scene.environmentRotation.y * 180) / Math.PI
+            : undefined,
         );
       default:
         return null;
@@ -1677,7 +1682,10 @@ export function XriftInteractionTriggerRuntime({
   order = 0,
   playing = true,
 }: XriftInteractionTriggerRuntimeProps) {
-  const scene = useThree((state) => state.scene);
+  // Where the graph's targets, the bridges and its named events are found.
+  // Not the renderer's scene: a published world mounts this on its Entity
+  // through a portal, where that scene is the Entity itself.
+  const scene = useXriftRuntimeScope();
   const applier = useMemo(
     () =>
       createXriftInteractionApplier({

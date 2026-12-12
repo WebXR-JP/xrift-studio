@@ -74,6 +74,7 @@ import { createScriptLifecycle } from "./lifecycle.js";
 import {
   createScriptGraphEvents,
   findXriftSceneRuntimeBridge,
+  useXriftProvidedRuntimeScope,
   type XriftSceneRuntimeBridge,
   type XriftSceneRuntimeOverrides,
 } from "./scene-runtime.js";
@@ -369,7 +370,13 @@ export function XriftScriptHost<
   // Select stable renderer objects individually. Subscribing to the complete
   // R3F store would restart every Script when viewport size or unrelated
   // Canvas state changes.
-  const scene = useThree((state) => state.scene);
+  const fiberScene = useThree((state) => state.scene);
+  // A published world mounts this host on its Entity through a portal, where
+  // the renderer's scene is that Entity. `ctx.scene` and the graph's named
+  // events then stopped at the Entity's own edge, so the surface says which
+  // object the Script's scene is.
+  const scope = useXriftProvidedRuntimeScope();
+  const scene = scope ?? fiberScene;
   const camera = useThree((state) => state.camera);
   const renderer = useThree((state) => state.gl);
   const handleRenderError = useCallback(
@@ -422,6 +429,7 @@ export function XriftScriptHost<
       entityId,
       componentId,
       order,
+      ...(scope ? { sceneRoot: scope } : {}),
       resolveAsset: (assetId) => {
         if (!allowedAssetIds.has(assetId)) return null;
         const descriptor =
@@ -467,7 +475,9 @@ export function XriftScriptHost<
     const context: ScriptContext<Declaration> = {
       entity: { id: entityId, name: entityName, enabled: true },
       object3d: object3d as unknown as ScriptContext["object3d"],
-      scene,
+      // The Scene, except inside an Item placed in a world: its root stands in
+      // there, because the Scene above it is the world's.
+      scene: scene as ScriptContext["scene"],
       camera,
       renderer,
       // The host is generic over every declaration, so the precise mapped type
@@ -631,6 +641,7 @@ export function XriftScriptHost<
     assetResolutionKey,
     entityReferenceKey,
     scene,
+    scope,
     camera,
     renderer,
     previewOnly,
@@ -884,12 +895,20 @@ export function createScriptResources({
   entityId,
   componentId,
   order,
+  sceneRoot,
   resolveAsset,
 }: {
   object3d: Object3D;
   entityId: string;
   componentId: string;
   order: number;
+  /**
+   * The object the surface keeps its Scene bridge on, when it named one.
+   *
+   * Absent means the top of the Entity's own tree, which is the Scene in Play
+   * and in a generated world.
+   */
+  sceneRoot?: Object3D;
   resolveAsset: (
     assetId: string,
   ) => ScriptAssetRuntimeDescriptor | null;
@@ -1706,8 +1725,13 @@ export function createScriptResources({
    * with Play, a published world mounts it with the graph runtime — and a
    * Script can start before it. A call with no bridge present is a no-op
    * rather than a throw: it means the Scene simply has nothing to composite.
+   *
+   * A surface that named its own root is asked there and nowhere above it. An
+   * Item placed in a world names its root, which carries no bridge, so its
+   * Script leaves the picture of the world it sits in alone.
    */
   const sceneBridge = (): XriftSceneRuntimeBridge | null => {
+    if (sceneRoot) return findXriftSceneRuntimeBridge(sceneRoot);
     let root: Object3D = object3d;
     while (root.parent) root = root.parent;
     return findXriftSceneRuntimeBridge(root);

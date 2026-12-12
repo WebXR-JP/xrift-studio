@@ -1,5 +1,5 @@
 import { importShared } from './__federation_fn_import-Cv31_kr6.js';
-import { ae as HDRLoader, af as EXRLoader, ag as InteractivityEngine, ah as INTERACTIVITY_EXECUTED_OPERATIONS, ai as INTERACTIVITY_VALUE_OPERATIONS, aj as XRIFT_PLAYER_RUNTIME_USER_DATA_KEY, ak as XRIFT_INSTANCE_STATE_RUNTIME_USER_DATA_KEY, y as XriftShadowMapSettings, al as createXriftAnimationRuntimeBridge, am as XRIFT_ANIMATION_RUNTIME_USER_DATA_KEY, w as XriftScriptParticleEmitter, s as XriftAudioSource, t as XriftInteractionTriggerRuntime, an as XriftSceneRuntime, x as XriftScriptRoot, $ as isCompiledScript, a7 as resolveXriftGrabSources, u as XriftScriptHost, P as emitXriftInteraction, O as emitXriftGrabHold } from './interaction-trigger-runtime-D5jHGeI3.js';
+import { ae as HDRLoader, af as EXRLoader, ag as InteractivityEngine, ah as INTERACTIVITY_EXECUTED_OPERATIONS, ai as INTERACTIVITY_VALUE_OPERATIONS, aj as useXriftRuntimeScope, ak as XRIFT_PLAYER_RUNTIME_USER_DATA_KEY, al as XRIFT_INSTANCE_STATE_RUNTIME_USER_DATA_KEY, am as XriftRuntimeScope, y as XriftShadowMapSettings, an as createXriftAnimationRuntimeBridge, ao as XRIFT_ANIMATION_RUNTIME_USER_DATA_KEY, w as XriftScriptParticleEmitter, s as XriftAudioSource, t as XriftInteractionTriggerRuntime, ap as XriftSceneRuntime, x as XriftScriptRoot, $ as isCompiledScript, a7 as resolveXriftGrabSources, u as XriftScriptHost, P as emitXriftInteraction, O as emitXriftGrabHold } from './interaction-trigger-runtime-CG2ls2_F.js';
 import { X as XriftInteractable } from './interactable-DgWIm5Cf.js';
 import { _ as __vitePreload } from './preload-helper-Dea3Szod.js';
 import { G as GLTFLoader, c as clone } from './GLTFLoader-CrGugxCy.js';
@@ -3410,7 +3410,7 @@ class UnrealBloomPass extends Pass {
 UnrealBloomPass.BlurDirectionX = new Vector2$5( 1.0, 0.0 );
 UnrealBloomPass.BlurDirectionY = new Vector2$5( 0.0, 1.0 );
 
-const {useFrame: useFrame$2,useThree: useThree$3} = await importShared('@react-three/fiber');
+const {useFrame: useFrame$2,useThree: useThree$1} = await importShared('@react-three/fiber');
 
 const {useEffect: useEffect$4,useLayoutEffect: useLayoutEffect$1,useMemo: useMemo$3,useRef: useRef$3} = await importShared('react');
 
@@ -15652,11 +15652,10 @@ function resolveUrl(value) {
  */
 const {useEffect: useEffect$2,useMemo: useMemo$2} = await importShared('react');
 
-const {useThree: useThree$2} = await importShared('@react-three/fiber');
-
 const {useTeleportContext} = await importShared('@xrift/world-components');
 function XriftPlayerRuntime({ enabled = true }) {
-    const scene = useThree$2((state) => state.scene);
+    // The same object a graph starts its search from, so the two always meet.
+    const scene = useXriftRuntimeScope();
     const { teleport } = useTeleportContext();
     const bridge = useMemo$2(() => ({ teleport: (destination) => teleport(destination) }), [teleport]);
     useEffect$2(() => {
@@ -15687,8 +15686,6 @@ function XriftPlayerRuntime({ enabled = true }) {
  */
 const {useEffect: useEffect$1,useMemo: useMemo$1,useRef: useRef$1} = await importShared('react');
 
-const {useThree: useThree$1} = await importShared('@react-three/fiber');
-
 const {useInstanceStateContext} = await importShared('@xrift/world-components');
 /** Only the ids this runtime owns, so an unrelated world state is left alone. */
 const SHARED_ACTION_PREFIX = "xrift-action:";
@@ -15696,7 +15693,8 @@ function isSharedActionPayload(value) {
     return typeof value === "object" && value !== null && "value" in value;
 }
 function XriftInstanceStateRuntime({ enabled = true, }) {
-    const scene = useThree$1((state) => state.scene);
+    // The same object a graph starts its search from, so the two always meet.
+    const scene = useXriftRuntimeScope();
     const { states, sendState } = useInstanceStateContext();
     const listeners = useRef$1(new Set());
     /** What each id was last seen as, so a re-render is not replayed as a change. */
@@ -15968,6 +15966,9 @@ function XriftItem(props) {
 function XriftRuntimeScene({ manifest, assetBaseUrl, fallback = null, onLoad, onError, physics, scripts, expectedKind, }) {
     installPositionalAudioCleanup();
     const renderer = useThree((state) => state.gl);
+    // Read here, where nothing has portalled yet: this is the scene the world
+    // was mounted in.
+    const mountedScene = useThree((state) => state.scene);
     const loader = useMemo(() => new XriftThreeLoader({ assetBaseUrl, renderer, deferMirrorRendering: true }), [assetBaseUrl, renderer]);
     const [result, setResult] = useState(null);
     useEffect(() => {
@@ -16017,7 +16018,13 @@ function XriftRuntimeScene({ manifest, assetBaseUrl, fallback = null, onLoad, on
     // loop, and inside a world whose Item sits under an Entity the scene they
     // reached for was that Entity, which is not a Scene to read settings from.
     const ownsWorldSettings = expectedKind === "world";
-    const content = (_jsxs(_Fragment, { children: [_jsx("primitive", { object: result.root }), _jsx(XriftModelInstancing, { root: result.root, entityKey: "xriftStudioEntityId", entityIds: result.manifest.scenes[result.manifest.entryScene]?.modelInstancingEntityIds ?? EMPTY_INSTANCING_ENTITIES }), ownsWorldSettings ? _jsx(XriftRuntimeSceneEnvironment, { result: result }) : null, ownsWorldSettings ? _jsx(XriftShadowMapSettings, { type: runtimeShadowMapType(result.manifest.scenes[result.manifest.entryScene]?.settings) }) : null, _jsx(XriftRuntimeOfficialComponentAdapters, { result: result }), _jsx(XriftRuntimeMeshVisibility, { result: result }), ownsWorldSettings ? _jsx(XriftRuntimePostprocessing, { result: result }) : null, _jsx(XriftRuntimeVegetationWind, { result: result }), _jsx(XriftRuntimeAnimations, { result: result }), _jsx(XriftRuntimeTimeUniforms, { result: result }), ownsWorldSettings ? _jsx(XriftRuntimeSpawnPointAdapter, { result: result }) : null, _jsx(XriftRuntimeParticleAdapters, { result: result }), _jsx(XriftRuntimeAudioAdapters, { result: result }), _jsx(XriftRuntimeInteractionTriggers, { result: result }), _jsx(XriftRuntimeWrappersAndScripts, { result: result, modules: scripts })] }));
+    // Triggers and Scripts sit on their Entities through portals, where asking
+    // the renderer for the scene returns that Entity. They start from this
+    // object instead, which is how a graph reaches another Entity or the fog.
+    // An Item starts from its own root, so it finds its own Entities and none
+    // of the world it was placed in.
+    const scopeRoot = ownsWorldSettings ? mountedScene : result.root;
+    const content = (_jsxs(XriftRuntimeScope, { root: scopeRoot, children: [_jsx("primitive", { object: result.root }), _jsx(XriftModelInstancing, { root: result.root, entityKey: "xriftStudioEntityId", entityIds: result.manifest.scenes[result.manifest.entryScene]?.modelInstancingEntityIds ?? EMPTY_INSTANCING_ENTITIES }), ownsWorldSettings ? _jsx(XriftRuntimeSceneEnvironment, { result: result }) : null, ownsWorldSettings ? _jsx(XriftShadowMapSettings, { type: runtimeShadowMapType(result.manifest.scenes[result.manifest.entryScene]?.settings) }) : null, _jsx(XriftRuntimeOfficialComponentAdapters, { result: result }), _jsx(XriftRuntimeMeshVisibility, { result: result }), ownsWorldSettings ? _jsx(XriftRuntimePostprocessing, { result: result }) : null, _jsx(XriftRuntimeVegetationWind, { result: result }), _jsx(XriftRuntimeAnimations, { result: result }), _jsx(XriftRuntimeTimeUniforms, { result: result }), ownsWorldSettings ? _jsx(XriftRuntimeSpawnPointAdapter, { result: result }) : null, _jsx(XriftRuntimeParticleAdapters, { result: result }), _jsx(XriftRuntimeAudioAdapters, { result: result }), _jsx(XriftRuntimeInteractionTriggers, { result: result, ownsWorldSettings: ownsWorldSettings }), _jsx(XriftRuntimeWrappersAndScripts, { result: result, modules: scripts, ownsWorldSettings: ownsWorldSettings })] }));
     if (!physicsEnabled)
         return content;
     const physicsContent = (_jsxs(_Fragment, { children: [content, _jsx(XriftRuntimePhysicsBodies, { result: result, dynamicBodies: dynamicBodies })] }));
@@ -16580,8 +16587,17 @@ function booleanOr(value, fallback) {
  * The Scene and player bridges are mounted alongside, once, because a graph's
  * actions reach them by looking on the Three.js scene: without them a graph
  * that fades the screen or teleports the player would find nothing there.
+ *
+ * Each trigger is mounted on its Entity through a portal, so the object it
+ * searches from comes from `XriftRuntimeScope` and not from the renderer.
+ *
+ * An Item carries no Scene bridge. Fog, the sky, exposure and the camera are
+ * the world's, so a Scene action in an Item's graph finds nothing to write to
+ * once the Item is placed, and the world it sits in keeps its own look. The
+ * player and the room's shared state are not the world's settings, and an
+ * Item's graph still reaches them.
  */
-function XriftRuntimeInteractionTriggers({ result }) {
+function XriftRuntimeInteractionTriggers({ result, ownsWorldSettings, }) {
     const scene = result.manifest.scenes[result.manifest.entryScene];
     const triggers = useMemo(() => {
         if (!scene)
@@ -16604,7 +16620,7 @@ function XriftRuntimeInteractionTriggers({ result }) {
     }, [result, scene]);
     if (triggers.length === 0)
         return null;
-    return (_jsxs(_Fragment, { children: [_jsx(XriftSceneRuntime, {}), _jsx(XriftPlayerRuntime, {}), _jsx(XriftInstanceStateRuntime, {}), triggers] }));
+    return (_jsxs(_Fragment, { children: [ownsWorldSettings ? _jsx(XriftSceneRuntime, {}) : null, _jsx(XriftPlayerRuntime, {}), _jsx(XriftInstanceStateRuntime, {}), triggers] }));
 }
 /**
  * Runs the Scene's Script Components through the host Studio's Play uses, and
@@ -16622,7 +16638,7 @@ function XriftRuntimeInteractionTriggers({ result }) {
  * Vehicle through React context. Official wrappers enclose the Entity's
  * wrapping Scripts, as they do in Play.
  */
-function XriftRuntimeWrappersAndScripts({ result, modules, }) {
+function XriftRuntimeWrappersAndScripts({ result, modules, ownsWorldSettings, }) {
     const scene = result.manifest.scenes[result.manifest.entryScene];
     const plan = useMemo(() => {
         const mounted = [];
@@ -16710,8 +16726,11 @@ function XriftRuntimeWrappersAndScripts({ result, modules, }) {
         return null;
     if (plan.scriptCount === 0)
         return _jsx(_Fragment, { children: plan.mounted });
-    const triggersMountSceneRuntime = mountsInteractionTriggers(result);
-    return (_jsxs(XriftScriptRoot, { assetBaseUrl: result.assetBaseUrl.toString(), children: [triggersMountSceneRuntime ? null : _jsx(XriftSceneRuntime, {}), plan.mounted] }));
+    // A Script can switch the Scene's look through the same bridge a graph
+    // uses; the trigger adapter already mounts it when the Scene has one. An
+    // Item mounts none, for the reason its graphs get none.
+    const mountsSceneRuntime = ownsWorldSettings && !mountsInteractionTriggers(result);
+    return (_jsxs(XriftScriptRoot, { assetBaseUrl: result.assetBaseUrl.toString(), children: [mountsSceneRuntime ? _jsx(XriftSceneRuntime, {}) : null, plan.mounted] }));
 }
 /**
  * One Entity's wrappers around what it holds: its official wrappers outside,
