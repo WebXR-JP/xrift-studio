@@ -4392,6 +4392,11 @@ function assertItemLeavesWorldSettingsBehind(fixedTime: string): void {
       !item.includes("XriftShadowMapSettings") && !item.includes("scene.environment"),
       "An Item must not set the world's shadow map or image-based lighting",
     );
+    // A root of its own is for an Item's graphs and Scripts to start from.
+    assert(
+      !item.includes("XriftRuntimeScopeRoot"),
+      "An Item with no graph and no Script must not carry a root for them",
+    );
   }
 }
 

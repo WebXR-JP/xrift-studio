@@ -184,7 +184,7 @@ import { runSceneRecipeRuntimeFixtureAssertions } from "../src/lib/visual-editor
 import { runInteractableLayerFixtureAssertions } from "../packages/xrift-studio-runtime/src/script/interactable.fixture.ts";
 import { runSceneRecipeCatalogFixtureAssertions } from "../src/lib/visual-editor/scene-recipe-catalog.fixture.ts";
 import { runMaterialShowcaseCatalogFixtureAssertions } from "../src/lib/visual-editor/material-showcase-catalog.fixture.ts";
-import { runInteractionTriggerFixtureAssertions } from "../src/lib/visual-editor/interaction-trigger.fixture.ts";
+import { compileBehaviorProject, runInteractionTriggerFixtureAssertions } from "../src/lib/visual-editor/interaction-trigger.fixture.ts";
 import { runInteractionTriggerApplierFixtureAssertions } from "../packages/xrift-studio-runtime/src/script/interaction-trigger-applier.fixture.ts";
 import { runBrowserPublicationFixtureAssertions } from "../src/preview/browser-project-session.fixture.ts";
 import { runSceneSettingsCompatFixtureAssertions } from "../src/lib/visual-editor/scene-settings-compat.fixture.ts";
@@ -870,6 +870,15 @@ async function runStagedWorldTypecheck() {
       'export { World } from "./World";\nexport type { WorldProps } from "./World";\n',
     );
   }
+  // An Item with a graph and a Script is wrapped in a root of its own, and
+  // carries the bridges without the Scene bridge a World mounts beside them.
+  const behaviorItem = compileBehaviorProject("item");
+  assert(behaviorItem.canStage, "the Item with a graph and a Script must be stageable");
+  await typecheckWithTemplateOptions(
+    "item-behavior",
+    behaviorItem.overlayFiles,
+    'export { Item } from "./Item";\nexport type { ItemProps } from "./Item";\n',
+  );
   const compiled = compileStagedTypecheckWorld();
   const blocking = compiled.diagnostics.filter(
     (diagnostic) => diagnostic.severity === "blocking",

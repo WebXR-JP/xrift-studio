@@ -694,9 +694,9 @@
       "description": "音が鳴るボタンの見本から始め、Node Graphで操作と処理をつなぎます。",
       "group": "behavior",
       "file": "interactivity.md",
-      "keywords": "Node Graph ノード グラフ Interactivity On Interact On Start On Grab On Release On Use Start On Use End Sequence Out Done ボタン 音 仕掛け 同期 掴む 掴んだら 離す 使う 持つ アイテム Grabbable Interactable",
-      "reviewedVersion": "1.0.22",
-      "reviewedOn": "2026-12-07",
+      "keywords": "Node Graph ノード グラフ Interactivity On Interact On Start On Grab On Release On Use Start On Use End Sequence Out Done ボタン 音 仕掛け 同期 掴む 掴んだら 離す 使う 持つ アイテム Grabbable Interactable 届く範囲 イベント Fog Skybox",
+      "reviewedVersion": "1.1.0",
+      "reviewedOn": "2026-12-12",
       "related": [
         "audio",
         "play-mode",

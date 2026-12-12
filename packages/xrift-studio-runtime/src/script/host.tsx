@@ -500,7 +500,7 @@ export function XriftScriptHost<
         (active && allowedEntityIds.has(targetId)
           ? resolveEntityRef.current?.(targetId) ??
             findEntityObject(
-              findScriptScope(object3d, scene),
+              findScriptScope(object3d, scene, scope !== null),
               targetId,
             )
           : null) as unknown as ScriptContext["object3d"] | null,
@@ -3521,7 +3521,21 @@ function findEntityObject(root: Object3D, entityId: string): Object3D | null {
   return found;
 }
 
-function findScriptScope(object: Object3D, scene: Object3D): Object3D {
+/**
+ * The object `ctx.find` searches: one world, or one Item, and never the one
+ * beside it.
+ *
+ * A marked ancestor is where an instance starts. With none below `scene`, a
+ * surface that named `scene` as its own scope is searched from there: an Item
+ * names its root, and every Entity of the Item is under it. Without a named
+ * scope `scene` is the renderer's, which other worlds' content shares, so the
+ * search stays inside the branch the Script sits on.
+ */
+function findScriptScope(
+  object: Object3D,
+  scene: Object3D,
+  sceneIsScope = false,
+): Object3D {
   let current: Object3D | null = object;
   let sceneChild: Object3D = object;
   while (current && current !== scene) {
@@ -3530,7 +3544,7 @@ function findScriptScope(object: Object3D, scene: Object3D): Object3D {
     sceneChild = current;
     current = current.parent;
   }
-  return sceneChild;
+  return sceneIsScope && current === scene ? scene : sceneChild;
 }
 
 function scriptAssetDescriptorFromUrl(

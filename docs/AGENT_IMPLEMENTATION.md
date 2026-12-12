@@ -48,8 +48,11 @@ Studio で制作中に見えている素材と動作を、そのまま公開先�
 - ブラウザ公開のランタイム（`XriftRuntimeScene`）は、Interaction Trigger と Script を `createPortal` で各 Entity の下へ取り付ける。ポータルの中では `useThree().scene` がその Entity を返すため、ほかの Entity、Scene・プレイヤー・共有状態のブリッジ、名前付きイベントを探す起点には使わない。起点は `XriftRuntimeScope` で配り、`useXriftRuntimeScope()` で受け取る（`packages/xrift-studio-runtime/src/script/scene-runtime.tsx`）。
   - ワールドの起点は、ワールドを取り付けた Scene にする。Item の起点は Item 自身の根にする。Item の Graph と Script が扱えるのは Item の中の Entity とイベントだけで、置き先のワールドの Entity やブリッジには届かない。Script の `ctx.scene` も同じ起点を返す。
   - Item には `XriftSceneRuntime` を取り付けない。Graph の `scene` ターゲットや `ctx.viewer` で Fog や画角を変えようとしても何も起きず、置き先のワールドの見た目は変わらない。プレイヤーの移動と共有状態のブリッジは Item の根に取り付け、Item の Graph から届くようにしている。
-  - Play とデスクトップ公開の生成コードは `XriftRuntimeScope` を置かないため、起点は `useThree().scene` になる。デスクトップ公開の Item は、Interaction Trigger か Script を持つと `XriftSceneRuntime` を出力する（`compile.ts` の `renderSceneEnvironment`）。この点はブラウザ公開とそろっていない。
-  - ポータルで取り付けるランタイムのコードを追加・変更したら、`e2e/runtime-shell-trigger-scope.spec.ts` を実行する。ビルド済みシェルのワールドと、ワールドに置いた Item の両方で、この起点を検査している。
+  - デスクトップ公開の生成コードも同じ起点を使う。ワールドは `XriftRuntimeScope` を置かず、起点は `useThree().scene` になる。Interaction Trigger か Script を持つ Item は、中身を `XriftRuntimeScopeRoot` で包み、その Group を起点にする（`compile.ts` の `generateComponentSource`）。`XriftSceneRuntime` は出力しない（`renderSceneEnvironment`）。Item が `useThree().scene` を起点にすると、置き先のワールドの Scene ブリッジを自分のもので置き換え、取り外すときにワールドのブリッジごと消してしまう。
+  - 起点にする Group には、JSX で `userData` を渡さない。React Three Fiber は再描画のたびに `userData` を新しいオブジェクトへ差し替えるため、そこに保存したブリッジが消える。`XriftRuntimeScopeRoot` が Group を自分で作るのはこのためである。
+  - Play は `XriftRuntimeScope` を置かない。編集中の Scene には Item だけがあるので、起点は `useThree().scene` のままでよい。ただし Play は Item のプロジェクトでも `XriftSceneRuntime` を取り付けるため、Graph の `scene` ターゲットと `ctx.viewer` は Play では効き、公開した Item では効かない。
+  - ブラウザ公開のワールドは、Graph が指定した Skybox の画像を `XriftSceneRuntime` の `assets` に渡す。渡す対象は、有効な Interaction Trigger の `assetReferences` に含まれる `texture` と `skybox` の素材である。デスクトップ公開の `registerSceneGraphRuntime` と同じ内容を渡し、上下反転には素材の取り込み設定（マニフェストの `flipY`）を使う。
+  - ランタイムの起点や Scene ブリッジに関わるコードを追加・変更したら、`e2e/runtime-shell-trigger-scope.spec.ts` を実行する。ビルド済みシェルのワールド、ワールドに置いた Item、デスクトップ公開の生成コードで置いた Item のそれぞれで、起点と Skybox の画像の切り替えを検査している。生成コードの文字列は `interaction-trigger.fixture.ts` の `assertPublishedItemKeepsItsBehaviorToItself` で検査する。
 - シーン設定画面に項目を追加したら、同じ作業でビューアーごとの実行時変更を許可するか決める。
   - ポストエフェクト、フォグ、環境光、Skybox、露出、視野角など見た目に関わる項目は、`packages/xrift-studio-runtime/src/script/scene-runtime.tsx` のブリッジに上書き口を追加し、Interactivity Graph の `scene` ターゲットと `ctx.viewer` の両方から書き込めるようにする。
   - シーン設定は全ビューアー共通のため、個別に上書きできなければ、処理の重い端末だけを除外できず全体の品質を下げることになる。書き込みは常にクライアントローカルとし、他のビューアーへは同期しない。Stop と再入室で元のシーン設定へ戻す。

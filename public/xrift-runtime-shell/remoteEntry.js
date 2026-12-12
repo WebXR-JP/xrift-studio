@@ -3,11 +3,11 @@ const exportSet = /* @__PURE__ */ new Set(["Module", "__esModule", "default", "_
 let moduleMap = {
   "./Item": () => {
     dynamicLoadingCss([], false, "./Item");
-    return __federation_import("./__federation_expose_Item-C6Aylt0k.js").then((module) => Object.keys(module).every((item) => exportSet.has(item)) ? () => module.default : () => module);
+    return __federation_import("./__federation_expose_Item-B18S1Vc0.js").then((module) => Object.keys(module).every((item) => exportSet.has(item)) ? () => module.default : () => module);
   },
   "./XriftScriptModule_xrift-script": () => {
     dynamicLoadingCss([], false, "./XriftScriptModule_xrift-script");
-    return __federation_import("./__federation_expose_XriftScriptModule_xrift-script-CcEqFa8T.js").then((module) => Object.keys(module).every((item) => exportSet.has(item)) ? () => module.default : () => module);
+    return __federation_import("./__federation_expose_XriftScriptModule_xrift-script-BmDv6bQX.js").then((module) => Object.keys(module).every((item) => exportSet.has(item)) ? () => module.default : () => module);
   },
   "./XriftScriptModule_three": () => {
     dynamicLoadingCss([], false, "./XriftScriptModule_three");
@@ -47,7 +47,7 @@ let moduleMap = {
   },
   "./World": () => {
     dynamicLoadingCss([], false, "./World");
-    return __federation_import("./__federation_expose_World-BoZkIQGk.js").then((module) => Object.keys(module).every((item) => exportSet.has(item)) ? () => module.default : () => module);
+    return __federation_import("./__federation_expose_World-CQiFty8x.js").then((module) => Object.keys(module).every((item) => exportSet.has(item)) ? () => module.default : () => module);
   }
 };
 const seen = {};

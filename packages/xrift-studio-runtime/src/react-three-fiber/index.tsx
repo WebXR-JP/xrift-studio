@@ -123,7 +123,11 @@ import {
   type XriftGrabEventUsage,
   type XriftGrabSources,
 } from "../script/interaction-trigger.js";
-import { XriftRuntimeScope, XriftSceneRuntime } from "../script/scene-runtime.js";
+import {
+  XriftRuntimeScope,
+  XriftSceneRuntime,
+  type XriftSceneRuntimeAsset,
+} from "../script/scene-runtime.js";
 import { XriftPlayerRuntime } from "../script/player-runtime-host.js";
 import { XriftInstanceStateRuntime } from "../script/instance-state-runtime-host.js";
 import { planInteractivityAnimationCues } from "../interactivity-adapter.js";
@@ -1113,6 +1117,10 @@ function booleanOr(value: unknown, fallback: boolean): boolean {
  * once the Item is placed, and the world it sits in keeps its own look. The
  * player and the room's shared state are not the world's settings, and an
  * Item's graph still reaches them.
+ *
+ * The Scene bridge is handed the sky images the graphs name, as the generated
+ * world hands them over. Without them「Skyboxの画像を切り替える」asked for an
+ * image the bridge had never heard of, and the sky stayed as it was.
  */
 function XriftRuntimeInteractionTriggers({
   result,
@@ -1149,10 +1157,11 @@ function XriftRuntimeInteractionTriggers({
       });
     });
   }, [result, scene]);
+  const skyAssets = useMemo(() => runtimeTriggerSkyAssets(result), [result]);
   if (triggers.length === 0) return null;
   return (
     <>
-      {ownsWorldSettings ? <XriftSceneRuntime /> : null}
+      {ownsWorldSettings ? <XriftSceneRuntime assets={skyAssets} /> : null}
       <XriftPlayerRuntime />
       <XriftInstanceStateRuntime />
       {triggers}
@@ -1350,6 +1359,38 @@ function mountsInteractionTriggers(result: XriftLoadResult): boolean {
     result.entities.has(entity.id) &&
     entity.components.some((component) =>
       component.type === "interaction-trigger" && component.enabled)));
+}
+
+/**
+ * The sky images this Scene's graphs can switch to, ready for the Scene bridge.
+ *
+ * Only what an enabled trigger names in `assetReferences`, which is what the
+ * compiler derives from the graph and what the generated world hands over.
+ * `flipY` is the Asset's own import setting, as the manifest carries it: the
+ * Scene's flip belongs to the authored sky and not to a swapped-in one.
+ */
+function runtimeTriggerSkyAssets(
+  result: XriftLoadResult,
+): Readonly<Record<string, XriftSceneRuntimeAsset>> {
+  const assets: Record<string, XriftSceneRuntimeAsset> = {};
+  const scene = result.manifest.scenes[result.manifest.entryScene];
+  if (!scene) return assets;
+  for (const entity of Object.values(scene.entities)) {
+    for (const component of entity.components) {
+      if (component.type !== "interaction-trigger" || !component.enabled) continue;
+      for (const assetId of component.assetReferences ?? []) {
+        const asset = result.manifest.assets[assetId];
+        if (!asset || (asset.kind !== "texture" && asset.kind !== "skybox")) continue;
+        assets[assetId] = {
+          url: new URL(asset.url, result.assetBaseUrl).toString(),
+          ...(asset.sourceFormat ? { sourceFormat: asset.sourceFormat } : {}),
+          flipY: asset.flipY,
+          name: asset.name,
+        };
+      }
+    }
+  }
+  return assets;
 }
 
 /** Each published Asset's absolute URL, resolved like every other Asset. */

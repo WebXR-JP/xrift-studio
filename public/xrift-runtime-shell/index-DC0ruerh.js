@@ -1,5 +1,5 @@
 import { importShared } from './__federation_fn_import-Cv31_kr6.js';
-import { ae as HDRLoader, af as EXRLoader, ag as InteractivityEngine, ah as INTERACTIVITY_EXECUTED_OPERATIONS, ai as INTERACTIVITY_VALUE_OPERATIONS, aj as useXriftRuntimeScope, ak as XRIFT_PLAYER_RUNTIME_USER_DATA_KEY, al as XRIFT_INSTANCE_STATE_RUNTIME_USER_DATA_KEY, am as XriftRuntimeScope, y as XriftShadowMapSettings, an as createXriftAnimationRuntimeBridge, ao as XRIFT_ANIMATION_RUNTIME_USER_DATA_KEY, w as XriftScriptParticleEmitter, s as XriftAudioSource, t as XriftInteractionTriggerRuntime, ap as XriftSceneRuntime, x as XriftScriptRoot, $ as isCompiledScript, a7 as resolveXriftGrabSources, u as XriftScriptHost, P as emitXriftInteraction, O as emitXriftGrabHold } from './interaction-trigger-runtime-CG2ls2_F.js';
+import { ae as HDRLoader, af as EXRLoader, ag as InteractivityEngine, ah as INTERACTIVITY_EXECUTED_OPERATIONS, ai as INTERACTIVITY_VALUE_OPERATIONS, aj as useXriftRuntimeScope, ak as XRIFT_PLAYER_RUNTIME_USER_DATA_KEY, al as XRIFT_INSTANCE_STATE_RUNTIME_USER_DATA_KEY, am as XriftRuntimeScope, y as XriftShadowMapSettings, an as createXriftAnimationRuntimeBridge, ao as XRIFT_ANIMATION_RUNTIME_USER_DATA_KEY, w as XriftScriptParticleEmitter, s as XriftAudioSource, t as XriftInteractionTriggerRuntime, ap as XriftSceneRuntime, x as XriftScriptRoot, $ as isCompiledScript, a7 as resolveXriftGrabSources, u as XriftScriptHost, P as emitXriftInteraction, O as emitXriftGrabHold } from './interaction-trigger-runtime-soIxBLel.js';
 import { X as XriftInteractable } from './interactable-DgWIm5Cf.js';
 import { _ as __vitePreload } from './preload-helper-Dea3Szod.js';
 import { G as GLTFLoader, c as clone } from './GLTFLoader-CrGugxCy.js';
@@ -16596,6 +16596,10 @@ function booleanOr(value, fallback) {
  * once the Item is placed, and the world it sits in keeps its own look. The
  * player and the room's shared state are not the world's settings, and an
  * Item's graph still reaches them.
+ *
+ * The Scene bridge is handed the sky images the graphs name, as the generated
+ * world hands them over. Without them「Skyboxの画像を切り替える」asked for an
+ * image the bridge had never heard of, and the sky stayed as it was.
  */
 function XriftRuntimeInteractionTriggers({ result, ownsWorldSettings, }) {
     const scene = result.manifest.scenes[result.manifest.entryScene];
@@ -16618,9 +16622,10 @@ function XriftRuntimeInteractionTriggers({ result, ownsWorldSettings, }) {
             });
         });
     }, [result, scene]);
+    const skyAssets = useMemo(() => runtimeTriggerSkyAssets(result), [result]);
     if (triggers.length === 0)
         return null;
-    return (_jsxs(_Fragment, { children: [ownsWorldSettings ? _jsx(XriftSceneRuntime, {}) : null, _jsx(XriftPlayerRuntime, {}), _jsx(XriftInstanceStateRuntime, {}), triggers] }));
+    return (_jsxs(_Fragment, { children: [ownsWorldSettings ? _jsx(XriftSceneRuntime, { assets: skyAssets }) : null, _jsx(XriftPlayerRuntime, {}), _jsx(XriftInstanceStateRuntime, {}), triggers] }));
 }
 /**
  * Runs the Scene's Script Components through the host Studio's Play uses, and
@@ -16749,6 +16754,38 @@ function mountsInteractionTriggers(result) {
     const scene = result.manifest.scenes[result.manifest.entryScene];
     return Boolean(scene && Object.values(scene.entities).some((entity) => result.entities.has(entity.id) &&
         entity.components.some((component) => component.type === "interaction-trigger" && component.enabled)));
+}
+/**
+ * The sky images this Scene's graphs can switch to, ready for the Scene bridge.
+ *
+ * Only what an enabled trigger names in `assetReferences`, which is what the
+ * compiler derives from the graph and what the generated world hands over.
+ * `flipY` is the Asset's own import setting, as the manifest carries it: the
+ * Scene's flip belongs to the authored sky and not to a swapped-in one.
+ */
+function runtimeTriggerSkyAssets(result) {
+    const assets = {};
+    const scene = result.manifest.scenes[result.manifest.entryScene];
+    if (!scene)
+        return assets;
+    for (const entity of Object.values(scene.entities)) {
+        for (const component of entity.components) {
+            if (component.type !== "interaction-trigger" || !component.enabled)
+                continue;
+            for (const assetId of component.assetReferences ?? []) {
+                const asset = result.manifest.assets[assetId];
+                if (!asset || (asset.kind !== "texture" && asset.kind !== "skybox"))
+                    continue;
+                assets[assetId] = {
+                    url: new URL(asset.url, result.assetBaseUrl).toString(),
+                    ...(asset.sourceFormat ? { sourceFormat: asset.sourceFormat } : {}),
+                    flipY: asset.flipY,
+                    name: asset.name,
+                };
+            }
+        }
+    }
+    return assets;
 }
 /** Each published Asset's absolute URL, resolved like every other Asset. */
 function runtimeScriptAssetUrls(result) {

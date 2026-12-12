@@ -23,6 +23,7 @@ import {
   useEffect,
   useMemo,
   useRef,
+  useState,
   type ReactNode,
 } from "react";
 import type { ScriptGraph } from "./api.js";
@@ -34,6 +35,7 @@ import {
   EquirectangularReflectionMapping,
   type Euler,
   Fog,
+  Group,
   LinearSRGBColorSpace,
   type Light,
   type Mesh,
@@ -368,6 +370,29 @@ export function XriftRuntimeScope({
     <XriftRuntimeScopeContext.Provider value={root}>
       {children}
     </XriftRuntimeScopeContext.Provider>
+  );
+}
+
+/**
+ * A group that is the scope of everything inside it.
+ *
+ * A generated Item wraps its content in this. Its triggers and Scripts are
+ * mounted in place, so the renderer hands them the scene of whichever world
+ * the Item was placed in: that world's Entities, its bridges, and every event
+ * sent under the same name. Two copies of one Item met there as well, each
+ * writing the other's bridge over. Starting from this group keeps an Item to
+ * itself.
+ *
+ * The group belongs to this component so that nothing else assigns its
+ * `userData`. A group given `userData` in JSX is handed a new object on every
+ * render, and a bridge kept on the old one would go with it.
+ */
+export function XriftRuntimeScopeRoot({ children }: { children?: ReactNode }) {
+  const [root] = useState(() => new Group());
+  return (
+    <primitive object={root}>
+      <XriftRuntimeScope root={root}>{children}</XriftRuntimeScope>
+    </primitive>
   );
 }
 

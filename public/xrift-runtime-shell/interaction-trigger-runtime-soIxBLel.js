@@ -4239,11 +4239,11 @@ const {jsx:_jsx$4,jsxs:_jsxs$2} = await importShared('react/jsx-runtime');
  * and leaves every other viewer alone. Nothing is synchronised and nothing is
  * saved: the authored Scene settings are what a fresh viewer sees.
  */
-const {createContext: createContext$1,useContext: useContext$1,useEffect: useEffect$4,useMemo: useMemo$5,useRef: useRef$5} = await importShared('react');
+const {createContext: createContext$1,useContext: useContext$1,useEffect: useEffect$4,useMemo: useMemo$5,useRef: useRef$5,useState: useState$1} = await importShared('react');
 
 const {useFrame: useFrame$5,useThree: useThree$3} = await importShared('@react-three/fiber');
 
-const {AmbientLight: AmbientLight$1,Color: Color$3,EquirectangularReflectionMapping,Fog: Fog$1,LinearSRGBColorSpace: LinearSRGBColorSpace$2,SRGBColorSpace: SRGBColorSpace$3,TextureLoader: TextureLoader$1} = await importShared('three');
+const {AmbientLight: AmbientLight$1,Color: Color$3,EquirectangularReflectionMapping,Fog: Fog$1,Group,LinearSRGBColorSpace: LinearSRGBColorSpace$2,SRGBColorSpace: SRGBColorSpace$3,TextureLoader: TextureLoader$1} = await importShared('three');
 const XRIFT_SCENE_RUNTIME_USER_DATA_KEY = "xriftSceneRuntime";
 /**
  * The authored compositor values, published for whoever needs to read them.
@@ -6678,7 +6678,7 @@ function XriftScriptHost({ script, properties, entityId, entityName, componentId
       particles: resources.particles,
       viewer: resources.viewer,
       graph: graphEvents.graph,
-      find: (targetId) => active && allowedEntityIds.has(targetId) ? resolveEntityRef.current?.(targetId) ?? findEntityObject$1(findScriptScope(object3d, scene), targetId) : null,
+      find: (targetId) => active && allowedEntityIds.has(targetId) ? resolveEntityRef.current?.(targetId) ?? findEntityObject$1(findScriptScope(object3d, scene, scope !== null), targetId) : null,
       getAssetUrl: (assetId) => resources.assets.url(assetId),
       on: (event, handler) => {
         if (!active || previewOnly)
@@ -8652,7 +8652,7 @@ function findEntityObject$1(root, entityId) {
   });
   return found;
 }
-function findScriptScope(object, scene) {
+function findScriptScope(object, scene, sceneIsScope = false) {
   let current = object;
   let sceneChild = object;
   while (current && current !== scene) {
@@ -8662,7 +8662,7 @@ function findScriptScope(object, scene) {
     sceneChild = current;
     current = current.parent;
   }
-  return sceneChild;
+  return sceneIsScope && current === scene ? scene : sceneChild;
 }
 function scriptAssetDescriptorFromUrl(value) {
   return value ? { url: value } : null;

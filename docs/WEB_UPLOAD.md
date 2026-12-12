@@ -12,7 +12,7 @@
 
 ブラウザ版は作品ごとのビルドを行わず、事前ビルド済みのシェル、`xrift-runtime.json`、素材を組み合わせて公開する。共有シェルは Module Federation で `./World` と `./Item` を公開し、`XriftWorld` と `XriftItem` でマニフェストを描画する。描画・素材・シェーダーには編集画面および Play と同じランタイムアダプターを使う。ワールドの物理処理は `inherit`、アイテムは既存のアイテムアダプターと同じ既定値を使う。Skybox、IBL、Fog、Ambient Light、Shadow Map、Post Processing、カメラ、SpawnPoint のようにワールド全体へ効くシーン設定は `XriftWorld` だけが適用し、`XriftItem` は置き先のワールドの設定を変えない。送信には `@xrift/sdk` の `client.worlds.upload()` または `client.items.upload()` を使い、アイテムにはワールド専用の physics、camera、items を送らない。Tauri や公式 CLI は実行しない。スクリプトは作品ごとにビルドせず、ブラウザ上で JavaScript に変換したモジュールとして同梱する（[スクリプト](#スクリプト)）。
 
-Interaction Trigger と Script は各 Entity の下へ `createPortal` で取り付け、操作の起点を `XriftRuntimeScope` で渡す。ワールドでは Scene 全体が起点になり、ほかの Entity や Fog などのシーン設定を操作できる。アイテムではアイテムの根が起点になり、置き先のワールドの Entity やシーン設定は変えない。取り付け方のルールは [実装ガイド](./AGENT_IMPLEMENTATION.md) の「Component・Graph・公開物」にまとめている。
+Interaction Trigger と Script は各 Entity の下へ `createPortal` で取り付け、操作の起点を `XriftRuntimeScope` で渡す。ワールドでは Scene 全体が起点になり、ほかの Entity や Fog などのシーン設定を操作できる。Graph で Skybox の画像を切り替える場合は、Graph が指定した画像をワールドに同梱し、切り替え先として `XriftSceneRuntime` に渡す。アイテムではアイテムの根が起点になり、置き先のワールドの Entity やシーン設定は変えない。取り付け方のルールは [実装ガイド](./AGENT_IMPLEMENTATION.md) の「Component・Graph・公開物」にまとめている。
 
 ランタイムや `@xrift/world-components` を変更したときはシェルを再生成する。本番ビルドの実行条件は `AGENT.md` に従う。
 
