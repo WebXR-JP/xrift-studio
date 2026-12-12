@@ -11,6 +11,7 @@ import {
   configureInteractivityTriggerAction,
   getXriftInteractionProperty,
   setInteractivityTriggerActionAsset,
+  setInteractivityTriggerActionShared,
   setInteractivityTriggerActionValue,
   XRIFT_INTERACTION_OPERATIONS,
   XRIFT_INTERACTION_SCENE_ENTITY_ID,
@@ -27,6 +28,7 @@ import { BUILTIN_ASSET_IDS, createPrototypeProject, type PrototypeVisualProject 
 import {
   addBuiltinPrimitiveEntity,
   createInteractionTriggerComponent,
+  createVegetationWindComponent,
   createScriptComponent,
   type SceneDocument,
 } from "../src/lib/visual-editor/scene-document";
@@ -106,13 +108,17 @@ function place(graph: KhrInteractivityGraph, op: string): number {
   return appendInteractivityOperation(graph, op, { x: 80 + (graph.nodes?.length ?? 0) * 320, y: 160 });
 }
 
-function writeMaterial(graph: KhrInteractivityGraph, entityId: string, property: "baseColor" | "emissive", value: Rgb): number {
+function writeMaterial(graph: KhrInteractivityGraph, entityId: string, property: "baseColor" | "emissive", value: Rgb, shared = false): number {
   const action = place(graph, XRIFT_INTERACTION_OPERATIONS.setProperty);
   const descriptor = getXriftInteractionProperty("material", property);
   if (!descriptor || !configureInteractivityTriggerAction(graph, action, {
     entityId, componentId: "", targetKind: "material", property,
   }) || !setInteractivityTriggerActionValue(graph, action, descriptor, value)) {
     throw new Error(`The trigger scope fixture could not write ${property}`);
+  }
+  // 「同じ部屋の全員に反映する」: the value also travels as the room's state.
+  if (shared && !setInteractivityTriggerActionShared(graph, action, true)) {
+    throw new Error(`The trigger scope fixture could not share ${property}`);
   }
   return action;
 }
@@ -152,14 +158,14 @@ function scopeEvent(graph: KhrInteractivityGraph, op: "event/send" | "event/rece
  * listens.
  *
  * The first is the only one a trigger could do while it started its search at
- * its own Entity.
+ * its own Entity. With `shared`, the other Entity's colour is the room's.
  */
-function heldGraph(otherEntityId: string): KhrInteractivityExtension {
+function heldGraph(otherEntityId: string, shared: boolean): KhrInteractivityExtension {
   const { extension, graph } = emptyGraph();
   const steps = [
     place(graph, XRIFT_INTERACTION_OPERATIONS.onGrab),
     writeMaterial(graph, XRIFT_INTERACTION_SELF_ENTITY_ID, "baseColor", [1, 0, 0]),
-    writeMaterial(graph, otherEntityId, "baseColor", [0, 0, 1]),
+    writeMaterial(graph, otherEntityId, "baseColor", [0, 0, 1], shared),
     switchFogOff(graph),
     swapSky(graph),
     scopeEvent(graph, "event/send"),
@@ -241,7 +247,7 @@ function publishGenerated({ bundle, scene, assets, scriptSources }: AuthoredProj
  * Either way the other Entity carries a graph and a Script that both wait for
  * the held Entity's event.
  */
-function authorTriggerScopeProject(kind: "item" | "world") {
+function authorTriggerScopeProject(kind: "item" | "world", shared = false) {
   const bundle = createPrototypeProject(kind, `Runtime shell trigger scope ${kind}`);
   let scene = bundle.scene;
   let heldEntityId = WORLD_HELD_ID;
@@ -263,6 +269,13 @@ function authorTriggerScopeProject(kind: "item" | "world") {
     scene.rootEntityIds = scene.rootEntityIds.filter(id => id !== otherEntityId);
     beside.parentId = ITEM_ROOT_ID;
     root.children.push(otherEntityId);
+    // Wind on the Entity beside the held one. Whatever sways it has to find it
+    // among the Entities of its own placement.
+    const wind = createVegetationWindComponent("component-scope-wind");
+    if (!wind) throw new Error("The item starter could not take Wind");
+    beside.components.push(wind);
+    const settings = resolveSceneSettings(scene.settings);
+    scene.settings = { ...settings, vegetation: { ...settings.vegetation, enabled: true } };
   }
   const held = scene.entities[heldEntityId];
   const other = scene.entities[otherEntityId];
@@ -277,7 +290,7 @@ function authorTriggerScopeProject(kind: "item" | "world") {
     importSettings: normalizeTextureImportSettings({ flipY: true }) };
   const heldGraphId = "asset-scope-held-graph";
   const listeningGraphId = "asset-scope-listening-graph";
-  const assets = addGraph(addGraph(bundle.assets, heldGraphId, "Reach past itself", heldGraph(otherEntityId)),
+  const assets = addGraph(addGraph(bundle.assets, heldGraphId, "Reach past itself", heldGraph(otherEntityId, shared)),
     listeningGraphId, "Wait for the event", listeningGraph());
   held.components.push(createInteractionTriggerComponent("component-scope-held-trigger", heldGraphId)!);
   other.components.push(createInteractionTriggerComponent("component-scope-listening-trigger", listeningGraphId)!);
@@ -291,14 +304,14 @@ function authorTriggerScopeProject(kind: "item" | "world") {
 }
 
 /** The project as the browser publishes it. */
-export async function buildTriggerScopeProject(kind: "item" | "world") {
-  const { authored, ...entities } = authorTriggerScopeProject(kind);
+export async function buildTriggerScopeProject(kind: "item" | "world", shared = false) {
+  const { authored, ...entities } = authorTriggerScopeProject(kind, shared);
   return { ...(await publish(authored)), ...entities };
 }
 
 /** The same project as the desktop publishes it. */
-export function buildGeneratedTriggerScopeProject(kind: "item" | "world") {
-  const { authored, ...entities } = authorTriggerScopeProject(kind);
+export function buildGeneratedTriggerScopeProject(kind: "item" | "world", shared = false) {
+  const { authored, ...entities } = authorTriggerScopeProject(kind, shared);
   return { ...publishGenerated(authored), ...entities };
 }
 
@@ -307,32 +320,51 @@ export function buildGeneratedTriggerScopeProject(kind: "item" | "world") {
  *
  * Its floor waits for the same event the Item sends. That gives the world a
  * Scene bridge to be reached by mistake, and a graph to be run by mistake.
+ *
+ * With two placements a second Entity carries the same Item again, under a
+ * Placement ID of its own, as a world that sets out two of one Item does.
  */
-function authorTriggerScopeHostWorld(): AuthoredProject {
+function authorTriggerScopeHostWorld(placements: 1 | 2) {
   const bundle = createPrototypeProject("world", "Runtime shell trigger scope host");
-  const carrier = bundle.scene.entities[WORLD_HELD_ID];
-  const floor = bundle.scene.entities[WORLD_FLOOR_ID];
-  const item = createXriftComponent("xrift.item", {
-    componentId: "component-scope-host-item",
-    properties: { itemId: PLACED_ITEM_ID, placementId: "placed-scope-item" },
+  let scene = bundle.scene;
+  const carrierEntityIds = [WORLD_HELD_ID];
+  if (placements === 2) {
+    const added = addBuiltinPrimitiveEntity(scene, bundle.assets, BUILTIN_PRIMITIVE_CREATION_IDS.sphere,
+      BUILTIN_ASSET_IDS.material.green, [4, 0, 0]);
+    if (!added) throw new Error("The world starter could not take a second Entity to carry the Item");
+    scene = added.scene;
+    carrierEntityIds.push(added.entityId);
+  }
+  carrierEntityIds.forEach((carrierId, index) => {
+    const suffix = index === 0 ? "" : `-${index + 1}`;
+    const item = createXriftComponent("xrift.item", {
+      componentId: `component-scope-host-item${suffix}`,
+      properties: { itemId: PLACED_ITEM_ID, placementId: `placed-scope-item${suffix}` },
+    });
+    const carrier = scene.entities[carrierId];
+    if (!carrier || !item) throw new Error("The world starter could not carry the Item");
+    carrier.components.push(item);
   });
-  if (!carrier || !floor || !item) throw new Error("The world starter could not carry the Item");
-  carrier.components.push(item);
-  bundle.scene.settings = { ...resolveSceneSettings(bundle.scene.settings), fog: WORLD_FOG };
+  const floor = scene.entities[WORLD_FLOOR_ID];
+  if (!floor) throw new Error("The world starter has no floor to listen from");
+  scene.settings = { ...resolveSceneSettings(scene.settings), fog: WORLD_FOG };
   const graphId = "asset-scope-host-graph";
   const assets = addGraph(bundle.assets, graphId, "Wait for the event", listeningGraph());
   floor.components.push(createInteractionTriggerComponent("component-scope-host-trigger", graphId)!);
-  return { bundle, scene: bundle.scene, assets, scriptSources: {} };
+  const authored: AuthoredProject = { bundle, scene, assets, scriptSources: {} };
+  return { authored, carrierEntityIds };
 }
 
 /** The host world as the browser publishes it. */
-export async function buildTriggerScopeHostWorld() {
-  return { ...(await publish(authorTriggerScopeHostWorld())), listenerEntityId: WORLD_FLOOR_ID };
+export async function buildTriggerScopeHostWorld(placements: 1 | 2 = 1) {
+  const { authored, carrierEntityIds } = authorTriggerScopeHostWorld(placements);
+  return { ...(await publish(authored)), listenerEntityId: WORLD_FLOOR_ID, carrierEntityIds };
 }
 
 /** The same host world as the desktop publishes it. */
-export function buildGeneratedTriggerScopeHostWorld() {
-  return { ...publishGenerated(authorTriggerScopeHostWorld()), listenerEntityId: WORLD_FLOOR_ID };
+export function buildGeneratedTriggerScopeHostWorld(placements: 1 | 2 = 1) {
+  const { authored, carrierEntityIds } = authorTriggerScopeHostWorld(placements);
+  return { ...publishGenerated(authored), listenerEntityId: WORLD_FLOOR_ID, carrierEntityIds };
 }
 
 export type TriggerScopeRun = {
@@ -350,6 +382,18 @@ export type TriggerScopeRun = {
 /** The entry modules the desktop's publish generated, as this page reaches them. */
 export type GeneratedTriggerScopeRun = TriggerScopeRun & { worldModuleUrl: string; itemModuleUrl?: string };
 
+/** One Item behind two of the world's Entities. The first one is picked up. */
+export type PlacedTwiceRun = {
+  heldEntityId: string;
+  otherEntityId: string;
+  /** The world's Entities that each carry the Item, in the order they are reported. */
+  carrierEntityIds: string[];
+  itemShellBase: string;
+};
+
+/** The same, in the code the desktop's publish generated. */
+export type GeneratedPlacedTwiceRun = Omit<PlacedTwiceRun, "itemShellBase"> & { worldModuleUrl: string; itemModuleUrl: string };
+
 type Surface = import("three").Mesh<import("three").BufferGeometry, import("three").MeshStandardMaterial>;
 type ScopeProbe = { scene: unknown; heard: number };
 type SceneBridge = { read(): { fog: boolean | null; cameraFov: number | null } };
@@ -363,41 +407,64 @@ type Uploads = {
 };
 
 /**
- * Picks the Entity up in the built shell and reports what changed around it.
+ * The built shell as XRift's player loads it.
  *
- * With `itemShellBase` the world under test carries a second upload behind its
- * official `Item`, as XRift's player does: two remotes, one set of shared
- * libraries. The grab then belongs to the Item, and the report says what it
- * did to the world it was placed in.
+ * With `itemShellBase` the world carries a second upload behind its official
+ * `Item`: two remotes, one set of shared libraries.
  */
-export async function runTriggerScopeInBuiltShell(run: TriggerScopeRun) {
+async function builtShellUploads(itemShellBase?: string): Promise<Uploads> {
   const base = `${location.origin}/xrift-runtime-shell/`;
   const World = await rendering.loadBuiltShellWorld(`${base}remoteEntry.js`, "./World");
-  const itemShellBase = run.itemShellBase;
   const placed = itemShellBase
     ? { Item: await rendering.loadBuiltShellWorld(`${itemShellBase}remoteEntry.js`, "./Item"), sceneUrl: `${itemShellBase}remoteEntry.js` }
     : undefined;
-  return runTriggerScope(run, { base, World, ...(placed ? { placed } : {}) });
+  return { base, World, ...(placed ? { placed } : {}) };
 }
 
 /**
- * The same grab, in the code the desktop's publish generates.
+ * The code the desktop's publish generates.
  *
  * A world and an Item published from the desktop are each built from their own
  * copy of the runtime sources, which is what importing the two generated
  * entries gives here: two sets of modules, one set of shared libraries.
  */
-export async function runTriggerScopeInGeneratedCode(run: GeneratedTriggerScopeRun) {
+async function generatedUploads(worldModuleUrl: string, itemModuleUrl?: string): Promise<Uploads> {
   const entry = async (url: string) => await import(/* @vite-ignore */ url) as { World?: Mounted; Item?: Mounted };
   const publicBase = (url: string) => new URL("../public/", new URL(url, location.href)).href;
-  const World = (await entry(run.worldModuleUrl)).World;
-  const Item = run.itemModuleUrl ? (await entry(run.itemModuleUrl)).Item : undefined;
-  if (!World || (run.itemModuleUrl && !Item)) throw new Error("The generated entry did not export its World or Item");
-  const placed = Item && run.itemModuleUrl ? { Item, sceneUrl: `${publicBase(run.itemModuleUrl)}remoteEntry.js` } : undefined;
-  return runTriggerScope(run, { base: publicBase(run.worldModuleUrl), World, ...(placed ? { placed } : {}) });
+  const World = (await entry(worldModuleUrl)).World;
+  const Item = itemModuleUrl ? (await entry(itemModuleUrl)).Item : undefined;
+  if (!World || (itemModuleUrl && !Item)) throw new Error("The generated entry did not export its World or Item");
+  const placed = Item && itemModuleUrl ? { Item, sceneUrl: `${publicBase(itemModuleUrl)}remoteEntry.js` } : undefined;
+  return { base: publicBase(worldModuleUrl), World, ...(placed ? { placed } : {}) };
 }
 
-async function runTriggerScope(run: TriggerScopeRun, { base, World, placed }: Uploads) {
+/**
+ * Picks the Entity up in the built shell and reports what changed around it.
+ *
+ * With `itemShellBase` the grab belongs to the Item behind the world's official
+ * `Item`, and the report says what it did to the world it was placed in.
+ */
+export async function runTriggerScopeInBuiltShell(run: TriggerScopeRun) {
+  return runTriggerScope(run, await builtShellUploads(run.itemShellBase));
+}
+
+/** The same grab, in the code the desktop's publish generates. */
+export async function runTriggerScopeInGeneratedCode(run: GeneratedTriggerScopeRun) {
+  return runTriggerScope(run, await generatedUploads(run.worldModuleUrl, run.itemModuleUrl));
+}
+
+/** Picks up one of two placements of an Item published from the browser. */
+export async function runPlacedTwiceInBuiltShell(run: PlacedTwiceRun) {
+  return runPlacedTwice(run, await builtShellUploads(run.itemShellBase));
+}
+
+/** Picks up one of two placements of an Item published from the desktop. */
+export async function runPlacedTwiceInGeneratedCode(run: GeneratedPlacedTwiceRun) {
+  return runPlacedTwice(run, await generatedUploads(run.worldModuleUrl, run.itemModuleUrl));
+}
+
+/** Mounts the upload as XRift's player does, with frames advanced by hand. */
+async function mountUploads({ base, World, placed }: Uploads) {
   const m = rendering;
   const T = m.THREE;
   // Every three class by its own name, as the editor's Canvas registers them.
@@ -412,6 +479,7 @@ async function runTriggerScope(run: TriggerScopeRun, { base, World, placed }: Up
     size: { width: 64, height: 64, top: 0, left: 0 }, events: undefined });
 
   const grabs = createDevGrabStore();
+  // One upload for every placement, as a player that has loaded the Item once.
   const itemLoaderImplementation = { load: async () => placed! };
   const store = root.render(m.React.createElement(m.XRiftProvider, {
     baseUrl: base, grabbableImplementation: grabs.contextValue,
@@ -426,10 +494,10 @@ async function runTriggerScope(run: TriggerScopeRun, { base, World, placed }: Up
     const owner = object.userData.xriftStudioEntityId ?? object.userData.xriftEntityId;
     return typeof owner === "string" ? owner : undefined;
   };
-  /** The Mesh an Entity draws, not one of an Entity below it. */
-  const entityMesh = (entityId: string): Surface | undefined => {
+  /** The Mesh an Entity draws somewhere under `within`, not one of an Entity below it. */
+  const entityMesh = (entityId: string, within: import("three").Object3D = scene): Surface | undefined => {
     let found: Surface | undefined;
-    scene.traverse(object => {
+    within.traverse(object => {
       const mesh = object as Surface;
       if (found || !mesh.isMesh || mesh.userData.xriftCollisionOnlyMesh === true) return;
       for (let node: import("three").Object3D | null = mesh; node; node = node.parent) {
@@ -448,34 +516,56 @@ async function runTriggerScope(run: TriggerScopeRun, { base, World, placed }: Up
     }
     return undefined;
   };
-  const findProbe = (): ScopeProbe | undefined => {
+  /** Where a Script left what it saw, somewhere under `within`. */
+  const findProbe = (within: import("three").Object3D = scene): ScopeProbe | undefined => {
     let found: ScopeProbe | undefined;
-    scene.traverse(object => { found ??= object.userData[PROBE_KEY] as ScopeProbe | undefined; });
+    within.traverse(object => { found ??= object.userData[PROBE_KEY] as ScopeProbe | undefined; });
     return found;
   };
-  const mount = () => {
-    const held = entityMesh(run.heldEntityId);
-    const other = entityMesh(run.otherEntityId);
-    const hostListener = run.hostListenerEntityId ? entityMesh(run.hostListenerEntityId) : undefined;
-    const probe = findProbe();
-    const grabId = held ? grabIdAround(held) : undefined;
-    if (!held || !other || !probe || !grabId || (run.hostListenerEntityId && !hostListener)) return undefined;
-    return { held, other, hostListener, probe, grabId };
+  /** Waits for what a test reads to be mounted, one frame after another. */
+  const mounted = async <Found>(look: () => Found | undefined): Promise<Found | undefined> => {
+    let found = look();
+    for (let attempt = 0; attempt < 200 && !found; attempt++) {
+      await new Promise(resolve => setTimeout(resolve, 50));
+      frame();
+      found = look();
+    }
+    return found;
   };
-  let mounted = mount();
-  for (let attempt = 0; attempt < 200 && !mounted; attempt++) {
-    await new Promise(resolve => setTimeout(resolve, 50));
-    frame();
-    mounted = mount();
-  }
-  if (!mounted) {
-    root.unmount(); renderer.dispose();
-    throw new Error("The published world did not mount the held Entity, the other Entity and its Script");
-  }
-  const { held, other, hostListener, probe, grabId } = mounted;
-
   const rounded = (color: import("three").Color | undefined) =>
     color ? color.toArray().map(value => Math.round(value * 1000) / 1000) : null;
+  // React reports the hold from an effect and the graph runs from there. What
+  // it asked of the Scene, and of the graphs that listen, lands on a frame.
+  const settle = async () => {
+    await new Promise(resolve => setTimeout(resolve, 150));
+    for (let index = 0; index < 3; index++) frame();
+  };
+  const unmount = async () => {
+    root.unmount();
+    await new Promise(resolve => setTimeout(resolve, 50));
+    renderer.dispose();
+  };
+  return { scene, camera, grabs, frame, entityIdOf, entityMesh, grabIdAround, findProbe, mounted, rounded, settle, unmount };
+}
+
+async function runTriggerScope(run: TriggerScopeRun, uploads: Uploads) {
+  const stage = await mountUploads(uploads);
+  const { scene, camera, grabs, frame, entityIdOf, rounded, settle } = stage;
+  const found = await stage.mounted(() => {
+    const held = stage.entityMesh(run.heldEntityId);
+    const other = stage.entityMesh(run.otherEntityId);
+    const hostListener = run.hostListenerEntityId ? stage.entityMesh(run.hostListenerEntityId) : undefined;
+    const probe = stage.findProbe();
+    const grabId = held ? stage.grabIdAround(held) : undefined;
+    if (!held || !other || !probe || !grabId || (run.hostListenerEntityId && !hostListener)) return undefined;
+    return { held, other, hostListener, probe, grabId };
+  });
+  if (!found) {
+    await stage.unmount();
+    throw new Error("The published world did not mount the held Entity, the other Entity and its Script");
+  }
+  const { held, other, hostListener, probe, grabId } = found;
+
   /**
    * Which object the Script was handed as `ctx.scene`.
    *
@@ -516,12 +606,6 @@ async function runTriggerScope(run: TriggerScopeRun, { base, World, placed }: Up
       ...(hostListener ? { hostListenerEmissive: rounded(hostListener.material.emissive) } : {}),
     };
   };
-  // React reports the hold from an effect and the graph runs from there. What
-  // it asked of the Scene, and of the graphs that listen, lands on a frame.
-  const settle = async () => {
-    await new Promise(resolve => setTimeout(resolve, 150));
-    for (let index = 0; index < 3; index++) frame();
-  };
 
   await settle();
   const before = read();
@@ -534,8 +618,60 @@ async function runTriggerScope(run: TriggerScopeRun, { base, World, placed }: Up
   }
   const afterGrab = read();
 
-  root.unmount();
-  await new Promise(resolve => setTimeout(resolve, 50));
-  renderer.dispose();
+  await stage.unmount();
   return { before, afterGrab };
+}
+
+/**
+ * Picks up the first of two placements and reports both.
+ *
+ * Both placements are the same upload, so they share its modules and every id
+ * the author gave an Entity or a Component. What tells them apart is where the
+ * world put them: each is read from under the Entity that carries it.
+ */
+async function runPlacedTwice(run: Omit<PlacedTwiceRun, "itemShellBase">, uploads: Uploads) {
+  const stage = await mountUploads(uploads);
+  const { scene, camera, grabs, entityIdOf, rounded, settle } = stage;
+  const carrier = (entityId: string) => {
+    let found: import("three").Object3D | undefined;
+    scene.traverse(object => { if (!found && entityIdOf(object) === entityId) found = object; });
+    return found;
+  };
+  const copies = await stage.mounted(() => {
+    const found = run.carrierEntityIds.map(carrierId => {
+      const within = carrier(carrierId);
+      const held = within ? stage.entityMesh(run.heldEntityId, within) : undefined;
+      const other = within ? stage.entityMesh(run.otherEntityId, within) : undefined;
+      const probe = within ? stage.findProbe(within) : undefined;
+      const grabId = held ? stage.grabIdAround(held) : undefined;
+      return held && other && probe && grabId ? { held, other, probe, grabId } : undefined;
+    });
+    return found.every(copy => copy !== undefined) ? found.map(copy => copy!) : undefined;
+  });
+  const first = copies?.[0];
+  if (!copies || !first) {
+    await stage.unmount();
+    throw new Error("The world did not mount both placements of the Item");
+  }
+  const read = () => copies.map(({ held, other, probe }) => ({
+    held: rounded(held.material.color),
+    other: rounded(other.material.color),
+    otherEmissive: rounded(other.material.emissive),
+    heard: probe.heard,
+  }));
+
+  await settle();
+  const before = read();
+  grabs.grab(first.grabId, camera.position);
+  await settle();
+  const afterGrab = read();
+
+  // Wind turns the Entity beside the held one a little further every frame.
+  const turned = copies.map(copy => copy.other.rotation.z);
+  for (let index = 0; index < 30; index++) stage.frame();
+  const swaying = copies.map((copy, index) => copy.other.rotation.z !== turned[index]);
+
+  await stage.unmount();
+  // The id each placement gave the platform for its `Grabbable`.
+  return { grabIds: copies.map(copy => copy.grabId), before, afterGrab, swaying };
 }

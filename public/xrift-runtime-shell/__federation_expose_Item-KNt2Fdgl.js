@@ -1,5 +1,5 @@
 import { importShared } from './__federation_fn_import-Cv31_kr6.js';
-import { X as XriftItem } from './index-DC0ruerh.js';
+import { X as XriftItem } from './index-DmZd4oQz.js';
 import { scripts } from './xrift-world-scripts.js';
 
 const {jsx} = await importShared('react/jsx-runtime');

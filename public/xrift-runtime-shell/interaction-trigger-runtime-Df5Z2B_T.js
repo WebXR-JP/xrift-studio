@@ -4219,7 +4219,7 @@ class HDRLoader extends DataTextureLoader {
 /** Shared with the compiler, which also runs without a DOM in a Worker. */
 const XRIFT_SCENE_SKYBOX_USER_DATA_KEY = "xriftSceneSkybox";
 
-const {jsx:_jsx$4,jsxs:_jsxs$2} = await importShared('react/jsx-runtime');
+const {jsx:_jsx$5,jsxs:_jsxs$2} = await importShared('react/jsx-runtime');
 
 /**
  * Scene-wide state a behavior graph can change, and the named events it sends.
@@ -4239,7 +4239,7 @@ const {jsx:_jsx$4,jsxs:_jsxs$2} = await importShared('react/jsx-runtime');
  * and leaves every other viewer alone. Nothing is synchronised and nothing is
  * saved: the authored Scene settings are what a fresh viewer sees.
  */
-const {createContext: createContext$1,useContext: useContext$1,useEffect: useEffect$4,useMemo: useMemo$5,useRef: useRef$5,useState: useState$1} = await importShared('react');
+const {createContext: createContext$2,useContext: useContext$2,useEffect: useEffect$4,useMemo: useMemo$5,useRef: useRef$5,useState: useState$1} = await importShared('react');
 
 const {useFrame: useFrame$5,useThree: useThree$3} = await importShared('@react-three/fiber');
 
@@ -4406,13 +4406,13 @@ function findXriftSceneRuntimeBridge(root) {
  * it was mounted in. An Item names its own root: everything above that belongs
  * to the world it was placed in, and the Item leaves it alone.
  */
-const XriftRuntimeScopeContext = createContext$1(null);
+const XriftRuntimeScopeContext = createContext$2(null);
 function XriftRuntimeScope({ root, children, }) {
-    return (_jsx$4(XriftRuntimeScopeContext.Provider, { value: root, children: children }));
+    return (_jsx$5(XriftRuntimeScopeContext.Provider, { value: root, children: children }));
 }
 /** The object a surface named with `XriftRuntimeScope`, or `null` without one. */
 function useXriftProvidedRuntimeScope() {
-    return useContext$1(XriftRuntimeScopeContext);
+    return useContext$2(XriftRuntimeScopeContext);
 }
 /**
  * The object to start from.
@@ -4422,7 +4422,7 @@ function useXriftProvidedRuntimeScope() {
  * answer it always was.
  */
 function useXriftRuntimeScope() {
-    const provided = useContext$1(XriftRuntimeScopeContext);
+    const provided = useContext$2(XriftRuntimeScopeContext);
     const scene = useThree$3((state) => state.scene);
     return provided ?? scene;
 }
@@ -4913,10 +4913,10 @@ function XriftSceneRuntime({ enabled = true, assets, }) {
     });
     if (!enabled)
         return null;
-    return (_jsxs$2("mesh", { ref: fadeRef, renderOrder: 10000, frustumCulled: false, visible: false, children: [_jsx$4("planeGeometry", { args: [1, 1] }), _jsx$4("meshBasicMaterial", { transparent: true, depthTest: false, depthWrite: false, toneMapped: false, opacity: 0 })] }));
+    return (_jsxs$2("mesh", { ref: fadeRef, renderOrder: 10000, frustumCulled: false, visible: false, children: [_jsx$5("planeGeometry", { args: [1, 1] }), _jsx$5("meshBasicMaterial", { transparent: true, depthTest: false, depthWrite: false, toneMapped: false, opacity: 0 })] }));
 }
 
-const {Fragment:_Fragment$1,jsx:_jsx$3,jsxs:_jsxs$1} = await importShared('react/jsx-runtime');
+const {Fragment:_Fragment$1,jsx:_jsx$4,jsxs:_jsxs$1} = await importShared('react/jsx-runtime');
 
 const {useLayoutEffect: useLayoutEffect$1,useMemo: useMemo$4,useRef: useRef$4} = await importShared('react');
 
@@ -5286,7 +5286,7 @@ function XriftScriptLight({ componentId, lightType, enabled, color, intensity, c
         applyLightRuntimeState(light, state, baked);
         appliedRevision.current = state.revision;
     });
-    return (_jsxs$1(_Fragment$1, { children: [_jsx$3("primitive", { object: light }), target ? _jsx$3("primitive", { object: target, position: targetPosition }) : null] }));
+    return (_jsxs$1(_Fragment$1, { children: [_jsx$4("primitive", { object: light }), target ? _jsx$4("primitive", { object: target, position: targetPosition }) : null] }));
 }
 function createThreeLight(lightType) {
     switch (lightType) {
@@ -5503,7 +5503,7 @@ function clamp(value, minimum, maximum) {
         : minimum;
 }
 
-const {jsx:_jsx$2} = await importShared('react/jsx-runtime');
+const {jsx:_jsx$3} = await importShared('react/jsx-runtime');
 
 const {useEffect: useEffect$3,useLayoutEffect,useMemo: useMemo$3,useRef: useRef$3} = await importShared('react');
 
@@ -5878,7 +5878,7 @@ function XriftAudioSource({ componentId, audioAssetId, assetUrl, sourceStatus = 
     useFrame$3(() => {
         bridge.observe(readThreeAudioObservation(sound, bridge.read().status));
     });
-    return _jsx$2("primitive", { object: sound });
+    return _jsx$3("primitive", { object: sound });
 }
 const listenersByCamera = new WeakMap();
 function listenerForCamera(camera) {
@@ -6152,7 +6152,7 @@ function createScriptLifecycle(isActive, onError) {
     };
 }
 
-const {jsx:_jsx$1} = await importShared('react/jsx-runtime');
+const {jsx:_jsx$2} = await importShared('react/jsx-runtime');
 
 const {useEffect: useEffect$2,useMemo: useMemo$2,useRef: useRef$2} = await importShared('react');
 
@@ -6338,7 +6338,7 @@ const XriftScriptParticleEmitter = ({ componentId, config, color, opacity, map, 
       pointsRef.current.visible = visibleParticleCount > 0;
     }
   });
-  return _jsx$1("points", { ref: pointsRef, geometry, material, userData: runtimeUserData, castShadow: config.renderer.castShadow, receiveShadow: config.renderer.receiveShadow });
+  return _jsx$2("points", { ref: pointsRef, geometry, material, userData: runtimeUserData, castShadow: config.renderer.castShadow, receiveShadow: config.renderer.receiveShadow });
 };
 function createBurstBirthTimes(bursts, duration, capacity) {
   if (capacity <= 0)
@@ -6445,16 +6445,16 @@ var __classPrivateFieldGet = function(receiver, state, kind, f) {
   return kind === "m" ? f : kind === "a" ? f.call(receiver) : f ? f.value : state.get(receiver);
 };
 var _ScriptMaterialTextureClonePool_entries;
-const {Fragment:_Fragment,jsx:_jsx,jsxs:_jsxs} = await importShared('react/jsx-runtime');
+const {Fragment:_Fragment,jsx:_jsx$1,jsxs:_jsxs} = await importShared('react/jsx-runtime');
 
-const {Component,createContext,useCallback,useContext,useEffect: useEffect$1,useMemo: useMemo$1,useRef: useRef$1,useState} = await importShared('react');
+const {Component,createContext: createContext$1,useCallback,useContext: useContext$1,useEffect: useEffect$1,useMemo: useMemo$1,useRef: useRef$1,useState} = await importShared('react');
 
 const {useFrame: useFrame$1,useThree} = await importShared('@react-three/fiber');
 
 const {ClampToEdgeWrapping,Color: Color$1,LinearFilter,LinearMipmapLinearFilter,LinearMipmapNearestFilter,LinearSRGBColorSpace: LinearSRGBColorSpace$1,Mesh,MirroredRepeatWrapping,NearestFilter,NearestMipmapLinearFilter,NearestMipmapNearestFilter,RawShaderMaterial,RepeatWrapping,SRGBColorSpace: SRGBColorSpace$1,ShaderMaterial,Texture,TextureLoader} = await importShared('three');
 const MAX_FRAME_DELTA = 0.1;
 const CONSECUTIVE_ERROR_LIMIT = 5;
-const ScriptRootContext = createContext(null);
+const ScriptRootContext = createContext$1(null);
 function XriftScriptRoot({ children, pressedKeys, assetBaseUrl }) {
   const registrations = useRef$1(/* @__PURE__ */ new Map());
   const listeners = useRef$1(/* @__PURE__ */ new Map());
@@ -6534,7 +6534,7 @@ function XriftScriptRoot({ children, pressedKeys, assetBaseUrl }) {
       events.clear();
     };
   }, []);
-  return _jsx(ScriptRootContext.Provider, { value, children });
+  return _jsx$1(ScriptRootContext.Provider, { value, children });
 }
 class ScriptRenderBoundary extends Component {
   constructor() {
@@ -6557,7 +6557,7 @@ class ScriptRenderBoundary extends Component {
   }
 }
 function XriftScriptHost({ script, properties, entityId, entityName, componentId, order, assetReferences = [], entityReferences = [], resolveAsset, resolveAssetUrl, assetResolutionKey = "", resolveEntity, render: Render, children, previewOnly = false, onLog, onFailure }) {
-  const root = useContext(ScriptRootContext);
+  const root = useContext$1(ScriptRootContext);
   const anchorRef = useRef$1(null);
   const [ready, setReady] = useState(false);
   const [renderStopped, setRenderStopped] = useState(false);
@@ -6820,7 +6820,7 @@ function XriftScriptHost({ script, properties, entityId, entityName, componentId
   if (renderContext) {
     renderContext.props = resolveProps(script.props, properties);
   }
-  return _jsxs(_Fragment, { children: [_jsx("object3D", { ref: anchorRef, visible: false }), Render && renderContext && !renderStopped ? _jsx(ScriptRenderBoundary, { resetKey: Render, onError: handleRenderError, children: _jsx(Render, { ctx: renderContext, children }) }) : children ?? null] });
+  return _jsxs(_Fragment, { children: [_jsx$1("object3D", { ref: anchorRef, visible: false }), Render && renderContext && !renderStopped ? _jsx$1(ScriptRenderBoundary, { resetKey: Render, onError: handleRenderError, children: _jsx$1(Render, { ctx: renderContext, children }) }) : children ?? null] });
 }
 function invokeScriptEventHandler(handler, payload, onError) {
   const reportError = (error) => {
@@ -8798,6 +8798,95 @@ function isCompiledScript(value) {
     return (typeof value === "object" &&
         value !== null &&
         value.__xriftScript === true);
+}
+
+const {jsx:_jsx} = await importShared('react/jsx-runtime');
+
+/**
+ * Which placement of an Item this runtime belongs to.
+ *
+ * One Item can be set out many times in one world. Every placement is the same
+ * upload, so they share its modules and every id the author gave an Entity or a
+ * Component. XRift keys a grab, a seat, a screen and the room's state by those
+ * ids, and Studio's own interaction bus is one module-level map, so two
+ * placements used to be one thing: picking one up reported the hold to both,
+ * ran both graphs twice, and moved whichever one registered last.
+ *
+ * XRift already tells them apart. Each placement is given an id that is the
+ * same for everyone in the room and different from every other placement.
+ * `XriftPlacement` reads it once, at the root of what an Item renders, and
+ * everything here is built on that one id: the ids an Item hands the platform
+ * carry it, and a report from an official Component is heard only by the
+ * placement it came from.
+ *
+ * A world is not placed, and neither is an Item in Studio's Play. There the
+ * placement is `null` and nothing here changes anything.
+ *
+ * Nothing here imports the SDK. The interaction runtime asks which placement it
+ * is in, and the compiler's tests run that runtime under Node, where the SDK
+ * cannot be loaded; `placement-host.tsx` is the one module that reaches for it.
+ */
+const {createContext,useContext} = await importShared('react');
+
+const XriftPlacementContext = createContext(null);
+/** Hands a placement's id to everything under it. `XriftPlacement` mounts it. */
+const XriftPlacementProvider = XriftPlacementContext.Provider;
+/** The id XRift gave this placement, or `null` where nothing was placed. */
+function useXriftPlacementId() {
+    return useContext(XriftPlacementContext);
+}
+/** An id the Item hands the platform, made this placement's own. */
+function xriftPlacedId(placementId, id) {
+    return placementId === null ? id : `${placementId}:${id}`;
+}
+let reportingPlacementId = null;
+/** The placement whose official Component is reporting right now, if it said so. */
+function xriftReportingPlacementId() {
+    return reportingPlacementId;
+}
+/**
+ * Runs an official Component's callback as this placement's own.
+ *
+ * The callback an official Component is given is a plain closure: the platform
+ * calls it with what happened and nothing about where. Whoever listens asks
+ * `xriftReportingPlacementId()` while the callback runs, which is how one press
+ * stays with the placement that was pressed.
+ */
+function reportAsXriftPlacement(placementId, report) {
+    const previous = reportingPlacementId;
+    reportingPlacementId = placementId;
+    try {
+        return report();
+    }
+    finally {
+        reportingPlacementId = previous;
+    }
+}
+/**
+ * An official Component as one placement of an Item renders it.
+ *
+ * `idField` is the prop XRift keys the Component by. It is given the
+ * placement's id in front, and every `on…` callback reports as that placement.
+ * Outside a placement the Component is rendered exactly as it was written.
+ */
+function withXriftPlacement(Component, idField) {
+    return function XriftPlaced(props) {
+        const placementId = useXriftPlacementId();
+        if (placementId === null)
+            return _jsx(Component, { ...props });
+        const placed = { ...props };
+        const fields = placed;
+        const id = fields[idField];
+        if (typeof id === "string")
+            fields[idField] = xriftPlacedId(placementId, id);
+        for (const [name, value] of Object.entries(fields)) {
+            if (typeof value !== "function" || !/^on[A-Z]/.test(name))
+                continue;
+            const callback = value;
+            fields[name] = (...values) => reportAsXriftPlacement(placementId, () => callback(...values));
+        }
+        return _jsx(Component, { ...placed });
+    };
 }
 
 /**
@@ -12308,18 +12397,25 @@ const {useEffect,useMemo,useRef} = await importShared('react');
 const {useFrame} = await importShared('@react-three/fiber');
 
 const {Color,Fog,LinearSRGBColorSpace,MathUtils,SRGBColorSpace} = await importShared('three');
-const interactionHandlers = new Map();
-function subscribeXriftInteraction(entityId, handler) {
-    const existing = interactionHandlers.get(entityId) ?? new Set();
-    existing.add(handler);
-    interactionHandlers.set(entityId, existing);
+const interactionListeners = new Map();
+/**
+ * Listens for what a player does to an Entity.
+ *
+ * `placementId` is the placement the listener belongs to. Without one it hears
+ * every report for the Entity, which is all there is in a world.
+ */
+function subscribeXriftInteraction(entityId, handler, placementId = null) {
+    const listener = { handler, placementId };
+    const existing = interactionListeners.get(entityId) ?? new Set();
+    existing.add(listener);
+    interactionListeners.set(entityId, existing);
     return () => {
-        const current = interactionHandlers.get(entityId);
+        const current = interactionListeners.get(entityId);
         if (!current)
             return;
-        current.delete(handler);
+        current.delete(listener);
         if (current.size === 0)
-            interactionHandlers.delete(entityId);
+            interactionListeners.delete(entityId);
     };
 }
 /**
@@ -12327,13 +12423,24 @@ function subscribeXriftInteraction(entityId, handler) {
  *
  * Called by the Entity's official `Interactable` when it is pressed, which is
  * what `kind` defaults to, and by its official `Grabbable` for everything else.
+ *
+ * A report made as a placement of an Item reaches the triggers of that
+ * placement and no other. One made as nobody in particular reaches every
+ * listener, as it always has.
  */
 function emitXriftInteraction(entityId, kind = "interact") {
-    const handlers = interactionHandlers.get(entityId);
-    if (!handlers)
+    const listeners = interactionListeners.get(entityId);
+    if (!listeners)
         return;
-    for (const handler of [...handlers])
-        handler(kind);
+    const reporting = xriftReportingPlacementId();
+    for (const listener of [...listeners]) {
+        if (reporting !== null &&
+            listener.placementId !== null &&
+            listener.placementId !== reporting) {
+            continue;
+        }
+        listener.handler(kind);
+    }
 }
 /**
  * Reports a pick-up or a put-down, for the person who did it.
@@ -13580,6 +13687,8 @@ function XriftInteractionTriggerRuntime({ entityId, grabEntityId, graph, compone
     // Not the renderer's scene: a published world mounts this on its Entity
     // through a portal, where that scene is the Entity itself.
     const scene = useXriftRuntimeScope();
+    // Which placement of an Item this is, so its own presses are the ones heard.
+    const placementId = useXriftPlacementId();
     const applier = useMemo(() => createXriftInteractionApplier({
         root: scene,
         componentId,
@@ -13655,16 +13764,16 @@ function XriftInteractionTriggerRuntime({ entityId, grabEntityId, graph, compone
         const stopInteract = subscribeXriftInteraction(entityId, (kind) => {
             if (!isXriftGrabEventKind(kind))
                 run(kind);
-        });
+        }, placementId);
         const stopGrab = subscribeXriftInteraction(grabSource, (kind) => {
             if (isXriftGrabEventKind(kind))
                 run(kind);
-        });
+        }, placementId);
         return () => {
             stopInteract();
             stopGrab();
         };
-    }, [engines, entityId, grabEntityId]);
+    }, [engines, entityId, grabEntityId, placementId]);
     /*
      * What the room already agrees on, and what it agrees on next.
      *
@@ -13717,4 +13826,4 @@ function XriftInteractionTriggerRuntime({ entityId, grabEntityId, graph, compone
     return null;
 }
 
-export { isCompiledScript as $, collectXriftInteractionAssetIds as A, collectXriftInteractionEventKinds as B, collectXriftInteractionIssues as C, collectXriftInteractionPrograms as D, createScriptAudioPlayer as E, createScriptResources as F, createXriftAudioSourceRuntimeBridge as G, createXriftInteractionApplier as H, createXriftInteractionHost as I, createXriftLightRuntimeBridge as J, createXriftLightRuntimeResources as K, createXriftParticleEmissionPlan as L, createXriftParticleRuntimeBridge as M, defineScript as N, emitXriftGrabHold as O, emitXriftInteraction as P, getXriftGrabEventUsage as Q, getXriftInteractionEventKind as R, ScriptMaterialTextureClonePool as S, getXriftInteractionProperties as T, getXriftInteractionProperty as U, getXriftInteractionScope as V, hasXriftInteractionRuntimeWork as W, XRIFT_AUDIO_SOURCE_RUNTIME_USER_DATA_KEY as X, hasXriftInteractionTrigger as Y, hasXriftSelfStartingEntry as Z, invokeScriptEventHandler as _, XRIFT_INTERACTION_ENTITY_SCOPED_TARGETS as a, isXriftGrabEventKind as a0, isXriftInteractionEntityScoped as a1, normalizeScriptAudioOptions as a2, normalizeScriptTextureOptions as a3, prop as a4, releaseScriptAudioElement as a5, resolveProps as a6, resolveXriftGrabSources as a7, resolveXriftInteractionEntityId as a8, resolveXriftParticleBirthTime as a9, subscribeXriftInteraction as aa, xriftInteractionAllowsUnnamedComponent as ab, xriftInteractionEnumIndex as ac, xriftInteractionTargetHasNoComponent as ad, HDRLoader as ae, EXRLoader as af, InteractivityEngine as ag, INTERACTIVITY_EXECUTED_OPERATIONS as ah, INTERACTIVITY_VALUE_OPERATIONS as ai, useXriftRuntimeScope as aj, XRIFT_PLAYER_RUNTIME_USER_DATA_KEY as ak, XRIFT_INSTANCE_STATE_RUNTIME_USER_DATA_KEY as al, XriftRuntimeScope as am, createXriftAnimationRuntimeBridge as an, XRIFT_ANIMATION_RUNTIME_USER_DATA_KEY as ao, XriftSceneRuntime as ap, XRIFT_INTERACTION_EVENT_KINDS as b, XRIFT_INTERACTION_EVENT_LABELS as c, XRIFT_INTERACTION_EVENT_OPERATIONS as d, XRIFT_INTERACTION_EXTENSION_NAME as e, XRIFT_INTERACTION_OPERATIONS as f, XRIFT_INTERACTION_PLAYER_ENTITY_ID as g, XRIFT_INTERACTION_PROPERTIES as h, XRIFT_INTERACTION_SCENE_ENTITY_ID as i, XRIFT_INTERACTION_SCOPE_LABELS as j, XRIFT_INTERACTION_SCOPE_NOTES as k, XRIFT_INTERACTION_SELF_ENTITY_ID as l, XRIFT_INTERACTION_TARGET_KINDS as m, XRIFT_INTERACTION_TARGET_LABELS as n, XRIFT_LIGHT_BAKED_USER_DATA_KEY as o, XRIFT_LIGHT_RUNTIME_USER_DATA_KEY as p, XRIFT_LIGHT_TYPES as q, XRIFT_PARTICLE_RUNTIME_USER_DATA_KEY as r, XriftAudioSource as s, XriftInteractionTriggerRuntime as t, XriftScriptHost as u, XriftScriptLight as v, XriftScriptParticleEmitter as w, XriftScriptRoot as x, XriftShadowMapSettings as y, collectXriftInteractionActions as z };
+export { isCompiledScript as $, collectXriftInteractionAssetIds as A, collectXriftInteractionEventKinds as B, collectXriftInteractionIssues as C, collectXriftInteractionPrograms as D, createScriptAudioPlayer as E, createScriptResources as F, createXriftAudioSourceRuntimeBridge as G, createXriftInteractionApplier as H, createXriftInteractionHost as I, createXriftLightRuntimeBridge as J, createXriftLightRuntimeResources as K, createXriftParticleEmissionPlan as L, createXriftParticleRuntimeBridge as M, defineScript as N, emitXriftGrabHold as O, emitXriftInteraction as P, getXriftGrabEventUsage as Q, getXriftInteractionEventKind as R, ScriptMaterialTextureClonePool as S, getXriftInteractionProperties as T, getXriftInteractionProperty as U, getXriftInteractionScope as V, hasXriftInteractionRuntimeWork as W, XRIFT_AUDIO_SOURCE_RUNTIME_USER_DATA_KEY as X, hasXriftInteractionTrigger as Y, hasXriftSelfStartingEntry as Z, invokeScriptEventHandler as _, XRIFT_INTERACTION_ENTITY_SCOPED_TARGETS as a, isXriftGrabEventKind as a0, isXriftInteractionEntityScoped as a1, normalizeScriptAudioOptions as a2, normalizeScriptTextureOptions as a3, prop as a4, releaseScriptAudioElement as a5, resolveProps as a6, resolveXriftGrabSources as a7, resolveXriftInteractionEntityId as a8, resolveXriftParticleBirthTime as a9, subscribeXriftInteraction as aa, xriftInteractionAllowsUnnamedComponent as ab, xriftInteractionEnumIndex as ac, xriftInteractionTargetHasNoComponent as ad, XriftPlacementProvider as ae, HDRLoader as af, EXRLoader as ag, InteractivityEngine as ah, INTERACTIVITY_EXECUTED_OPERATIONS as ai, INTERACTIVITY_VALUE_OPERATIONS as aj, useXriftRuntimeScope as ak, XRIFT_PLAYER_RUNTIME_USER_DATA_KEY as al, useXriftPlacementId as am, xriftPlacedId as an, XRIFT_INSTANCE_STATE_RUNTIME_USER_DATA_KEY as ao, XriftRuntimeScope as ap, createXriftAnimationRuntimeBridge as aq, XRIFT_ANIMATION_RUNTIME_USER_DATA_KEY as ar, XriftSceneRuntime as as, withXriftPlacement as at, XRIFT_INTERACTION_EVENT_KINDS as b, XRIFT_INTERACTION_EVENT_LABELS as c, XRIFT_INTERACTION_EVENT_OPERATIONS as d, XRIFT_INTERACTION_EXTENSION_NAME as e, XRIFT_INTERACTION_OPERATIONS as f, XRIFT_INTERACTION_PLAYER_ENTITY_ID as g, XRIFT_INTERACTION_PROPERTIES as h, XRIFT_INTERACTION_SCENE_ENTITY_ID as i, XRIFT_INTERACTION_SCOPE_LABELS as j, XRIFT_INTERACTION_SCOPE_NOTES as k, XRIFT_INTERACTION_SELF_ENTITY_ID as l, XRIFT_INTERACTION_TARGET_KINDS as m, XRIFT_INTERACTION_TARGET_LABELS as n, XRIFT_LIGHT_BAKED_USER_DATA_KEY as o, XRIFT_LIGHT_RUNTIME_USER_DATA_KEY as p, XRIFT_LIGHT_TYPES as q, XRIFT_PARTICLE_RUNTIME_USER_DATA_KEY as r, XriftAudioSource as s, XriftInteractionTriggerRuntime as t, XriftScriptHost as u, XriftScriptLight as v, XriftScriptParticleEmitter as w, XriftScriptRoot as x, XriftShadowMapSettings as y, collectXriftInteractionActions as z };

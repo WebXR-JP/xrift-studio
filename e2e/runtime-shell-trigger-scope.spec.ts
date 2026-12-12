@@ -162,3 +162,81 @@ test("デスクトップ版の公開で生成したItemも、worldに置くとIt
   });
   expect(errors).toEqual([]);
 });
+
+/** つかむ前後の、Item 1つ分の状態。 */
+type PlacedCopy = { held: number[] | null; other: number[] | null; otherEmissive: number[] | null; heard: number };
+type PlacedTwice = { grabIds: string[]; before: PlacedCopy[]; afterGrab: PlacedCopy[]; swaying: boolean[] };
+
+/**
+ * 1つ目だけをつかんだ結果を確かめる。
+ *
+ * となりのEntityの色は「同じ部屋の全員に反映する」にしてあるので、部屋で共有する状態も
+ * 置いた場所ごとに分かれていなければ、2つ目の色まで変わる。
+ */
+function expectOnlyTheFirstPlacementMoved(result: PlacedTwice) {
+  const [firstBefore, secondBefore] = result.before;
+  expect(result.before).toHaveLength(2);
+  for (const copy of result.before) {
+    expect(copy).toMatchObject({ otherEmissive: [0, 0, 0], heard: 0 });
+    expect(copy.held).not.toEqual([1, 0, 0]);
+    expect(copy.other).not.toEqual([0, 0, 1]);
+  }
+  // 同じItemでも、プラットフォームへ渡すGrabbableのIDは置いた場所ごとに違う。
+  expect.soft(result.grabIds[0]).not.toBe(result.grabIds[1]);
+  // つかんだほうは、自分の色・となりの色・イベントを待つGraphとScriptが動く。
+  expect.soft(result.afterGrab[0]).toEqual({ ...firstBefore, held: [1, 0, 0], other: [0, 0, 1], otherEmissive: [0, 1, 0], heard: 1 });
+  // もう片方は、つかむ前のまま。
+  expect(result.afterGrab[1]).toEqual(secondBefore);
+  // となりのEntityに付けたWindは、置いた場所ごとに自分のItemの中の対象を見つけて揺らす。
+  expect(result.swaying).toEqual([true, true]);
+}
+
+test("同じItemを2つ置いたworldで片方をつかんでも、もう片方のItemは動かない", async ({ page }) => {
+  const errors = collectErrors(page);
+  await page.goto("/e2e.html?scenario=ready");
+  const published = await page.evaluate(async url => {
+    const fixture = await import(/* @vite-ignore */ url);
+    return {
+      host: await fixture.buildTriggerScopeHostWorld(2) as Published & { carrierEntityIds: string[] },
+      item: await fixture.buildTriggerScopeProject("item", true) as Published & { heldEntityId: string; otherEntityId: string },
+    };
+  }, FIXTURE_URL);
+  await servePublished(page, "xrift-runtime-shell", published.host);
+  await servePublished(page, "xrift-item-shell", published.item);
+  const result = await page.evaluate(async ([url, run]) => {
+    const fixture = await import(/* @vite-ignore */ url);
+    return fixture.runPlacedTwiceInBuiltShell({ ...run, itemShellBase: `${location.origin}/xrift-item-shell/` }) as Promise<PlacedTwice>;
+  }, [FIXTURE_URL, {
+    heldEntityId: published.item.heldEntityId, otherEntityId: published.item.otherEntityId,
+    carrierEntityIds: published.host.carrierEntityIds,
+  }] as const);
+
+  expectOnlyTheFirstPlacementMoved(result);
+  expect(errors).toEqual([]);
+});
+
+test("デスクトップ版の公開で生成したItemを2つ置いても、片方をつかんだときにもう片方は動かない", async ({ page }, testInfo) => {
+  const errors = collectErrors(page);
+  await page.goto("/e2e.html?scenario=ready");
+  const generated = await page.evaluate(async url => {
+    const fixture = await import(/* @vite-ignore */ url);
+    return {
+      host: fixture.buildGeneratedTriggerScopeHostWorld(2) as Generated & { carrierEntityIds: string[] },
+      item: fixture.buildGeneratedTriggerScopeProject("item", true) as Generated & { heldEntityId: string; otherEntityId: string },
+    };
+  }, FIXTURE_URL);
+  // 実行のたびに別の場所へ書く。前回の変換結果を開発サーバーが使い回さないようにする。
+  const directory = testInfo.outputPath(`generated-${Date.now()}`);
+  const worldModuleUrl = await writeGenerated(path.join(directory, "world"), generated.host);
+  const itemModuleUrl = await writeGenerated(path.join(directory, "item"), generated.item);
+  const result = await page.evaluate(async ([url, run]) => {
+    const fixture = await import(/* @vite-ignore */ url);
+    return fixture.runPlacedTwiceInGeneratedCode(run) as Promise<PlacedTwice>;
+  }, [FIXTURE_URL, {
+    heldEntityId: generated.item.heldEntityId, otherEntityId: generated.item.otherEntityId,
+    carrierEntityIds: generated.host.carrierEntityIds, worldModuleUrl, itemModuleUrl,
+  }] as const);
+
+  expectOnlyTheFirstPlacementMoved(result);
+  expect(errors).toEqual([]);
+});

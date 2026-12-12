@@ -147,6 +147,8 @@ import {
   createLightmapOverlayFiles,
   createInteractableOverlayFiles,
   createInteractionTriggerOverlayFiles,
+  createPlacementHostOverlayFiles,
+  createPlacementOverlayFile,
   createRuntimeBridgeOverlayFiles,
   createScriptAudioSourceOverlayFile,
   createScriptLightOverlayFile,
@@ -567,6 +569,13 @@ export function compileVisualProject(
   }
   if (outputMode === "classic-jsx" && generated.includes('from "./xrift-studio/interactable"')) {
     overlayFiles.push(...createInteractableOverlayFiles().filter(file => !overlayFiles.some(existing => existing.relativePath === file.relativePath)));
+  }
+  if (outputMode === "classic-jsx" && generated.includes('from "./xrift-studio/placement"')) {
+    const placement = createPlacementOverlayFile();
+    if (!overlayFiles.some(existing => existing.relativePath === placement.relativePath)) overlayFiles.push(placement);
+  }
+  if (outputMode === "classic-jsx" && generated.includes('from "./xrift-studio/placement-host"')) {
+    overlayFiles.push(...createPlacementHostOverlayFiles().filter(file => !overlayFiles.some(existing => existing.relativePath === file.relativePath)));
   }
   if (
     outputMode === "classic-jsx" &&
@@ -1378,6 +1387,28 @@ function resolveInteractionTriggers(
       });
       continue;
     }
+    // An Item cannot change the picture of the world it is placed in: it
+    // carries no Scene bridge, so a Scene action in its graph finds nothing to
+    // write to. The Item's own Play still has a Scene to show it against, where
+    // the same action works, so this is the one place the author is told. The
+    // rest of the graph runs, so the Item publishes.
+    if (
+      context.projectKind === "item" &&
+      collectXriftInteractionActions(asset.extension).some(
+        (action) => action.target === "scene",
+      )
+    ) {
+      addDiagnostic(context, {
+        severity: "warning",
+        code: "interaction-trigger-scene-action-in-item",
+        message:
+          "アイテムは置いた先のワールドの見え方を変えられないため、Node Graphの「シーン」を対象にしたアクションは公開先では動きません",
+        sceneId: context.scene.sceneId,
+        entityId: entity.id,
+        componentId: component.id,
+        assetId: asset.id,
+      });
+    }
     resolved.push({
       component,
       extension: asset.extension,
@@ -1469,6 +1500,9 @@ function renderInteractionTrigger(
     resolved.component.id,
   )} order={${order}} graph={${identifier}} />`;
 }
+
+/** The key an official Component rendered as one placement of an Item is declared under. */
+const PLACED_COMPONENT_DECLARATION_PREFIX = "xrift-placed:";
 
 function generateComponentSource(
   projectKind: VisualProjectKind,
@@ -1580,6 +1614,23 @@ function generateComponentSource(
       'import { XriftRuntimeScopeRoot } from "./xrift-studio/scene-runtime";',
     );
   }
+  // An Item set out twice in one world is this component twice, with the same
+  // Entity and Component ids in both. Whatever XRift or the room keys by an id
+  // asks the Item's root which placement it is: an official Component rendered
+  // as a placement, a graph listening for its own presses and grabs, and the
+  // room's state. An Item with none of them is not wrapped.
+  const tellsPlacementsApart =
+    projectKind === "item" &&
+    ([...context.supportDeclarations.keys()].some((key) =>
+      key.startsWith(PLACED_COMPONENT_DECLARATION_PREFIX),
+    ) ||
+      sceneUsesInteractionTriggerRuntime(scene, assets) ||
+      sceneSharesActions(scene, assets));
+  if (tellsPlacementsApart) {
+    context.extraImports.add(
+      'import { XriftPlacement } from "./xrift-studio/placement-host";',
+    );
+  }
 
   const worldImports = [...context.imports].sort();
   if (worldImports.includes("Item")) {
@@ -1658,9 +1709,12 @@ function generateComponentSource(
       : "";
     return `${imports.join("\n")}\n\nexport interface WorldProps {\n  position?: [number, number, number];\n  scale?: number;\n}\n\nexport const World: FC<WorldProps> = ({ position = [0, 0, 0], scale = 1 }) => (\n  <group position={position} scale={scale}${scriptScopeProperty}>\n${scriptBody}\n  </group>\n);\n`;
   }
-  const body = usesItemRuntimeScope
+  const scopedBody = usesItemRuntimeScope
     ? `    <XriftRuntimeScopeRoot>\n${scriptBody}\n    </XriftRuntimeScopeRoot>`
     : scriptBody;
+  const body = tellsPlacementsApart
+    ? `    <XriftPlacement>\n${scopedBody}\n    </XriftPlacement>`
+    : scopedBody;
   return `${imports.join("\n")}\n\nexport interface ItemProps {\n  position?: [number, number, number];\n  scale?: number;\n}\n\nexport const Item: FC<ItemProps> = ({ position = [0, 0, 0], scale = 1 }) => (\n  <group position={position} scale={scale}>\n${body}\n  </group>\n);\n\nexport default Item;\n`;
 }
 
@@ -2066,13 +2120,26 @@ function registerVegetationWindSupport(
   context.reactValueImports.add("useLayoutEffect");
   context.reactValueImports.add("useState");
   context.fiberImports.add("useFrame");
-  context.fiberImports.add("useThree");
+  // A world looks for its plants in the scene it is mounted in. An Item looks
+  // under its own root: the scene is the world it was placed in, and another
+  // placement of the same Item names its Entities the same way, so searching
+  // the scene found every placement's plants and swayed each of them once for
+  // every placement there.
+  const ownRoot = context.projectKind === "item";
+  if (ownRoot) context.reactValueImports.add("useRef");
+  else context.fiberImports.add("useThree");
+  const searchRoot = ownRoot
+    ? "  const anchor = useRef<any>(null);"
+    : "  const { scene } = useThree();";
+  const searchStart = ownRoot
+    ? "\n    const scene = anchor.current?.parent;\n    if (!scene) return;"
+    : "";
   context.supportDeclarations.set(
     "scene-environment:vegetation",
     `const XRiftStudioWind: FC<{ settings: ${JSON.stringify(settings)}; targets: ReadonlyArray<{ entityId: string; enabled: boolean }> }> = ({ settings, targets: windTargets }) => {
-  const { scene } = useThree();
+${searchRoot}
   const [targets, setTargets] = useState<Array<{ object: any; position: any; rotation: any; phase: number; componentEnabled: boolean }>>([]);
-  useLayoutEffect(() => {
+  useLayoutEffect(() => {${searchStart}
     const targetSettings = new Map(windTargets.map((target) => [target.entityId, target]));
     const seen = new Set<any>();
     const found: Array<{ object: any; position: any; rotation: any; phase: number; componentEnabled: boolean }> = [];
@@ -2086,7 +2153,7 @@ function registerVegetationWindSupport(
       });
     });
     setTargets(found);
-  }, [scene, windTargets]);
+  }, [${ownRoot ? "" : "scene, "}windTargets]);
   useFrame(({ clock }) => {
     if (!settings.enabled || targets.length === 0) return;
     const elapsed = clock.getElapsedTime();
@@ -2102,7 +2169,7 @@ function registerVegetationWindSupport(
       target.object.rotation.x += wave * settings.windStrength * 0.16;
     }
   });
-  return null;
+  return ${ownRoot ? "<group ref={anchor} />" : "null"};
 };`,
   );
 }
@@ -6603,6 +6670,17 @@ function renderRegisteredXriftComponent(
     bindingOverrides,
   );
   compiled.diagnostics.forEach((diagnostic) => addDiagnostic(context, diagnostic));
+  // An Item placed twice is the same code twice, with every authored id in
+  // both, and XRift keys a grab, a seat, a screen and a board's state by them.
+  // So an Item renders such a Component through `withXriftPlacement`, which
+  // puts the placement's id in front and has its callbacks report as that
+  // placement. A world is not placed, and its code is left as it was.
+  const placedIdField =
+    context.projectKind === "item"
+      ? compiled.definition?.fields.find(
+          (field) => field.kind === "string" && field.uniqueWithinScene,
+        )?.name
+      : undefined;
   const register = () => {
     // `emitXriftInteraction` is imported only once a registry callback actually
     // takes the override. An Entity whose Trigger has no Interactable renders
@@ -6618,10 +6696,19 @@ function renderRegisteredXriftComponent(
         'import { emitXriftGrabHold } from "./xrift-studio/interaction-trigger-runtime";',
       );
     }
-    if (compiled.importName === "Interactable") {
-      context.extraImports.add('import { XriftInteractable as Interactable } from "./xrift-studio/interactable";');
-    } else if (compiled.importName) {
-      context.imports.add(compiled.importName);
+    const importName = compiled.importName;
+    const localName = placedIdField && importName ? `Unplaced${importName}` : importName;
+    if (importName === "Interactable") {
+      context.extraImports.add(`import { XriftInteractable as ${localName} } from "./xrift-studio/interactable";`);
+    } else if (importName) {
+      context.imports.add(localName === importName ? importName : `${importName} as ${localName}`);
+    }
+    if (placedIdField && importName) {
+      context.extraImports.add('import { withXriftPlacement } from "./xrift-studio/placement";');
+      context.supportDeclarations.set(
+        `${PLACED_COMPONENT_DECLARATION_PREFIX}${importName}`,
+        `const ${importName} = withXriftPlacement(${localName}, ${JSON.stringify(placedIdField)});`,
+      );
     }
     compiled.reactValueImports.forEach((name) => context.reactValueImports.add(name));
     compiled.reactTypeImports.forEach((name) => context.reactTypeImports.add(name));

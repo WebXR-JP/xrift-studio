@@ -36,6 +36,7 @@ import {
   runWaterShaderFixtureAssertions,
   runUnityPackageImportFixture,
 } from "../src/lib/visual-editor/fixtures.ts";
+import { compilePlacedItemProject } from "../src/lib/visual-editor/compiler/fixture.ts";
 import { runFoliageShaderFixtureAssertions } from "../src/lib/visual-editor/foliage-shader.fixture.ts";
 import { runSceneLoadStateFixtureAssertions } from "../src/components/visual-editor/scene-load-state.fixture.ts";
 import { runMeshColliderGeometryFixtureAssertions } from "../src/lib/visual-editor/mesh-collider-geometry.fixture.ts";
@@ -877,6 +878,16 @@ async function runStagedWorldTypecheck() {
   await typecheckWithTemplateOptions(
     "item-behavior",
     behaviorItem.overlayFiles,
+    'export { Item } from "./Item";\nexport type { ItemProps } from "./Item";\n',
+  );
+  // An Item with no graph still has to be told apart from its other
+  // placements: its Grabbable goes through the placement module, which then
+  // ships without the trigger runtime beside it, and its Wind holds a ref.
+  const placedItem = compilePlacedItemProject();
+  assert(placedItem.canStage, "the Item starter with Wind must be stageable");
+  await typecheckWithTemplateOptions(
+    "item-placement",
+    placedItem.overlayFiles,
     'export { Item } from "./Item";\nexport type { ItemProps } from "./Item";\n',
   );
   const compiled = compileStagedTypecheckWorld();

@@ -9,6 +9,8 @@ import scriptLifecycleSource from "../../../../packages/xrift-studio-runtime/src
 import scriptInteractionTriggerSource from "../../../../packages/xrift-studio-runtime/src/script/interaction-trigger.ts?raw";
 import scriptInteractionTriggerRuntimeSource from "../../../../packages/xrift-studio-runtime/src/script/interaction-trigger-runtime.tsx?raw";
 import interactableSource from "../../../../packages/xrift-studio-runtime/src/script/interactable.tsx?raw";
+import placementSource from "../../../../packages/xrift-studio-runtime/src/script/placement.tsx?raw";
+import placementHostSource from "../../../../packages/xrift-studio-runtime/src/script/placement-host.tsx?raw";
 import interactionLayerSource from "../../../../packages/xrift-studio-runtime/src/script/interaction-layer.ts?raw";
 import scriptParticleSource from "../../../../packages/xrift-studio-runtime/src/script/particle.tsx?raw";
 import scriptAnimationSource from "../../../../packages/xrift-studio-runtime/src/script/animation.ts?raw";
@@ -86,6 +88,8 @@ export const PLAYER_RUNTIME_OVERLAY_PATH = `${SCRIPT_RUNTIME_DIRECTORY}/player-r
 export const PLAYER_RUNTIME_HOST_OVERLAY_PATH = `${SCRIPT_RUNTIME_DIRECTORY}/player-runtime-host.tsx`;
 export const INSTANCE_STATE_RUNTIME_OVERLAY_PATH = `${SCRIPT_RUNTIME_DIRECTORY}/instance-state-runtime.ts`;
 export const INSTANCE_STATE_RUNTIME_HOST_OVERLAY_PATH = `${SCRIPT_RUNTIME_DIRECTORY}/instance-state-runtime-host.tsx`;
+export const PLACEMENT_OVERLAY_PATH = `${SCRIPT_RUNTIME_DIRECTORY}/placement.tsx`;
+export const PLACEMENT_HOST_OVERLAY_PATH = `${SCRIPT_RUNTIME_DIRECTORY}/placement-host.tsx`;
 export const INTERACTIVITY_GRAPH_OVERLAY_PATH = `${SCRIPT_RUNTIME_DIRECTORY}/interactivity-graph.ts`;
 export const INTERACTIVITY_VALUE_OVERLAY_PATH = `${SCRIPT_RUNTIME_DIRECTORY}/interactivity-value.ts`;
 export const INTERACTIVITY_HOST_OVERLAY_PATH = `${SCRIPT_RUNTIME_DIRECTORY}/interactivity-host.ts`;
@@ -392,6 +396,31 @@ export function createInteractableOverlayFiles(): CompilerOverlayFile[] {
   ];
 }
 
+/**
+ * What tells one placement of an Item from another, for an Item whose official
+ * Components XRift keys by an id.
+ *
+ * The same source the Runtime JSON adapter imports, so an Item published either
+ * way hands the platform the same ids.
+ */
+export function createPlacementOverlayFile(): CompilerOverlayFile {
+  return overlay(PLACEMENT_OVERLAY_PATH, placementSource);
+}
+
+/**
+ * The root an Item is wrapped in to learn which placement it is, with the
+ * module it hands the answer to. Only an Item is wrapped; a World is not placed.
+ */
+export function createPlacementHostOverlayFiles(): CompilerOverlayFile[] {
+  return [
+    overlay(
+      PLACEMENT_HOST_OVERLAY_PATH,
+      rewriteRuntimeLocalImports(placementHostSource, "script"),
+    ),
+    createPlacementOverlayFile(),
+  ];
+}
+
 function rewriteImageQuadImports(source: string): string {
   return source.replace(
     /(\bfrom\s*)(["'])\.{1,2}\/(image-quad|image-quad-layout|image-runtime)\.js\2/g,
@@ -511,6 +540,8 @@ const RUNTIME_SIBLING_OVERLAY_MODULES: Readonly<Record<string, string>> = {
   "player-runtime-host": "player-runtime-host",
   "instance-state-runtime": "instance-state-runtime",
   "instance-state-runtime-host": "instance-state-runtime-host",
+  placement: "placement",
+  "placement-host": "placement-host",
   "text-runtime": "text-runtime",
   "image-runtime": "image-runtime",
   host: "script-host",
@@ -589,6 +620,9 @@ export function createInteractivityRuntimeOverlayFiles(): CompilerOverlayFile[] 
       instanceStateRuntimeHostSource,
       "script",
     ],
+    // The trigger runtime and the room's state both ask which placement of an
+    // Item they are in.
+    [PLACEMENT_OVERLAY_PATH, placementSource, "script"],
   ];
   return entries.map(([relativePath, content, scope]) => ({
     relativePath,

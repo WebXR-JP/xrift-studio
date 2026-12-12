@@ -16,6 +16,8 @@ import {
   ANIMATION_MIXER_OVERLAY_PATH,
   INSTANCE_STATE_RUNTIME_HOST_OVERLAY_PATH,
   INSTANCE_STATE_RUNTIME_OVERLAY_PATH,
+  PLACEMENT_HOST_OVERLAY_PATH,
+  PLACEMENT_OVERLAY_PATH,
   PLAYER_RUNTIME_HOST_OVERLAY_PATH,
   PLAYER_RUNTIME_OVERLAY_PATH,
   SCENE_RUNTIME_OVERLAY_PATH,
@@ -1188,6 +1190,7 @@ function assertPublishedWorldRunsAGraphNobodyPresses(): void {
  */
 export function compileBehaviorProject(
   projectKind: "item" | "world",
+  outputMode?: "classic-jsx" | "classic-runtime",
 ): ReturnType<typeof compileVisualProject> {
   const documents = buildDocuments();
   const graphAsset = documents.assets.assets[GRAPH_ASSET_ID];
@@ -1285,7 +1288,10 @@ export function compileBehaviorProject(
       assets,
       scriptSources: { [scriptAssetId]: scriptSource },
     },
-    { generatedAt: "2026-12-12T00:00:00.000Z" },
+    {
+      generatedAt: "2026-12-12T00:00:00.000Z",
+      ...(outputMode ? { outputMode } : {}),
+    },
   );
 }
 
@@ -1371,6 +1377,87 @@ function assertPublishedItemKeepsItsBehaviorToItself(): void {
     !item!.includes("xriftScriptScope"),
     "an Item still marks a search root outside the one it starts from",
   );
+  // An Item placed twice is this code twice. Its button is rendered as one
+  // placement's own, so a press reaches that placement's graph and no other;
+  // the trigger runtime and the room's state ask the same module which
+  // placement they are in. A World is not placed and keeps its button as it is.
+  assert(
+    item!.includes(
+      'import { XriftInteractable as UnplacedInteractable } from "./xrift-studio/interactable";',
+    ) &&
+      item!.includes('import { withXriftPlacement } from "./xrift-studio/placement";') &&
+      item!.includes(
+        'const Interactable = withXriftPlacement(UnplacedInteractable, "id");',
+      ) &&
+      item!.includes('onInteract={() => emitXriftInteraction("entity_button")}'),
+    "an Item's Interactable is not rendered as its own placement",
+  );
+  assert(
+    itemResult.overlayFiles.some(
+      (file) => file.relativePath === PLACEMENT_OVERLAY_PATH,
+    ) &&
+      worldResult.overlayFiles.some(
+        (file) => file.relativePath === PLACEMENT_OVERLAY_PATH,
+      ),
+    "the module that tells placements apart does not ship with the trigger runtime",
+  );
+  // The Item's root says which placement it is, from outside the root its
+  // graphs start from, so the trigger runtime and the room's state both hear it.
+  const placed = item!.indexOf("<XriftPlacement>");
+  assert(
+    item!.includes(
+      'import { XriftPlacement } from "./xrift-studio/placement-host";',
+    ) &&
+      placed >= 0 &&
+      placed < opened &&
+      item!.indexOf("</XriftPlacement>") > closed &&
+      itemResult.overlayFiles.some(
+        (file) => file.relativePath === PLACEMENT_HOST_OVERLAY_PATH,
+      ),
+    "an Item with behavior is not wrapped in the root that says which placement it is",
+  );
+  assert(
+    world!.includes(
+      'import { XriftInteractable as Interactable } from "./xrift-studio/interactable";',
+    ) &&
+      !world!.includes("withXriftPlacement") &&
+      !world!.includes("XriftPlacement") &&
+      !worldResult.overlayFiles.some(
+        (file) => file.relativePath === PLACEMENT_HOST_OVERLAY_PATH,
+      ),
+    "a World's Interactable is rendered as a placement, which a World is not",
+  );
+  // The Item's graph still asks for the sky. Its own Play has a Scene to change,
+  // so the review before publishing is where the author learns the placed Item
+  // will not — from the browser, which publishes Runtime JSON, as from the
+  // desktop. A World's graph is asking for its own sky and is told nothing.
+  const sceneActionWarning = "interaction-trigger-scene-action-in-item";
+  for (const [channel, result] of [
+    ["desktop", itemResult],
+    ["browser", compileBehaviorProject("item", "classic-runtime")],
+  ] as const) {
+    const warnings = result.diagnostics.filter(
+      (diagnostic) => diagnostic.code === sceneActionWarning,
+    );
+    assert(
+      warnings.length === 1 &&
+        warnings[0].severity === "warning" &&
+        warnings[0].entityId === "entity_button" &&
+        warnings[0].assetId === GRAPH_ASSET_ID,
+      `the ${channel} review does not say an Item's Scene action stops at publish: ${JSON.stringify(result.diagnostics)}`,
+    );
+  }
+  for (const result of [
+    worldResult,
+    compileBehaviorProject("world", "classic-runtime"),
+  ]) {
+    assert(
+      !result.diagnostics.some(
+        (diagnostic) => diagnostic.code === sceneActionWarning,
+      ),
+      "a World is warned about changing its own Scene",
+    );
+  }
 }
 
 function assertPublishedWorldRunsTheTrigger(): void {

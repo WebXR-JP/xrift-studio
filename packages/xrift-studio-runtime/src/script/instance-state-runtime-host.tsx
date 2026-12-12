@@ -11,6 +11,12 @@
  * local Map, so a shared action behaves like a local one. That is honest rather
  * than fake: the same send and the same receive run, and the room is simply a
  * room of one.
+ *
+ * The room's state is one map for the world and everything placed in it. An
+ * Item placed twice runs the same graph over the same Entity ids, so each
+ * placement keeps its values under its own id: a lamp switched on in one is
+ * not switched on in the other. A graph never sees that id. It sends and hears
+ * the same names it always has.
  */
 import { useEffect, useMemo, useRef } from "react";
 import { useInstanceStateContext } from "@xrift/world-components";
@@ -19,6 +25,7 @@ import {
   type XriftInstanceStateRuntimeBridge,
   type XriftSharedActionPayload,
 } from "./instance-state-runtime.js";
+import { useXriftPlacementId, xriftPlacedId } from "./placement.js";
 import { useXriftRuntimeScope } from "./scene-runtime.js";
 
 /** Only the ids this runtime owns, so an unrelated world state is left alone. */
@@ -30,6 +37,22 @@ function isSharedActionPayload(
   return typeof value === "object" && value !== null && "value" in value;
 }
 
+/**
+ * The name a graph knows a value by, from the key the room keeps it under.
+ *
+ * `null` for a key that is not this placement's shared action: the world's own
+ * state, another Item's, or another placement of this one.
+ */
+function sharedActionStateId(
+  placementId: string | null,
+  roomKey: string,
+): string | null {
+  const own = xriftPlacedId(placementId, "");
+  if (!roomKey.startsWith(own)) return null;
+  const stateId = roomKey.slice(own.length);
+  return stateId.startsWith(SHARED_ACTION_PREFIX) ? stateId : null;
+}
+
 export function XriftInstanceStateRuntime({
   enabled = true,
 }: {
@@ -37,6 +60,7 @@ export function XriftInstanceStateRuntime({
 }) {
   // The same object a graph starts its search from, so the two always meet.
   const scene = useXriftRuntimeScope();
+  const placementId = useXriftPlacementId();
   const { states, sendState } = useInstanceStateContext();
   const listeners = useRef(
     new Set<(stateId: string, payload: XriftSharedActionPayload) => void>(),
@@ -47,12 +71,13 @@ export function XriftInstanceStateRuntime({
   const bridge = useMemo<XriftInstanceStateRuntimeBridge>(
     () => ({
       send(stateId, payload) {
-        sendState(stateId, payload);
+        sendState(xriftPlacedId(placementId, stateId), payload);
       },
       entries() {
         const collected: Array<readonly [string, XriftSharedActionPayload]> = [];
-        for (const [stateId, payload] of states) {
-          if (!stateId.startsWith(SHARED_ACTION_PREFIX)) continue;
+        for (const [roomKey, payload] of states) {
+          const stateId = sharedActionStateId(placementId, roomKey);
+          if (stateId === null) continue;
           if (!isSharedActionPayload(payload)) continue;
           collected.push([stateId, payload]);
         }
@@ -65,7 +90,7 @@ export function XriftInstanceStateRuntime({
         };
       },
     }),
-    [sendState, states],
+    [placementId, sendState, states],
   );
 
   useEffect(() => {
@@ -82,15 +107,16 @@ export function XriftInstanceStateRuntime({
   // that arrived unchanged - a re-render, a reconnect - stop being an event.
   useEffect(() => {
     if (!enabled) return;
-    for (const [stateId, payload] of states) {
-      if (!stateId.startsWith(SHARED_ACTION_PREFIX)) continue;
+    for (const [roomKey, payload] of states) {
+      const stateId = sharedActionStateId(placementId, roomKey);
+      if (stateId === null) continue;
       if (!isSharedActionPayload(payload)) continue;
       const encoded = JSON.stringify(payload);
       if (seen.current.get(stateId) === encoded) continue;
       seen.current.set(stateId, encoded);
       for (const listener of [...listeners.current]) listener(stateId, payload);
     }
-  }, [enabled, states]);
+  }, [enabled, placementId, states]);
 
   return null;
 }
