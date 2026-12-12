@@ -1,4 +1,4 @@
-import { importShared } from '../../../__federation_fn_import-DoFQjxz0.js';
+import { importShared } from '../../../__federation_fn_import-D_86DF1j.js';
 
 const {BufferAttribute,BufferGeometry,Color,ColorManagement,FileLoader,Loader,LinearSRGBColorSpace,SRGBColorSpace,InterleavedBuffer,InterleavedBufferAttribute,LoaderUtils} = await importShared('three');
 

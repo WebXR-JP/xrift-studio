@@ -6,11 +6,16 @@ export function createWorldPlaySeatStore() {
   const listeners = new Set<() => void>();
   let occupied: string | null = null;
   let player: ((entry: SeatEntry | null) => boolean) | null = null;
+  // `useLeaveSeat()` only asks. Putting the body back on its feet is the
+  // player's work, so the request waits for PhysicsPlayer to take it on its
+  // next frame, as it does in the official dev store.
+  let leaveRequested = false;
   const notify = () => listeners.forEach((listener) => listener());
   const leave = () => {
     if (occupied === null) return;
     player?.(null);
     occupied = null;
+    leaveRequested = false;
     notify();
   };
   const contextValue: SeatContextValue = {
@@ -40,6 +45,9 @@ export function createWorldPlaySeatStore() {
     registerVehicle() {},
     unregisterVehicle() {},
     getRemoteVehiclePose: () => null,
+    leaveSeat() {
+      if (occupied !== null) leaveRequested = true;
+    },
   };
   return {
     contextValue,
@@ -50,6 +58,12 @@ export function createWorldPlaySeatStore() {
     subscribeOccupancy: contextValue.subscribeOccupancy,
     sit: contextValue.sit,
     standUp: leave,
+    // PhysicsPlayer 0.77+ asks every seated frame whether `useLeaveSeat()` was called.
+    consumeLeaveRequest() {
+      const requested = leaveRequested;
+      leaveRequested = false;
+      return requested;
+    },
     leave,
     getEntry: () => occupied === null ? null : seats.get(occupied) ?? null,
     bindPlayer(handler: (entry: SeatEntry | null) => boolean) {

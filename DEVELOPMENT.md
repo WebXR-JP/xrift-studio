@@ -150,18 +150,30 @@ src-tauri/                 Rust バックエンド（Tauri v2）
 
 ### 同梱する制作ツールのバージョン
 
-初回セットアップで導入するバージョンは `src-tauri/src/runtime_installation.rs` で管理しています。現在の基準は Node.js **24.21.0** と `@xrift/cli` **0.26.0** です。初回導入時にこれらをインストールし、古いバージョンが入っている場合はセットアップ画面から更新します（推奨版以上の安定版が入っている場合はそのまま維持します）。Node.js の保存先はバージョンごとに分かれますが、CLI・ログイン情報・作品フォルダーはそのまま引き継がれます。
+初回セットアップで導入するバージョンは `src-tauri/src/runtime_installation.rs` で管理しています。現在の基準は Node.js **24.21.0** と `@xrift/cli` **0.27.0** です。初回導入時にこれらをインストールし、古いバージョンが入っている場合はセットアップ画面から更新します（推奨版以上の安定版が入っている場合はそのまま維持します）。Node.js の保存先はバージョンごとに分かれますが、CLI・ログイン情報・作品フォルダーはそのまま引き継がれます。
 
 CLI はアプリ専用の Node.js から公式の `dist/index.js` を直接呼び出します。ログインシェルによる `PATH` やホームディレクトリの書き換えを避けるため `sh -c` を経由します。セットアップと更新は同時実行できないよう排他制御し、完了表示の前に `--version` で起動できることを確認しています。
 
 Studio は公式ワールドテンプレートと同じ SDK **0.2.1** を使います。ワールド公開時は、ビルド成果物の `<Item itemId>` と `xrift.json` の `world.items` を CLI が照合します。SDK 経由の公開でも `xrift.json` にある Item ID を公開オプションへ引き継ぎ、プロジェクトルートで実行してタイトルと除外設定を渡します。`check world --build` / `check item --build` ではビルドが走らないため、種類を自動判定する **`check --build`** を使っています。コンパイラや公開用ランタイムシェルの生成では、想定構成に合う公式テンプレートを明示指定します。
 
-Item 配置には `@xrift/world-components` **0.74.0** の公式 `Item` を使います（2026-12-04 に [components のソース](https://github.com/WebXR-JP/xrift-world-components/tree/1d3fa87c9f3dcf708589ef89be57dc34c0b521b2) と [world-template のソース](https://github.com/WebXR-JP/xrift-world-template/tree/a968f2482c0c6ad9a7eda14b2d0915ad765c1dce) を確認済み）。配置ごとの固定 `placementId`、`world.items` 宣言、`remoteEntry.js` の `./Item` 公開、公式の共有依存ラベルを維持し、生成する Vite 設定には SDK 0.2.1 の `xriftDev()` を含めます。Studio の編集・Play 用ローダーはネイティブ側で認証を処理して配信 URL のみを返し、公開先のワールドでは XRift 本体の `ItemLoader` を使います。
+Item 配置には `@xrift/world-components` **0.77.1** の公式 `Item` を使います（2026-12-12 に [components のソース](https://github.com/WebXR-JP/xrift-world-components/tree/1ce33b79eece3b89b398fb2013bf88f0b2e555f6) と [world-template のソース](https://github.com/WebXR-JP/xrift-world-template/tree/b5412206e112dbc2db3a611a0321e83685251b5f) を確認済み）。配置ごとの固定 `placementId`、`world.items` 宣言、`remoteEntry.js` の `./Item` 公開、公式の共有依存ラベルを維持し、生成する Vite 設定には SDK 0.2.1 の `xriftDev()` を含めます。Studio の編集・Play 用ローダーはネイティブ側で認証を処理して配信 URL のみを返し、公開先のワールドでは XRift 本体の `ItemLoader` を使います。
 
 Classic プロジェクトでは、`npm run dev:vr` で公式テンプレートの HTTPS プレビューを起動できます。`npm run build` は公開用のワールドやアイテムを生成します。開発専用の VR エミュレーターは公開物に含めず、`npm run preview` を実行したときにプレビュー用のファイルを別に生成します。
 
 公式 Components を更新するときは、エディター・Play・コンパイラ・公開用ランタイムシェル・runtime パッケージのバージョンをすべてそろえ、`scripts/check-world-components-alignment.mjs` と `pnpm runtime:shell:check` で整合を確認してください。
 
+World Play は公式 `DevEnvironment` が使っているプレイヤー部品を `@xrift/world-components/dist/...` のパスで直接読み込みます。0.75.0 以降のパッケージは `exports` で入口を `.` と `./dev` に限定しているため、`patches/@xrift__world-components@<バージョン>.patch` で `./dist/*` を 1 行追加しています（コードは変更しません）。パッチは対象バージョンに固定されるので、バージョンを上げるときは次の手順で作り直してください。
+
+1. `pnpm patch @xrift/world-components@<新しいバージョン>` を実行します。
+2. 表示されたフォルダーの `package.json` の `exports` に、旧パッチと同じ `./dist/*` の項目を追加します。
+3. `pnpm patch-commit <表示されたフォルダー>` を実行します。`pnpm-workspace.yaml` の `patchedDependencies` に残った旧バージョンの行と、古いパッチファイルは削除します。
+
+パッチが当たっていないと、`scripts/check-world-components-alignment.mjs` が読み込めない部品を一覧にして失敗します。
+
+公式の world テンプレートは 0.75.0 以降の `@xrift/world-components/dev` を前提にしています。これより古いバージョンのままでは、公開用ランタイムシェルの生成がテンプレートの型チェックで失敗します。
+
+- `Seat` の `onControlInput` が受け取る `SeatControlInput` には、0.77.0 から `buttons`（`primary`・`secondary`）が加わりました。`useLeaveSeat()` で座席から降りる要求も出せます。World Play の座席ストアはこの要求を受け取り、公式の `PhysicsPlayer` が次のフレームで降ろします。
+- 0.76.0 で `useWorldAudio()` が加わり、XRift の「ワールドの音量」はこの出口につないだ音に適用されます。Studio の Audio Source は three の `AudioListener` から直接出力しており、この出口にはまだつないでいません。
 - `Mirror` は画面に映る大きさに応じて反射の解像度を調整します。`lodDistance` を指定すると、その距離を超えたときにも擬似ミラーに切り替わります。旧版の `reflectionInterval` は 0.74.0 の公式 API から削除されました。
 - `EntryLogBoard` の `formatTimestamp` は 0.54.0 以降、epoch ミリ秒の数値を受け取ります。自作の表示処理で `Date` のメソッドを使っている場合は、先に `new Date(timestampMs)` へ変換してください。旧形式の文字列で共有されている入退室履歴は公式側で表示対象外となるため、このアップデートで過去履歴が復元されることはありません。
 

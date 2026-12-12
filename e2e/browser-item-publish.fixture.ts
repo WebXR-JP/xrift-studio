@@ -112,6 +112,7 @@ export async function runPublishedVehicleWorld(base: string, ids: { vehicleId: s
     registerVehicle: (id, entry) => { vehicles.set(id, entry); },
     unregisterVehicle: (id, entry) => { if (vehicles.get(id) === entry) vehicles.delete(id); },
     getRemoteVehiclePose: () => null,
+    leaveSeat: () => {},
   };
   const element = m.React.createElement;
   root.render(element(m.XRiftProvider, { baseUrl: base, seatImplementation,
@@ -136,7 +137,7 @@ export async function runPublishedVehicleWorld(base: string, ids: { vehicleId: s
   const surface = () => { const { x, y, z } = seat.getSeatSurface().position; return round([x, y, z]); };
   const pose = () => { const { x, y, z } = vehicle.getPose().position; return round([x, y, z]); };
   const before = { seat: surface(), vehicle: pose() };
-  seat.onControlInput?.({ forward: 1, right: 0 }, 0.1);
+  seat.onControlInput?.({ forward: 1, right: 0, buttons: { primary: false, secondary: false } }, 0.1);
   const after = { seat: surface(), vehicle: pose() };
   const report = { drivesVehicleId: seat.drivesVehicleId, ancestors, before, after,
     seats: [...seats.keys()], vehicles: [...vehicles.keys()] };

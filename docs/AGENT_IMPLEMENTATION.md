@@ -41,6 +41,10 @@ Studio で制作中に見えている素材と動作を、そのまま公開先�
 
 ## Component・Graph・公開物
 
+- Item は、置かれたワールドの Scene にそのまま加わる。Skybox、IBL、Fog、Ambient Light、Shadow Map、Post Processing、露出、カメラ、SpawnPoint のようにワールド全体へ効く設定は、ワールドの公開物だけが適用する。Item のシーン設定は編集画面と Play で確認するためのもので、公開した Item には含めない。
+  - Item がこれらを適用すると、置き先のワールドの見た目と描画ループを書き換えてしまう。ブラウザ公開のワールドでは公式 `Item` を Entity の下へ `createPortal` で取り付けるため、Item の中で `useThree().scene` が返すのは `Scene` ではなくその Entity になる。`scene.environmentRotation` のような `Scene` 専用の値を読むと例外になり、ワールドごと読み込めなくなる。
+  - シーン設定に項目を追加するときは、ブラウザ公開（`XriftRuntimeScene` の `ownsWorldSettings`）とデスクトップ公開（`compile.ts` の `renderSceneEnvironment`）の両方で、Item に出力しないことを確認する。`e2e/world-studio-item.spec.ts` と `compiler/fixture.ts` の `assertItemLeavesWorldSettingsBehind` がこの条件を検査している。
+  - ブラウザ公開のワールドは、配置した Item を 1 件ずつエラー境界で囲む。表示できない Item があってもワールドは表示を続け、原因は Console に出す。
 - シーン設定画面に項目を追加したら、同じ作業でビューアーごとの実行時変更を許可するか決める。
   - ポストエフェクト、フォグ、環境光、Skybox、露出、視野角など見た目に関わる項目は、`packages/xrift-studio-runtime/src/script/scene-runtime.tsx` のブリッジに上書き口を追加し、Interactivity Graph の `scene` ターゲットと `ctx.viewer` の両方から書き込めるようにする。
   - シーン設定は全ビューアー共通のため、個別に上書きできなければ、処理の重い端末だけを除外できず全体の品質を下げることになる。書き込みは常にクライアントローカルとし、他のビューアーへは同期しない。Stop と再入室で元のシーン設定へ戻す。

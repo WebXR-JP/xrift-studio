@@ -1,11 +1,11 @@
-import { importShared } from './__federation_fn_import-DoFQjxz0.js';
-import { ae as HDRLoader, af as EXRLoader, ag as InteractivityEngine, ah as INTERACTIVITY_EXECUTED_OPERATIONS, ai as INTERACTIVITY_VALUE_OPERATIONS, aj as XRIFT_PLAYER_RUNTIME_USER_DATA_KEY, ak as XRIFT_INSTANCE_STATE_RUNTIME_USER_DATA_KEY, y as XriftShadowMapSettings, al as createXriftAnimationRuntimeBridge, am as XRIFT_ANIMATION_RUNTIME_USER_DATA_KEY, w as XriftScriptParticleEmitter, s as XriftAudioSource, t as XriftInteractionTriggerRuntime, an as XriftSceneRuntime, x as XriftScriptRoot, $ as isCompiledScript, a7 as resolveXriftGrabSources, u as XriftScriptHost, P as emitXriftInteraction, O as emitXriftGrabHold } from './interaction-trigger-runtime-CZYUphQw.js';
-import { X as XriftInteractable } from './interactable-6MYRqISZ.js';
+import { importShared } from './__federation_fn_import-D_86DF1j.js';
+import { ae as HDRLoader, af as EXRLoader, ag as InteractivityEngine, ah as INTERACTIVITY_EXECUTED_OPERATIONS, ai as INTERACTIVITY_VALUE_OPERATIONS, aj as XRIFT_PLAYER_RUNTIME_USER_DATA_KEY, ak as XRIFT_INSTANCE_STATE_RUNTIME_USER_DATA_KEY, y as XriftShadowMapSettings, al as createXriftAnimationRuntimeBridge, am as XRIFT_ANIMATION_RUNTIME_USER_DATA_KEY, w as XriftScriptParticleEmitter, s as XriftAudioSource, t as XriftInteractionTriggerRuntime, an as XriftSceneRuntime, x as XriftScriptRoot, $ as isCompiledScript, a7 as resolveXriftGrabSources, u as XriftScriptHost, P as emitXriftInteraction, O as emitXriftGrabHold } from './interaction-trigger-runtime-BPQtIofL.js';
+import { X as XriftInteractable } from './interactable--FjLS0WU.js';
 import { _ as __vitePreload } from './preload-helper-Dea3Szod.js';
-import { G as GLTFLoader, c as clone } from './GLTFLoader-DYixZ5En.js';
-import { DRACOLoader } from './__federation_shared_three/addons/loaders/DRACOLoader.js-QdchcLj6.js';
-import { KTX2Loader } from './__federation_shared_three/addons/loaders/KTX2Loader.js-dV-64M-I.js';
-import { T as Text, p as preloadFont } from './troika-three-text.esm-DALX7ye4.js';
+import { G as GLTFLoader, c as clone } from './GLTFLoader-BNA0aAWo.js';
+import { DRACOLoader } from './__federation_shared_three/addons/loaders/DRACOLoader.js-Df5vNYYA.js';
+import { KTX2Loader } from './__federation_shared_three/addons/loaders/KTX2Loader.js-D0PinR9X.js';
+import { T as Text, p as preloadFont } from './troika-three-text.esm-CsBA-e5Y.js';
 
 /**
  * Coordinates this far below the mesh's own size are float noise, not shape.
@@ -211,7 +211,7 @@ const {Fragment:_Fragment$1,jsx:_jsx$2,jsxs:_jsxs$1} = await importShared('react
 
 const {createPortal: createPortal$1} = await importShared('@react-three/fiber');
 
-const {Component,createContext,useCallback,useContext,useEffect: useEffect$5,useLayoutEffect: useLayoutEffect$2,useMemo: useMemo$4,useRef: useRef$4,useState: useState$1} = await importShared('react');
+const {Component: Component$1,createContext,useCallback,useContext,useEffect: useEffect$5,useLayoutEffect: useLayoutEffect$2,useMemo: useMemo$4,useRef: useRef$4,useState: useState$1} = await importShared('react');
 
 const {BallCollider,ConvexHullCollider,CuboidCollider: CuboidCollider$1,TrimeshCollider,useRapier} = await importShared('@react-three/rapier');
 const XriftColliderLoadContext = createContext(null);
@@ -232,7 +232,7 @@ function isXriftEngineTrap(error) {
  * A trap is not a refusal. Passing it on shows the failure instead of a world
  * that looks loaded and cannot be walked.
  */
-class XriftMeshColliderBoundary extends Component {
+class XriftMeshColliderBoundary extends Component$1 {
     constructor() {
         super(...arguments);
         this.state = { refused: undefined };
@@ -372,6 +372,33 @@ function XRiftStudioMeshColliders({ type, children, ...surface }) {
         ? _jsx$2(XriftCommittedMeshColliders, { projection: projection, type: type, surface: surface, report: report }, projection.revision)
         : null;
     return (_jsxs$1("group", { userData: { r3RapierType: "MeshCollider" }, children: [_jsx$2("group", { ref: source, children: children }), projection.body ? createPortal$1(colliders, projection.body) : colliders] }));
+}
+
+const {Component} = await importShared('react');
+
+/**
+ * Keeps a placed Item's failure to that Item.
+ *
+ * An Item is somebody else's code, loaded after the world is already drawn.
+ * XRift draws a world inside one error boundary, so an Item that threw took the
+ * whole world with it: the visitor was told the world could not be loaded when
+ * one object in it could not. The Item is left out and reported. Nothing is
+ * drawn in its place, because a stand-in would say the Item had loaded.
+ */
+class XriftPlacedItemBoundary extends Component {
+    constructor() {
+        super(...arguments);
+        this.state = { failed: false };
+    }
+    static getDerivedStateFromError() {
+        return { failed: true };
+    }
+    componentDidCatch(error) {
+        console.error(`[XRift Studio] アイテム（${this.props.itemId}）を表示できませんでした。`, error);
+    }
+    render() {
+        return this.state.failed ? null : this.props.children;
+    }
 }
 
 const {Audio,PositionalAudio} = await importShared('three');
@@ -14616,7 +14643,7 @@ class XriftThreeLoader {
     const dracoLoader = new DRACOLoader(this.manager).setDecoderPath(dracoDecoderPath);
     loader.setDRACOLoader(dracoLoader);
     if (asset.openBrush?.renderer === "three-icosa") {
-      const { createOpenBrushMaterialExtension } = await __vitePreload(async () => { const { createOpenBrushMaterialExtension } = await import('./material-extension-DmVo13iB.js');return { createOpenBrushMaterialExtension }},true              ?[]:void 0);
+      const { createOpenBrushMaterialExtension } = await __vitePreload(async () => { const { createOpenBrushMaterialExtension } = await import('./material-extension-DHWz2ses.js');return { createOpenBrushMaterialExtension }},true              ?[]:void 0);
       loader.register((parser) => createOpenBrushMaterialExtension(parser, asset.openBrush.brushBaseUrl));
     }
     let gltf;
@@ -15922,7 +15949,15 @@ function XriftRuntimeScene({ manifest, assetBaseUrl, fallback = null, onLoad, on
     }, [result, scripts]);
     if (!result)
         return fallback;
-    const content = (_jsxs(_Fragment, { children: [_jsx("primitive", { object: result.root }), _jsx(XriftModelInstancing, { root: result.root, entityKey: "xriftStudioEntityId", entityIds: result.manifest.scenes[result.manifest.entryScene]?.modelInstancingEntityIds ?? EMPTY_INSTANCING_ENTITIES }), _jsx(XriftRuntimeSceneEnvironment, { result: result }), _jsx(XriftShadowMapSettings, { type: runtimeShadowMapType(result.manifest.scenes[result.manifest.entryScene]?.settings) }), _jsx(XriftRuntimeOfficialComponentAdapters, { result: result }), _jsx(XriftRuntimeMeshVisibility, { result: result }), _jsx(XriftRuntimePostprocessing, { result: result }), _jsx(XriftRuntimeVegetationWind, { result: result }), _jsx(XriftRuntimeAnimations, { result: result }), _jsx(XriftRuntimeTimeUniforms, { result: result }), _jsx(XriftRuntimeSpawnPointAdapter, { result: result }), _jsx(XriftRuntimeParticleAdapters, { result: result }), _jsx(XriftRuntimeAudioAdapters, { result: result }), _jsx(XriftRuntimeInteractionTriggers, { result: result }), _jsx(XriftRuntimeWrappersAndScripts, { result: result, modules: scripts })] }));
+    // An Item is placed in somebody else's world, next to that world's own
+    // content. The Scene settings it was authored under stay behind: fog, the
+    // sky and its lighting, the ambient light, the camera, the shadow map, tone
+    // mapping with the compositor, and the spawn point all belong to the world.
+    // Mounting them rewrote that world for everyone in it and took its render
+    // loop, and inside a world whose Item sits under an Entity the scene they
+    // reached for was that Entity, which is not a Scene to read settings from.
+    const ownsWorldSettings = expectedKind === "world";
+    const content = (_jsxs(_Fragment, { children: [_jsx("primitive", { object: result.root }), _jsx(XriftModelInstancing, { root: result.root, entityKey: "xriftStudioEntityId", entityIds: result.manifest.scenes[result.manifest.entryScene]?.modelInstancingEntityIds ?? EMPTY_INSTANCING_ENTITIES }), ownsWorldSettings ? _jsx(XriftRuntimeSceneEnvironment, { result: result }) : null, ownsWorldSettings ? _jsx(XriftShadowMapSettings, { type: runtimeShadowMapType(result.manifest.scenes[result.manifest.entryScene]?.settings) }) : null, _jsx(XriftRuntimeOfficialComponentAdapters, { result: result }), _jsx(XriftRuntimeMeshVisibility, { result: result }), ownsWorldSettings ? _jsx(XriftRuntimePostprocessing, { result: result }) : null, _jsx(XriftRuntimeVegetationWind, { result: result }), _jsx(XriftRuntimeAnimations, { result: result }), _jsx(XriftRuntimeTimeUniforms, { result: result }), ownsWorldSettings ? _jsx(XriftRuntimeSpawnPointAdapter, { result: result }) : null, _jsx(XriftRuntimeParticleAdapters, { result: result }), _jsx(XriftRuntimeAudioAdapters, { result: result }), _jsx(XriftRuntimeInteractionTriggers, { result: result }), _jsx(XriftRuntimeWrappersAndScripts, { result: result, modules: scripts })] }));
     if (!physicsEnabled)
         return content;
     const physicsContent = (_jsxs(_Fragment, { children: [content, _jsx(XriftRuntimePhysicsBodies, { result: result, dynamicBodies: dynamicBodies })] }));
@@ -16417,7 +16452,10 @@ function XriftRuntimeOfficialLeaves({ components, }) {
             const properties = component.properties;
             switch (component.schemaId) {
                 case "xrift.item":
-                    return _jsx(Item, { ...properties }, component.id);
+                    {
+                        const itemProps = properties;
+                        return (_jsx(XriftPlacedItemBoundary, { itemId: String(itemProps.itemId), children: _jsx(Item, { ...itemProps }) }, `${component.id}:${String(itemProps.itemId)}`));
+                    }
                 case "xrift.video-screen":
                     return (_jsx(VideoScreen, { ...properties }, component.id));
                 case "xrift.video-player":

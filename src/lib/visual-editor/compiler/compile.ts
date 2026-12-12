@@ -2177,13 +2177,20 @@ function renderSceneEnvironment(
   context: CompileContext,
 ): string[] {
   const content: string[] = [];
-  if (sceneUsesLightRuntime(context.scene)) {
+  // An Item is placed in somebody else's world, next to that world's own
+  // content. The Scene settings it was authored under stay behind: the shadow
+  // map, the ambient light, tone mapping with the compositor, the sky with its
+  // lighting, and fog all belong to the world. Emitting them rewrote that world
+  // for everyone in it the moment the Item appeared. What an Item's own graph
+  // or Script asks for while it runs is the Item's behavior and stays below.
+  const ownsWorldSettings = context.projectKind === "world";
+  if (ownsWorldSettings && sceneUsesLightRuntime(context.scene)) {
     context.extraImports.add('import { XriftShadowMapSettings } from "./xrift-studio/light-runtime";');
     content.push(`<XriftShadowMapSettings type=${JSON.stringify(settings.shadowMapType)} />`);
   }
   // Only when the Scene asks for it: a flat fill lifts every surface with no
   // direction, which is what made an unlit floor read as its own colour.
-  if (settings.ambient.enabled) {
+  if (ownsWorldSettings && settings.ambient.enabled) {
     content.push(
       `<ambientLight color={${JSON.stringify(settings.ambient.color)}} intensity={${formatNumber(settings.ambient.intensity)}} />`,
     );
@@ -2198,12 +2205,14 @@ function renderSceneEnvironment(
     context.scene,
     context.assets,
   );
-  if (settings.postprocessing.enabled || behaviorNeedsSceneRuntime) {
+  // Neither branch is an Item's: the world's compositor draws the frame, and
+  // the world's tone mapping grades it.
+  if (ownsWorldSettings && (settings.postprocessing.enabled || behaviorNeedsSceneRuntime)) {
     registerScenePostprocessingSupport(context);
     content.push(
       `<ScenePostprocessing settings={${JSON.stringify(settings.postprocessing)}} />`,
     );
-  } else {
+  } else if (ownsWorldSettings) {
     // The compositor is off, but its colour handling is not: dropping ACES and
     // the exposure would shift every material in the scene. Only the passes go
     // away, so a world that never asked for bloom or AO stops paying for an HDR
@@ -2256,6 +2265,10 @@ function renderSceneEnvironment(
       `<XRiftStudioWind settings={${JSON.stringify(settings.vegetation)} } targets={${JSON.stringify(vegetationTargets)} } />`,
     );
   }
+
+  // The sky, image-based lighting and fog are all that is left, and none of
+  // them is an Item's.
+  if (!ownsWorldSettings) return content;
 
   const skyShader = resolveSkyShaderMaterial(
     context.assets,

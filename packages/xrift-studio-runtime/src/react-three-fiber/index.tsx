@@ -1,4 +1,5 @@
 import { XRiftStudioMeshColliders } from "../mesh-colliders.js";
+import { XriftPlacedItemBoundary } from "../placed-item-boundary.js";
 import { installPositionalAudioCleanup } from "../positional-audio-cleanup.js";
 import { createSceneRenderTarget } from "../scene/postprocessing.js";
 import { resolveXriftRuntimePhysicsMode, type XriftRuntimePhysicsSetting } from "../physics-mode.js";
@@ -234,19 +235,27 @@ function XriftRuntimeScene({
     if (result) prepareRuntimeWrapperVisualRoots(result, scripts);
   }, [result, scripts]);
   if (!result) return fallback;
+  // An Item is placed in somebody else's world, next to that world's own
+  // content. The Scene settings it was authored under stay behind: fog, the
+  // sky and its lighting, the ambient light, the camera, the shadow map, tone
+  // mapping with the compositor, and the spawn point all belong to the world.
+  // Mounting them rewrote that world for everyone in it and took its render
+  // loop, and inside a world whose Item sits under an Entity the scene they
+  // reached for was that Entity, which is not a Scene to read settings from.
+  const ownsWorldSettings = expectedKind === "world";
   const content = (
     <>
       <primitive object={result.root} />
       <XriftModelInstancing root={result.root} entityKey="xriftStudioEntityId" entityIds={result.manifest.scenes[result.manifest.entryScene]?.modelInstancingEntityIds ?? EMPTY_INSTANCING_ENTITIES} />
-      <XriftRuntimeSceneEnvironment result={result} />
-      <XriftShadowMapSettings type={runtimeShadowMapType(result.manifest.scenes[result.manifest.entryScene]?.settings)} />
+      {ownsWorldSettings ? <XriftRuntimeSceneEnvironment result={result} /> : null}
+      {ownsWorldSettings ? <XriftShadowMapSettings type={runtimeShadowMapType(result.manifest.scenes[result.manifest.entryScene]?.settings)} /> : null}
       <XriftRuntimeOfficialComponentAdapters result={result} />
       <XriftRuntimeMeshVisibility result={result} />
-      <XriftRuntimePostprocessing result={result} />
+      {ownsWorldSettings ? <XriftRuntimePostprocessing result={result} /> : null}
       <XriftRuntimeVegetationWind result={result} />
       <XriftRuntimeAnimations result={result} />
       <XriftRuntimeTimeUniforms result={result} />
-      <XriftRuntimeSpawnPointAdapter result={result} />
+      {ownsWorldSettings ? <XriftRuntimeSpawnPointAdapter result={result} /> : null}
       <XriftRuntimeParticleAdapters result={result} />
       <XriftRuntimeAudioAdapters result={result} />
       <XriftRuntimeInteractionTriggers result={result} />
@@ -948,8 +957,17 @@ function XriftRuntimeOfficialLeaves({
       {components.map((component) => {
         const properties = component.properties;
         switch (component.schemaId) {
-          case "xrift.item":
-            return <Item key={component.id} {...(properties as unknown as ItemProps)} />;
+          case "xrift.item": {
+            const itemProps = properties as unknown as ItemProps;
+            return (
+              <XriftPlacedItemBoundary
+                key={`${component.id}:${String(itemProps.itemId)}`}
+                itemId={String(itemProps.itemId)}
+              >
+                <Item {...itemProps} />
+              </XriftPlacedItemBoundary>
+            );
+          };
           case "xrift.video-screen":
             return (
               <VideoScreen

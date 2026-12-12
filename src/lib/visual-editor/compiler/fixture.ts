@@ -4347,7 +4347,52 @@ export function runVisualCompilerFixtureAssertions(
     "Item source contract was not generated",
   );
 
+  assertItemLeavesWorldSettingsBehind(fixedTime);
   assertImportBindingsStayUnique(fixedTime);
+}
+
+/**
+ * An Item is placed in somebody else's world. The Scene settings it was made
+ * under are for looking at it in the editor, and a published Item that carried
+ * them rewrote the fog, the ambient light, the sky and the tone mapping of
+ * every world it was placed in. The same settings on a world are that world's
+ * own, so each one is first shown to reach a World and then to stay out of an
+ * Item.
+ */
+function assertItemLeavesWorldSettingsBehind(fixedTime: string): void {
+  const sourceWith = (kind: "world" | "item", compositor: boolean): string => {
+    const prototype = createPrototypeProject(kind, `fixture-world-settings-${kind}`);
+    const authored = resolveSceneSettings(prototype.scene.settings);
+    prototype.scene.settings = {
+      ...authored,
+      fog: { ...authored.fog, enabled: true },
+      ambient: { ...authored.ambient, enabled: true },
+      skybox: { ...authored.skybox, enabled: true },
+      postprocessing: { ...authored.postprocessing, enabled: compositor },
+    };
+    const compiled = compilePrototypeVisualProject(prototype, { generatedAt: fixedTime });
+    assert(compiled.canStage, `The ${kind} with every Scene setting on should be stageable`);
+    const relativePath = kind === "world" ? "src/World.tsx" : "src/Item.tsx";
+    return compiled.overlayFiles.find((file) => file.relativePath === relativePath)?.content ?? "";
+  };
+  for (const compositor of [false, true]) {
+    const markers = [
+      "<XRiftStudioSceneFog />",
+      "<ambientLight ",
+      "<XRiftStudioProjectedSkybox ",
+      compositor ? "<ScenePostprocessing " : "<XRiftStudioToneMapping />",
+    ];
+    const world = sourceWith("world", compositor);
+    const item = sourceWith("item", compositor);
+    for (const marker of markers) {
+      assert(world.includes(marker), `A World should carry its own ${marker}`);
+      assert(!item.includes(marker), `An Item must not carry ${marker} into the world it is placed in`);
+    }
+    assert(
+      !item.includes("XriftShadowMapSettings") && !item.includes("scene.environment"),
+      "An Item must not set the world's shadow map or image-based lighting",
+    );
+  }
 }
 
 /**

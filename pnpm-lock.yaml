@@ -7,6 +7,9 @@ settings:
 overrides:
   dompurify: 3.4.12
 
+patchedDependencies:
+  '@xrift/world-components@0.77.1': 17e7e91e5cefcde1f2a06cbc4fc406887e0fc706e78585eb9e0715be23bdab08
+
 importers:
 
   .:
@@ -69,14 +72,14 @@ importers:
         specifier: ^2.12.0
         version: 2.12.0
       '@xrift/code-security':
-        specifier: 0.4.0
-        version: 0.4.0
+        specifier: 0.5.0
+        version: 0.5.0
       '@xrift/sdk':
         specifier: ^0.2.1
         version: 0.2.1
       '@xrift/world-components':
-        specifier: 0.74.0
-        version: 0.74.0(@react-three/drei@10.7.8(@react-three/fiber@9.7.0(@types/react@19.2.18)(react-dom@19.2.9(react@19.2.9))(react@19.2.9)(three@0.185.1))(@types/react@19.2.18)(@types/three@0.185.1)(react-dom@19.2.9(react@19.2.9))(react@19.2.9)(three@0.185.1))(@react-three/fiber@9.7.0(@types/react@19.2.18)(react-dom@19.2.9(react@19.2.9))(react@19.2.9)(three@0.185.1))(@react-three/rapier@2.2.0(@react-three/fiber@9.7.0(@types/react@19.2.18)(react-dom@19.2.9(react@19.2.9))(react@19.2.9)(three@0.185.1))(react@19.2.9)(three@0.185.1))(@react-three/uikit@1.0.77(@react-three/fiber@9.7.0(@types/react@19.2.18)(react-dom@19.2.9(react@19.2.9))(react@19.2.9)(three@0.185.1))(@types/react@19.2.18)(react@19.2.9)(three@0.185.1)(use-sync-external-store@1.6.0(react@19.2.9)))(@types/react@19.2.18)(hls.js@1.7.3)(react-dom@19.2.9(react@19.2.9))(react@19.2.9)(three@0.185.1)(use-sync-external-store@1.6.0(react@19.2.9))
+        specifier: 0.77.1
+        version: 0.77.1(patch_hash=17e7e91e5cefcde1f2a06cbc4fc406887e0fc706e78585eb9e0715be23bdab08)(@react-three/drei@10.7.8(@react-three/fiber@9.7.0(@types/react@19.2.18)(react-dom@19.2.9(react@19.2.9))(react@19.2.9)(three@0.185.1))(@types/react@19.2.18)(@types/three@0.185.1)(react-dom@19.2.9(react@19.2.9))(react@19.2.9)(three@0.185.1))(@react-three/fiber@9.7.0(@types/react@19.2.18)(react-dom@19.2.9(react@19.2.9))(react@19.2.9)(three@0.185.1))(@react-three/rapier@2.2.0(@react-three/fiber@9.7.0(@types/react@19.2.18)(react-dom@19.2.9(react@19.2.9))(react@19.2.9)(three@0.185.1))(react@19.2.9)(three@0.185.1))(@react-three/uikit@1.0.77(@react-three/fiber@9.7.0(@types/react@19.2.18)(react-dom@19.2.9(react@19.2.9))(react@19.2.9)(three@0.185.1))(@types/react@19.2.18)(react@19.2.9)(three@0.185.1)(use-sync-external-store@1.6.0(react@19.2.9)))(@types/react@19.2.18)(hls.js@1.7.3)(react-dom@19.2.9(react@19.2.9))(react@19.2.9)(three@0.185.1)(use-sync-external-store@1.6.0(react@19.2.9))
       '@xyflow/react':
         specifier: 12.11.6
         version: 12.11.6(@types/react-dom@19.2.4(@types/react@19.2.18))(@types/react@19.2.18)(react-dom@19.2.9(react@19.2.9))(react@19.2.9)
@@ -209,8 +212,8 @@ importers:
         specifier: 0.185.1
         version: 0.185.1
       '@xrift/world-components':
-        specifier: 0.74.0
-        version: 0.74.0(@react-three/drei@10.7.8(@react-three/fiber@9.7.0(@types/react@19.2.18)(react-dom@19.2.9(react@19.2.9))(react@19.2.9)(three@0.185.1))(@types/react@19.2.18)(@types/three@0.185.1)(react-dom@19.2.9(react@19.2.9))(react@19.2.9)(three@0.185.1))(@react-three/fiber@9.7.0(@types/react@19.2.18)(react-dom@19.2.9(react@19.2.9))(react@19.2.9)(three@0.185.1))(@react-three/rapier@2.2.0(@react-three/fiber@9.7.0(@types/react@19.2.18)(react-dom@19.2.9(react@19.2.9))(react@19.2.9)(three@0.185.1))(react@19.2.9)(three@0.185.1))(@react-three/uikit@1.0.77(@react-three/fiber@9.7.0(@types/react@19.2.18)(react-dom@19.2.9(react@19.2.9))(react@19.2.9)(three@0.185.1))(@types/react@19.2.18)(react@19.2.9)(three@0.185.1)(use-sync-external-store@1.6.0(react@19.2.9)))(@types/react@19.2.18)(hls.js@1.7.3)(react-dom@19.2.9(react@19.2.9))(react@19.2.9)(three@0.185.1)(use-sync-external-store@1.6.0(react@19.2.9))
+        specifier: 0.77.1
+        version: 0.77.1(patch_hash=17e7e91e5cefcde1f2a06cbc4fc406887e0fc706e78585eb9e0715be23bdab08)(@react-three/drei@10.7.8(@react-three/fiber@9.7.0(@types/react@19.2.18)(react-dom@19.2.9(react@19.2.9))(react@19.2.9)(three@0.185.1))(@types/react@19.2.18)(@types/three@0.185.1)(react-dom@19.2.9(react@19.2.9))(react@19.2.9)(three@0.185.1))(@react-three/fiber@9.7.0(@types/react@19.2.18)(react-dom@19.2.9(react@19.2.9))(react@19.2.9)(three@0.185.1))(@react-three/rapier@2.2.0(@react-three/fiber@9.7.0(@types/react@19.2.18)(react-dom@19.2.9(react@19.2.9))(react@19.2.9)(three@0.185.1))(react@19.2.9)(three@0.185.1))(@react-three/uikit@1.0.77(@react-three/fiber@9.7.0(@types/react@19.2.18)(react-dom@19.2.9(react@19.2.9))(react@19.2.9)(three@0.185.1))(@types/react@19.2.18)(react@19.2.9)(three@0.185.1)(use-sync-external-store@1.6.0(react@19.2.9)))(@types/react@19.2.18)(hls.js@1.7.3)(react-dom@19.2.9(react@19.2.9))(react@19.2.9)(three@0.185.1)(use-sync-external-store@1.6.0(react@19.2.9))
       react:
         specifier: 19.2.9
         version: 19.2.9
@@ -1349,15 +1352,15 @@ packages:
       oxc-transform-react:
         optional: true
 
-  '@xrift/code-security@0.4.0':
-    resolution: {integrity: sha512-VmMa0AXkv+aYhNCF28+gWngcVAPtNdsMuGxUadYlJdOxz4TfGK21vARdKjzzzLgI/PYPsiZj8vXP2OkWWHdR3g==}
+  '@xrift/code-security@0.5.0':
+    resolution: {integrity: sha512-iJajxLE1kmstp5AnEdLHUjX05gQF2M8K/jnAOTRojZjJJzrMnZukJBwLM4KjK8x1MrRfo6kDKRpwsU9rwX9RLA==}
 
   '@xrift/sdk@0.2.1':
     resolution: {integrity: sha512-J6quGd7PtQQC9l8WFM2EVEJD7prFophkXVtDWftdeZKdU6La6nvHzp/l9HhMyyTzhyHGHdSzhAodkLJtKtq65Q==}
     engines: {node: '>=18.0.0'}
 
-  '@xrift/world-components@0.74.0':
-    resolution: {integrity: sha512-v6h/wzsL7p6ifmmWYOHkw4NmeGDmHwBt0wSnI1sMRq3+ETkmwMM1FHmsSAKWGjVf0buLgH7YNRDQ7x+QoKMLjA==}
+  '@xrift/world-components@0.77.1':
+    resolution: {integrity: sha512-EIX/Mbt5JT7C2Glwi2ntd6zXfNNBFlXDVPqYaA7sX80nhG/P/3tzes/l2SWww7S3jzGJZACZyq7pYkC39xN7Gg==}
     peerDependencies:
       '@react-three/drei': ^10.0.0
       '@react-three/fiber': ^9.0.0
@@ -3128,7 +3131,7 @@ snapshots:
   '@iwer/devui@2.9.2(@types/react@19.2.18)(iwer@2.9.2)(use-sync-external-store@1.6.0(react@19.2.9))':
     dependencies:
       '@pmndrs/handle': 6.6.32(@types/react@19.2.18)(react@19.2.9)
-      '@pmndrs/pointer-events': 6.6.30
+      '@pmndrs/pointer-events': 6.6.32
       iwer: 2.9.2
       lucide-react: 1.47.0(react@19.2.9)
       react: 19.2.9
@@ -3800,14 +3803,14 @@ snapshots:
       '@rolldown/pluginutils': 1.0.1
       vite: 8.3.0(@types/node@26.6.2)(jiti@2.7.0)(yaml@2.9.1)
 
-  '@xrift/code-security@0.4.0':
+  '@xrift/code-security@0.5.0':
     dependencies:
       acorn: 8.19.0
       acorn-walk: 8.3.5
 
   '@xrift/sdk@0.2.1': {}
 
-  '@xrift/world-components@0.74.0(@react-three/drei@10.7.8(@react-three/fiber@9.7.0(@types/react@19.2.18)(react-dom@19.2.9(react@19.2.9))(react@19.2.9)(three@0.185.1))(@types/react@19.2.18)(@types/three@0.185.1)(react-dom@19.2.9(react@19.2.9))(react@19.2.9)(three@0.185.1))(@react-three/fiber@9.7.0(@types/react@19.2.18)(react-dom@19.2.9(react@19.2.9))(react@19.2.9)(three@0.185.1))(@react-three/rapier@2.2.0(@react-three/fiber@9.7.0(@types/react@19.2.18)(react-dom@19.2.9(react@19.2.9))(react@19.2.9)(three@0.185.1))(react@19.2.9)(three@0.185.1))(@react-three/uikit@1.0.77(@react-three/fiber@9.7.0(@types/react@19.2.18)(react-dom@19.2.9(react@19.2.9))(react@19.2.9)(three@0.185.1))(@types/react@19.2.18)(react@19.2.9)(three@0.185.1)(use-sync-external-store@1.6.0(react@19.2.9)))(@types/react@19.2.18)(hls.js@1.7.3)(react-dom@19.2.9(react@19.2.9))(react@19.2.9)(three@0.185.1)(use-sync-external-store@1.6.0(react@19.2.9))':
+  '@xrift/world-components@0.77.1(patch_hash=17e7e91e5cefcde1f2a06cbc4fc406887e0fc706e78585eb9e0715be23bdab08)(@react-three/drei@10.7.8(@react-three/fiber@9.7.0(@types/react@19.2.18)(react-dom@19.2.9(react@19.2.9))(react@19.2.9)(three@0.185.1))(@types/react@19.2.18)(@types/three@0.185.1)(react-dom@19.2.9(react@19.2.9))(react@19.2.9)(three@0.185.1))(@react-three/fiber@9.7.0(@types/react@19.2.18)(react-dom@19.2.9(react@19.2.9))(react@19.2.9)(three@0.185.1))(@react-three/rapier@2.2.0(@react-three/fiber@9.7.0(@types/react@19.2.18)(react-dom@19.2.9(react@19.2.9))(react@19.2.9)(three@0.185.1))(react@19.2.9)(three@0.185.1))(@react-three/uikit@1.0.77(@react-three/fiber@9.7.0(@types/react@19.2.18)(react-dom@19.2.9(react@19.2.9))(react@19.2.9)(three@0.185.1))(@types/react@19.2.18)(react@19.2.9)(three@0.185.1)(use-sync-external-store@1.6.0(react@19.2.9)))(@types/react@19.2.18)(hls.js@1.7.3)(react-dom@19.2.9(react@19.2.9))(react@19.2.9)(three@0.185.1)(use-sync-external-store@1.6.0(react@19.2.9))':
     dependencies:
       '@iwer/devui': 2.9.2(@types/react@19.2.18)(iwer@2.9.2)(use-sync-external-store@1.6.0(react@19.2.9))
       '@react-three/drei': 10.7.8(@react-three/fiber@9.7.0(@types/react@19.2.18)(react-dom@19.2.9(react@19.2.9))(react@19.2.9)(three@0.185.1))(@types/react@19.2.18)(@types/three@0.185.1)(react-dom@19.2.9(react@19.2.9))(react@19.2.9)(three@0.185.1)
