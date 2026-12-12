@@ -660,6 +660,11 @@ Play は `iframe` や Worker を挟まず、アプリ本体と同一の実行領
 - ワールドでは、ワールドの Scene 全体に届く。
 - アイテムでは、アイテムの中だけに届く。`ctx.scene` はアイテムの根を返し、`ctx.graph` の通知はそのアイテムの中だけで共有する。`ctx.find` が探すのもアイテムの中だけである。`ctx.viewer` は置き先のワールドの表示を変えない。
 
+同じアイテムを 1 つのワールドに複数置いた場合の ID は、次のように扱う。
+
+- Inspector から追加した公式 Component（`Interactable`、`Grabbable`、`Seat` など）の ID と、Node Graph の「同じ部屋の全員に反映する」で共有する状態は、配置ごとに自動で分かれる。
+- Script の中で公式 Component を直接使う場合は、自動では分かれない。`useItem().id` を ID に含めて、配置ごとに別の ID にする。
+
 ## 参照
 
 - 例外範囲の定義: [ビジュアルエディター設計 4.8](./VISUAL_EDITOR_ARCHITECTURE.md#48-scripting-script-asset--script-component)

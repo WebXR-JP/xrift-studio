@@ -1,5 +1,5 @@
 import { importShared } from './__federation_fn_import-Cv31_kr6.js';
-import { ae as HDRLoader, af as EXRLoader, ag as InteractivityEngine, ah as INTERACTIVITY_EXECUTED_OPERATIONS, ai as INTERACTIVITY_VALUE_OPERATIONS, aj as useXriftRuntimeScope, ak as XRIFT_PLAYER_RUNTIME_USER_DATA_KEY, al as XRIFT_INSTANCE_STATE_RUNTIME_USER_DATA_KEY, am as XriftRuntimeScope, y as XriftShadowMapSettings, an as createXriftAnimationRuntimeBridge, ao as XRIFT_ANIMATION_RUNTIME_USER_DATA_KEY, w as XriftScriptParticleEmitter, s as XriftAudioSource, t as XriftInteractionTriggerRuntime, ap as XriftSceneRuntime, x as XriftScriptRoot, $ as isCompiledScript, a7 as resolveXriftGrabSources, u as XriftScriptHost, P as emitXriftInteraction, O as emitXriftGrabHold } from './interaction-trigger-runtime-soIxBLel.js';
+import { ae as XriftPlacementProvider, af as HDRLoader, ag as EXRLoader, ah as InteractivityEngine, ai as INTERACTIVITY_EXECUTED_OPERATIONS, aj as INTERACTIVITY_VALUE_OPERATIONS, ak as useXriftRuntimeScope, al as XRIFT_PLAYER_RUNTIME_USER_DATA_KEY, am as useXriftPlacementId, an as xriftPlacedId, ao as XRIFT_INSTANCE_STATE_RUNTIME_USER_DATA_KEY, ap as XriftRuntimeScope, y as XriftShadowMapSettings, aq as createXriftAnimationRuntimeBridge, ar as XRIFT_ANIMATION_RUNTIME_USER_DATA_KEY, w as XriftScriptParticleEmitter, s as XriftAudioSource, t as XriftInteractionTriggerRuntime, as as XriftSceneRuntime, x as XriftScriptRoot, $ as isCompiledScript, at as withXriftPlacement, a7 as resolveXriftGrabSources, u as XriftScriptHost, P as emitXriftInteraction, O as emitXriftGrabHold } from './interaction-trigger-runtime-Df5Z2B_T.js';
 import { X as XriftInteractable } from './interactable-DgWIm5Cf.js';
 import { _ as __vitePreload } from './preload-helper-Dea3Szod.js';
 import { G as GLTFLoader, c as clone } from './GLTFLoader-CrGugxCy.js';
@@ -207,7 +207,7 @@ function observeXriftColliderChildren(root, changed) {
     };
 }
 
-const {Fragment:_Fragment$1,jsx:_jsx$2,jsxs:_jsxs$1} = await importShared('react/jsx-runtime');
+const {Fragment:_Fragment$1,jsx:_jsx$3,jsxs:_jsxs$1} = await importShared('react/jsx-runtime');
 
 const {createPortal: createPortal$1} = await importShared('@react-three/fiber');
 
@@ -301,7 +301,7 @@ function XriftCommittedMeshColliders({ projection, type, surface, report }) {
         report(projection.revision, { status: "error", message: `Mesh Colliderを物理空間に登録できませんでした: ${reason}` });
         console.error("Mesh Colliderを物理空間に登録できませんでした:", error);
     }, [projection.revision, report]);
-    return _jsx$2(_Fragment$1, { children: projection.shapes.map((shape) => {
+    return _jsx$3(_Fragment$1, { children: projection.shapes.map((shape) => {
             if (refusedHulls.has(shape.key))
                 return null;
             const key = `${projection.revision}:${type}:${shape.key}`;
@@ -311,10 +311,10 @@ function XriftCommittedMeshColliders({ projection, type, surface, report }) {
                 else
                     handles.current.delete(shape.key);
             };
-            return (_jsx$2(XriftMeshColliderBoundary, { onRefused: refuse, children: type === "cuboid" ? _jsx$2(CuboidCollider$1, { ref: ref, args: shape.halfExtents, position: shape.position, quaternion: shape.quaternion, ...surface })
-                    : type === "ball" ? _jsx$2(BallCollider, { ref: ref, args: [shape.radius], position: shape.ballPosition, ...surface })
-                        : type === "hull" ? _jsx$2(ConvexHullCollider, { ref: ref, args: [shape.geometry.vertices], ...surface })
-                            : _jsx$2(TrimeshCollider, { ref: ref, args: [shape.geometry.vertices, shape.geometry.indices], ...surface }) }, key));
+            return (_jsx$3(XriftMeshColliderBoundary, { onRefused: refuse, children: type === "cuboid" ? _jsx$3(CuboidCollider$1, { ref: ref, args: shape.halfExtents, position: shape.position, quaternion: shape.quaternion, ...surface })
+                    : type === "ball" ? _jsx$3(BallCollider, { ref: ref, args: [shape.radius], position: shape.ballPosition, ...surface })
+                        : type === "hull" ? _jsx$3(ConvexHullCollider, { ref: ref, args: [shape.geometry.vertices], ...surface })
+                            : _jsx$3(TrimeshCollider, { ref: ref, args: [shape.geometry.vertices, shape.geometry.indices], ...surface }) }, key));
         }) });
 }
 /** Follow late model loads without remounting their scripts or rigid bodies. */
@@ -369,9 +369,9 @@ function XRiftStudioMeshColliders({ type, children, ...surface }) {
         return () => { active = false; revision.current += 1; stop(); };
     }, [children, type, tracker]);
     const colliders = projection.revision > 0
-        ? _jsx$2(XriftCommittedMeshColliders, { projection: projection, type: type, surface: surface, report: report }, projection.revision)
+        ? _jsx$3(XriftCommittedMeshColliders, { projection: projection, type: type, surface: surface, report: report }, projection.revision)
         : null;
-    return (_jsxs$1("group", { userData: { r3RapierType: "MeshCollider" }, children: [_jsx$2("group", { ref: source, children: children }), projection.body ? createPortal$1(colliders, projection.body) : colliders] }));
+    return (_jsxs$1("group", { userData: { r3RapierType: "MeshCollider" }, children: [_jsx$3("group", { ref: source, children: children }), projection.body ? createPortal$1(colliders, projection.body) : colliders] }));
 }
 
 const {Component} = await importShared('react');
@@ -3556,7 +3556,7 @@ function createModelInstancing(root, entityIds, entityKey) {
     };
 }
 
-const {jsx:_jsx$1} = await importShared('react/jsx-runtime');
+const {jsx:_jsx$2} = await importShared('react/jsx-runtime');
 
 const {useEffect: useEffect$3,useRef: useRef$2} = await importShared('react');
 
@@ -3582,7 +3582,31 @@ function XriftModelInstancing({ entityIds, entityKey = "xriftEntityId", root }) 
         elapsed.current = 0;
         manager.current?.update();
     });
-    return _jsx$1("group", { ref: anchor });
+    return _jsx$2("group", { ref: anchor });
+}
+
+const {jsx:_jsx$1} = await importShared('react/jsx-runtime');
+
+const {useItem} = await importShared('@xrift/world-components');
+function usePlacedItemId() {
+    // `useItem` throws outside an `ItemProvider` and the SDK exports no other way
+    // to ask. The context is read before it throws, so the hooks this component
+    // calls are the same on every render either way.
+    try {
+        return useItem().id ?? null;
+    }
+    catch {
+        return null;
+    }
+}
+/**
+ * The root of what one placement of an Item renders.
+ *
+ * In a world, and in Studio's Play, nothing was placed: the id is `null` and
+ * everything underneath behaves as it always has.
+ */
+function XriftPlacement({ children }) {
+    return (_jsx$1(XriftPlacementProvider, { value: usePlacedItemId(), children: children }));
 }
 
 const MAX_EXTRUDE_PROFILE_POINTS = 128;
@@ -15683,6 +15707,12 @@ function XriftPlayerRuntime({ enabled = true }) {
  * local Map, so a shared action behaves like a local one. That is honest rather
  * than fake: the same send and the same receive run, and the room is simply a
  * room of one.
+ *
+ * The room's state is one map for the world and everything placed in it. An
+ * Item placed twice runs the same graph over the same Entity ids, so each
+ * placement keeps its values under its own id: a lamp switched on in one is
+ * not switched on in the other. A graph never sees that id. It sends and hears
+ * the same names it always has.
  */
 const {useEffect: useEffect$1,useMemo: useMemo$1,useRef: useRef$1} = await importShared('react');
 
@@ -15692,21 +15722,36 @@ const SHARED_ACTION_PREFIX = "xrift-action:";
 function isSharedActionPayload(value) {
     return typeof value === "object" && value !== null && "value" in value;
 }
+/**
+ * The name a graph knows a value by, from the key the room keeps it under.
+ *
+ * `null` for a key that is not this placement's shared action: the world's own
+ * state, another Item's, or another placement of this one.
+ */
+function sharedActionStateId(placementId, roomKey) {
+    const own = xriftPlacedId(placementId, "");
+    if (!roomKey.startsWith(own))
+        return null;
+    const stateId = roomKey.slice(own.length);
+    return stateId.startsWith(SHARED_ACTION_PREFIX) ? stateId : null;
+}
 function XriftInstanceStateRuntime({ enabled = true, }) {
     // The same object a graph starts its search from, so the two always meet.
     const scene = useXriftRuntimeScope();
+    const placementId = useXriftPlacementId();
     const { states, sendState } = useInstanceStateContext();
     const listeners = useRef$1(new Set());
     /** What each id was last seen as, so a re-render is not replayed as a change. */
     const seen = useRef$1(new Map());
     const bridge = useMemo$1(() => ({
         send(stateId, payload) {
-            sendState(stateId, payload);
+            sendState(xriftPlacedId(placementId, stateId), payload);
         },
         entries() {
             const collected = [];
-            for (const [stateId, payload] of states) {
-                if (!stateId.startsWith(SHARED_ACTION_PREFIX))
+            for (const [roomKey, payload] of states) {
+                const stateId = sharedActionStateId(placementId, roomKey);
+                if (stateId === null)
                     continue;
                 if (!isSharedActionPayload(payload))
                     continue;
@@ -15720,7 +15765,7 @@ function XriftInstanceStateRuntime({ enabled = true, }) {
                 listeners.current.delete(listener);
             };
         },
-    }), [sendState, states]);
+    }), [placementId, sendState, states]);
     useEffect$1(() => {
         if (!enabled)
             return;
@@ -15736,8 +15781,9 @@ function XriftInstanceStateRuntime({ enabled = true, }) {
     useEffect$1(() => {
         if (!enabled)
             return;
-        for (const [stateId, payload] of states) {
-            if (!stateId.startsWith(SHARED_ACTION_PREFIX))
+        for (const [roomKey, payload] of states) {
+            const stateId = sharedActionStateId(placementId, roomKey);
+            if (stateId === null)
                 continue;
             if (!isSharedActionPayload(payload))
                 continue;
@@ -15748,7 +15794,7 @@ function XriftInstanceStateRuntime({ enabled = true, }) {
             for (const listener of [...listeners.current])
                 listener(stateId, payload);
         }
-    }, [enabled, states]);
+    }, [enabled, placementId, states]);
     return null;
 }
 
@@ -15953,7 +15999,7 @@ const {cloneElement,Fragment,useEffect,useLayoutEffect,useMemo,useRef,useState} 
 
 const {createPortal,useFrame,useThree} = await importShared('@react-three/fiber');
 
-const {EntryLogBoard,Grabbable,Item,LiveVideoPlayer,Mirror,Portal,ScreenShareDisplay,Seat,TagBoard,TextInput,Video180Sphere,VideoPlayer,VideoScreen,useSpawnPointContext} = await importShared('@xrift/world-components');
+const {EntryLogBoard:UnplacedEntryLogBoard,Grabbable:UnplacedGrabbable,Item,LiveVideoPlayer:UnplacedLiveVideoPlayer,Mirror,Portal,ScreenShareDisplay:UnplacedScreenShareDisplay,Seat:UnplacedSeat,TagBoard:UnplacedTagBoard,TextInput:UnplacedTextInput,Video180Sphere,VideoPlayer:UnplacedVideoPlayer,VideoScreen:UnplacedVideoScreen,useSpawnPointContext} = await importShared('@xrift/world-components');
 const {CuboidCollider,Physics,RigidBody} = await importShared('@react-three/rapier');
 
 const {ACESFilmicToneMapping,AmbientLight,BackSide,BoxGeometry,Color,EquirectangularReflectionMapping,AnimationMixer,Euler,Fog,Group,LoopOnce,LoopRepeat,Matrix4,Mesh,PerspectiveCamera,Object3D,Quaternion,NoToneMapping,SRGBColorSpace,ShaderMaterial,SphereGeometry,Vector2,Vector3} = await importShared('three');
@@ -16024,7 +16070,12 @@ function XriftRuntimeScene({ manifest, assetBaseUrl, fallback = null, onLoad, on
     // An Item starts from its own root, so it finds its own Entities and none
     // of the world it was placed in.
     const scopeRoot = ownsWorldSettings ? mountedScene : result.root;
-    const content = (_jsxs(XriftRuntimeScope, { root: scopeRoot, children: [_jsx("primitive", { object: result.root }), _jsx(XriftModelInstancing, { root: result.root, entityKey: "xriftStudioEntityId", entityIds: result.manifest.scenes[result.manifest.entryScene]?.modelInstancingEntityIds ?? EMPTY_INSTANCING_ENTITIES }), ownsWorldSettings ? _jsx(XriftRuntimeSceneEnvironment, { result: result }) : null, ownsWorldSettings ? _jsx(XriftShadowMapSettings, { type: runtimeShadowMapType(result.manifest.scenes[result.manifest.entryScene]?.settings) }) : null, _jsx(XriftRuntimeOfficialComponentAdapters, { result: result }), _jsx(XriftRuntimeMeshVisibility, { result: result }), ownsWorldSettings ? _jsx(XriftRuntimePostprocessing, { result: result }) : null, _jsx(XriftRuntimeVegetationWind, { result: result }), _jsx(XriftRuntimeAnimations, { result: result }), _jsx(XriftRuntimeTimeUniforms, { result: result }), ownsWorldSettings ? _jsx(XriftRuntimeSpawnPointAdapter, { result: result }) : null, _jsx(XriftRuntimeParticleAdapters, { result: result }), _jsx(XriftRuntimeAudioAdapters, { result: result }), _jsx(XriftRuntimeInteractionTriggers, { result: result, ownsWorldSettings: ownsWorldSettings }), _jsx(XriftRuntimeWrappersAndScripts, { result: result, modules: scripts, ownsWorldSettings: ownsWorldSettings })] }));
+    const scoped = (_jsxs(XriftRuntimeScope, { root: scopeRoot, children: [_jsx("primitive", { object: result.root }), _jsx(XriftModelInstancing, { root: result.root, entityKey: "xriftStudioEntityId", entityIds: result.manifest.scenes[result.manifest.entryScene]?.modelInstancingEntityIds ?? EMPTY_INSTANCING_ENTITIES }), ownsWorldSettings ? _jsx(XriftRuntimeSceneEnvironment, { result: result }) : null, ownsWorldSettings ? _jsx(XriftShadowMapSettings, { type: runtimeShadowMapType(result.manifest.scenes[result.manifest.entryScene]?.settings) }) : null, _jsx(XriftRuntimeOfficialComponentAdapters, { result: result }), _jsx(XriftRuntimeMeshVisibility, { result: result }), ownsWorldSettings ? _jsx(XriftRuntimePostprocessing, { result: result }) : null, _jsx(XriftRuntimeVegetationWind, { result: result }), _jsx(XriftRuntimeAnimations, { result: result }), _jsx(XriftRuntimeTimeUniforms, { result: result }), ownsWorldSettings ? _jsx(XriftRuntimeSpawnPointAdapter, { result: result }) : null, _jsx(XriftRuntimeParticleAdapters, { result: result }), _jsx(XriftRuntimeAudioAdapters, { result: result }), _jsx(XriftRuntimeInteractionTriggers, { result: result, ownsWorldSettings: ownsWorldSettings }), _jsx(XriftRuntimeWrappersAndScripts, { result: result, modules: scripts, ownsWorldSettings: ownsWorldSettings })] }));
+    // An Item set out twice in one world is this component twice, with the same
+    // Entity and Component ids in both. Everything underneath asks here which
+    // placement it is: the ids handed to the platform, the presses and grabs a
+    // graph hears, and the room's state. A world is not placed and gets `null`.
+    const content = _jsx(XriftPlacement, { children: scoped });
     if (!physicsEnabled)
         return content;
     const physicsContent = (_jsxs(_Fragment, { children: [content, _jsx(XriftRuntimePhysicsBodies, { result: result, dynamicBodies: dynamicBodies })] }));
@@ -16424,6 +16475,27 @@ function XriftRuntimeOfficialComponentAdapters({ result, }) {
     });
     return (_jsxs(_Fragment, { children: [targets.mirrors.map((anchor) => (_jsx(Fragment, { children: createPortal(_jsx(Mirror, { ...anchor.userData.xriftMirrorProps }), anchor) }, anchor.uuid))), targets.leaves.map((target) => (_jsx(Fragment, { children: createPortal(_jsx(XriftRuntimeOfficialLeaves, { components: target.components }), target.target) }, `leaf:${target.key}`)))] }));
 }
+/*
+ * The official Components XRift keys by an id, as one placement renders them.
+ *
+ * An Item placed twice is the same upload twice, with every authored id in
+ * both. XRift keys a grab, a seat, a screen and a board's state by those ids,
+ * so each one is given its placement's id in front, and a callback reports as
+ * that placement. A world is not placed and is rendered as it was written.
+ *
+ * The compiler builds the same list for generated code from the Component
+ * registry: every string field marked unique within the Scene.
+ */
+const Interactable = withXriftPlacement(XriftInteractable, "id");
+const Grabbable = withXriftPlacement(UnplacedGrabbable, "id");
+const Seat = withXriftPlacement(UnplacedSeat, "id");
+const TextInput = withXriftPlacement(UnplacedTextInput, "id");
+const VideoScreen = withXriftPlacement(UnplacedVideoScreen, "id");
+const VideoPlayer = withXriftPlacement(UnplacedVideoPlayer, "id");
+const LiveVideoPlayer = withXriftPlacement(UnplacedLiveVideoPlayer, "id");
+const ScreenShareDisplay = withXriftPlacement(UnplacedScreenShareDisplay, "id");
+const TagBoard = withXriftPlacement(UnplacedTagBoard, "instanceStateKey");
+const EntryLogBoard = withXriftPlacement(UnplacedEntryLogBoard, "stateNamespace");
 function XriftRuntimeOfficialWrappers({ components, entityId, grabUsage, children, }) {
     const [grabbableTransforms, setGrabbableTransforms] = useState(() => Object.fromEntries(components
         .filter((component) => component.schemaId === "xrift.grabbable")
@@ -16442,7 +16514,7 @@ function XriftRuntimeOfficialWrappers({ components, entityId, grabUsage, childre
                     : undefined,
                 enabled: booleanOr(properties.enabled, true),
             };
-            return (_jsx(XriftInteractable, { ...props, 
+            return (_jsx(Interactable, { ...props, 
                 // The press has to reach the Entity's own graphs. Without this the
                 // published world had an Interactable that registered, highlighted
                 // under the crosshair, and then did nothing - the same silence

@@ -32,19 +32,19 @@ import {
   type ThreeElements,
 } from "@react-three/fiber";
 import {
-  EntryLogBoard,
-  Grabbable,
+  EntryLogBoard as UnplacedEntryLogBoard,
+  Grabbable as UnplacedGrabbable,
   Item,
-  LiveVideoPlayer,
+  LiveVideoPlayer as UnplacedLiveVideoPlayer,
   Mirror,
   Portal,
-  ScreenShareDisplay,
-  Seat,
-  TagBoard,
-  TextInput,
+  ScreenShareDisplay as UnplacedScreenShareDisplay,
+  Seat as UnplacedSeat,
+  TagBoard as UnplacedTagBoard,
+  TextInput as UnplacedTextInput,
   Video180Sphere,
-  VideoPlayer,
-  VideoScreen,
+  VideoPlayer as UnplacedVideoPlayer,
+  VideoScreen as UnplacedVideoScreen,
   useSpawnPointContext,
   type EntryLogBoardProps,
   type GrabbableProps,
@@ -60,7 +60,9 @@ import {
   type VideoPlayerProps,
   type VideoScreenProps,
 } from "@xrift/world-components";
-import { XriftInteractable as Interactable } from "../script/interactable.js";
+import { XriftInteractable as UnplacedInteractable } from "../script/interactable.js";
+import { withXriftPlacement } from "../script/placement.js";
+import { XriftPlacement } from "../script/placement-host.js";
 import {
   CuboidCollider,
   Physics,
@@ -256,7 +258,7 @@ function XriftRuntimeScene({
   // An Item starts from its own root, so it finds its own Entities and none
   // of the world it was placed in.
   const scopeRoot = ownsWorldSettings ? mountedScene : result.root;
-  const content = (
+  const scoped = (
     <XriftRuntimeScope root={scopeRoot}>
       <primitive object={result.root} />
       <XriftModelInstancing root={result.root} entityKey="xriftStudioEntityId" entityIds={result.manifest.scenes[result.manifest.entryScene]?.modelInstancingEntityIds ?? EMPTY_INSTANCING_ENTITIES} />
@@ -275,6 +277,11 @@ function XriftRuntimeScene({
       <XriftRuntimeWrappersAndScripts result={result} modules={scripts} ownsWorldSettings={ownsWorldSettings} />
     </XriftRuntimeScope>
   );
+  // An Item set out twice in one world is this component twice, with the same
+  // Entity and Component ids in both. Everything underneath asks here which
+  // placement it is: the ids handed to the platform, the presses and grabs a
+  // graph hears, and the room's state. A world is not placed and gets `null`.
+  const content = <XriftPlacement>{scoped}</XriftPlacement>;
   if (!physicsEnabled) return content;
   const physicsContent = (
     <>
@@ -799,6 +806,28 @@ function XriftRuntimeOfficialComponentAdapters({
     </>
   );
 }
+
+/*
+ * The official Components XRift keys by an id, as one placement renders them.
+ *
+ * An Item placed twice is the same upload twice, with every authored id in
+ * both. XRift keys a grab, a seat, a screen and a board's state by those ids,
+ * so each one is given its placement's id in front, and a callback reports as
+ * that placement. A world is not placed and is rendered as it was written.
+ *
+ * The compiler builds the same list for generated code from the Component
+ * registry: every string field marked unique within the Scene.
+ */
+const Interactable = withXriftPlacement(UnplacedInteractable, "id");
+const Grabbable = withXriftPlacement(UnplacedGrabbable, "id");
+const Seat = withXriftPlacement(UnplacedSeat, "id");
+const TextInput = withXriftPlacement(UnplacedTextInput, "id");
+const VideoScreen = withXriftPlacement(UnplacedVideoScreen, "id");
+const VideoPlayer = withXriftPlacement(UnplacedVideoPlayer, "id");
+const LiveVideoPlayer = withXriftPlacement(UnplacedLiveVideoPlayer, "id");
+const ScreenShareDisplay = withXriftPlacement(UnplacedScreenShareDisplay, "id");
+const TagBoard = withXriftPlacement(UnplacedTagBoard, "instanceStateKey");
+const EntryLogBoard = withXriftPlacement(UnplacedEntryLogBoard, "stateNamespace");
 
 function XriftRuntimeOfficialWrappers({
   components,
