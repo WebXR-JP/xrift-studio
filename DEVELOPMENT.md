@@ -162,6 +162,13 @@ Classic プロジェクトでは、`npm run dev:vr` で公式テンプレート�
 
 公式 Components を更新するときは、エディター・Play・コンパイラ・公開用ランタイムシェル・runtime パッケージのバージョンをすべてそろえ、`scripts/check-world-components-alignment.mjs` と `pnpm runtime:shell:check` で整合を確認してください。
 
+three は XRift 本体と同じ r187（**0.187.0**）を使います（2026-12-12 に、XRift 本体が配信している three の `REVISION` が `187` であることを確認済み）。three を更新するときは、次の点を確認してください。
+
+- 公開用ランタイムシェルは、`GLTFLoader` やポストエフェクトなどの追加モジュールを Studio の three から取り込みます。three を更新したら、シェルも再生成します。
+- デスクトップ版の公開と Classic プロジェクトの書き出しで生成したワールドは、公式テンプレートの three（`^0.183.1`）でビルドされます。追加モジュールの挙動が変わった場合は、テンプレート側の古い挙動でも同じ結果になるかを確認します。たとえば `gltf-instance-attributes.fixture.ts` は、r185 までの `GLTFLoader` を再現したローダーでも同じ結果になることを検証しています。
+- 生成したワールドのコードには、テンプレートの three にない API を出力しません。`MeshPhysicalMaterial` の `iridescenceThicknessMinimum`・`iridescenceThicknessMaximum` は r187 で加わったため、生成コードでは従来の `iridescenceThicknessRange` を使います。
+- Node 上で実ソースを読み込んで準備する e2e（`instance-attributes`、`skinned-node-edit`、`vrm-mtoon-render`）は CI の実行対象外なので、手元で実行します。r187 では `require("three")` が ES モジュールを読み込む形に変わり、準備スクリプトが使う読み込みフック（`scripts/run-authoring-fixtures.cjs`）の修正が必要でした。
+
 World Play は公式 `DevEnvironment` が使っているプレイヤー部品を `@xrift/world-components/dist/...` のパスで直接読み込みます。0.75.0 以降のパッケージは `exports` で入口を `.` と `./dev` に限定しているため、`patches/@xrift__world-components@<バージョン>.patch` で `./dist/*` を 1 行追加しています（コードは変更しません）。パッチは対象バージョンに固定されるので、バージョンを上げるときは次の手順で作り直してください。
 
 1. `pnpm patch @xrift/world-components@<新しいバージョン>` を実行します。

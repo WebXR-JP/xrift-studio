@@ -10,6 +10,10 @@ catch { console.error("Install TypeScript or set XRIFT_TYPESCRIPT_PATH to an ins
 if (!registerHooks) { console.error("Node 22.15 or newer is required for this standalone runner."); process.exit(1); }
 const hooks = registerHooks({
   resolve(specifier, context, nextResolve) {
+    // require() takes a path, not the file URL built below, and no TypeScript
+    // source is loaded that way. Since r187 three's CommonJS entry requires its
+    // ES module by a relative path, so such a request has to reach Node as is.
+    if (context.conditions?.includes("require")) return nextResolve(specifier, context);
     if ((specifier.startsWith(".") || specifier.startsWith("/")) && context.parentURL?.startsWith("file:")) {
       const url = new URL(specifier, context.parentURL);
       const file = fileURLToPath(url);

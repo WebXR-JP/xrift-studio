@@ -87,7 +87,7 @@
     "react-markdown": "^10.1.0",
     "remark-gfm": "^4.0.1",
     "rhino3dm": "8.35.0",
-    "three": "0.185.1",
+    "three": "0.187.0",
     "three-icosa": "0.4.2-alpha.18",
     "yaml": "2.9.1"
   },
@@ -98,7 +98,7 @@
     "@types/node": "^26.6.2",
     "@types/react": "~19.2.18",
     "@types/react-dom": "~19.2.4",
-    "@types/three": "0.185.1",
+    "@types/three": "0.187.0",
     "@vitejs/plugin-react": "^6.1.1",
     "draco3d": "1.5.7",
     "fake-indexeddb": "^6.2.5",

@@ -5538,6 +5538,9 @@ function appendPhysicalMaterialProps(
 
   const iridescence = extensions.KHR_materials_iridescence;
   if (iridescence) {
+    // The generated world is built with the official template's three (0.183),
+    // which only has the range. three r187 maps the range onto the minimum and
+    // maximum that the editor sets directly.
     props.push(
       `iridescence={${formatNumber(iridescence.iridescenceFactor)}}`,
       `iridescenceIOR={${formatNumber(iridescence.iridescenceIor)}}`,

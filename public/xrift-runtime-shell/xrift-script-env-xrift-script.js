@@ -1,1 +1,1 @@
-export { namespace } from "./__federation_expose_XriftScriptModule_xrift-script-b1R1iso3.js";
+export { namespace } from "./__federation_expose_XriftScriptModule_xrift-script-DRRzYk7-.js";
