@@ -89,6 +89,45 @@ test("recipe cards wait for GLBs before capture and release the loaded geometry"
   expect(errors).toEqual([]);
 });
 
+test("recipe cards wait for a sign's lettering before capture", async ({ page }) => {
+  const errors: string[] = []; page.on("pageerror", error => errors.push(error.message));
+  await page.goto("/e2e.html?scenario=ready");
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  await page.route("**/text-fonts/*.woff", async route => { await gate; await route.continue(); });
+  const request = page.waitForRequest("**/text-fonts/*.woff");
+  await page.evaluate(async () => {
+    const url = "/e2e/recipe-models.fixture.tsx";
+    (await import(/* @vite-ignore */ url)).mount(["sound-button"]);
+  });
+  await request;
+  // The set is built from plain shapes, so its lettering is all it waits for.
+  await page.waitForTimeout(700);
+  await expect(page.locator("section img")).toHaveCount(0);
+  release();
+  await expect(page.locator("section img")).toHaveCount(1, { timeout: 20000 });
+  expect(errors).toEqual([]);
+});
+
+test("a card taken away mid-capture gives its turn to the next card", async ({ page }) => {
+  await page.goto("/e2e.html?scenario=ready");
+  // Its model never arrives, so the first card is still capturing when it goes.
+  await page.route("**/recipe-assets/campfire-base.glb*", () => {});
+  const request = page.waitForRequest("**/recipe-assets/campfire-base.glb*");
+  await page.evaluate(async () => {
+    const url = "/e2e/recipe-models.fixture.tsx";
+    (await import(/* @vite-ignore */ url)).mount(["campfire"]);
+  });
+  await request;
+  await page.evaluate(async () => {
+    const url = "/e2e/recipe-models.fixture.tsx";
+    (await import(/* @vite-ignore */ url)).mount(["fountain"]);
+  });
+  // A capture that never finishes holds its turn for four seconds. The next
+  // card is not kept waiting for that.
+  await expect(page.locator("section img")).toHaveCount(1, { timeout: 3000 });
+});
+
 test("closing a preview before its GLB arrives disposes the late load", async ({ page }) => {
   await page.goto("/e2e.html?scenario=ready");
   let release!: () => void;

@@ -13,6 +13,7 @@ import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { resolveLocalVendorAssetPath } from "../../lib/visual-editor/vendor-assets";
 import { XriftScriptParticleEmitter } from "../../../packages/xrift-studio-runtime/src/script/particle";
 import { XriftTextPanel } from "../../../packages/xrift-studio-runtime/src/script/text-panel";
+import { XriftTextPanelObject } from "../../../packages/xrift-studio-runtime/src/text-panel";
 import type { XriftTextPanelConfig } from "../../../packages/xrift-studio-runtime/src/text-panel-layout";
 import {
   getBuiltinPrimitiveCreation,
@@ -182,6 +183,14 @@ function RecipePartVisual({ part }: { part: SceneRecipePart }) {
 }
 
 /**
+ * How long a card waits for a sign's lettering before it is drawn without it.
+ * Typesetting needs the font file and an answer from troika's worker. With
+ * the font and troika's own fallback both out of reach that answer never
+ * comes, and the card should not lose its picture over it.
+ */
+const SIGN_TYPESET_LIMIT_MS = 2000;
+
+/**
  * Draws a sign through the runtime's own text object, so the card typesets it
  * exactly as Play and the published world do.
  */
@@ -190,6 +199,28 @@ function RecipeTextVisual({
 }: {
   part: Extract<SceneRecipePart, { kind: "text" }>;
 }) {
+  const sign = useRef<THREE.Group>(null);
+  const trackAssetLoad = useCatalogPreviewAssetLoad();
+  // Lettering is typeset off the main thread and lands some time after the
+  // sign is in the scene, so the card's still waits for it as it does for a
+  // model.
+  useEffect(() => {
+    const panel = sign.current?.children.find(
+      (child): child is XriftTextPanelObject => child instanceof XriftTextPanelObject,
+    );
+    if (!panel || panel.text.textRenderInfo) return;
+    const finishLoad = trackAssetLoad();
+    const typeset = () => finishLoad();
+    // troika announces a finished layout with an event its typings leave out.
+    const lettering = panel.text as unknown as THREE.EventDispatcher<{ synccomplete: object }>;
+    lettering.addEventListener("synccomplete", typeset);
+    const limit = window.setTimeout(typeset, SIGN_TYPESET_LIMIT_MS);
+    return () => {
+      window.clearTimeout(limit);
+      lettering.removeEventListener("synccomplete", typeset);
+      finishLoad();
+    };
+  }, [trackAssetLoad]);
   const config = useMemo<XriftTextPanelConfig>(
     () => ({
       text: part.text,
@@ -204,7 +235,7 @@ function RecipeTextVisual({
     [part.color, part.fontSize, part.maxWidth, part.text],
   );
   return (
-    <group position={[...part.position]} rotation={[...part.rotation]}>
+    <group ref={sign} position={[...part.position]} rotation={[...part.rotation]}>
       <XriftTextPanel config={config} />
     </group>
   );
