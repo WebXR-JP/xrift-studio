@@ -1,16 +1,16 @@
 {
-  "tag_name": "v1.1.0",
-  "html_url": "https://github.com/WebXR-JP/xrift-studio/releases/tag/v1.1.0",
-  "published_at": "2026-12-08T15:17:21Z",
+  "tag_name": "v1.1.2",
+  "html_url": "https://github.com/WebXR-JP/xrift-studio/releases/tag/v1.1.2",
+  "published_at": "2026-12-12T14:53:43Z",
   "draft": false,
   "prerelease": false,
   "assets": [
     {
-      "name": "XRift.Studio_1.1.0_darwin_universal_release.dmg",
+      "name": "XRift.Studio_1.1.2_darwin_universal_release.dmg",
       "state": "uploaded",
-      "size": 221149816,
-      "digest": "sha256:6b9b58589c753e19462848da2746f1ca7972c902a7ff748907bd8f012bb36736",
-      "browser_download_url": "https://github.com/WebXR-JP/xrift-studio/releases/download/v1.1.0/XRift.Studio_1.1.0_darwin_universal_release.dmg"
+      "size": 221115787,
+      "digest": "sha256:1145f3bf4220d7a4bfb315328a96c618510ebc561b60a698bb0b94f4c53732ab",
+      "browser_download_url": "https://github.com/WebXR-JP/xrift-studio/releases/download/v1.1.2/XRift.Studio_1.1.2_darwin_universal_release.dmg"
     }
   ]
 }
