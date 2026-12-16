@@ -1,4 +1,16 @@
 import { useExternalLink } from "../useExternalLink";
+import {
+  resolveXriftCylinderGeometryOptions,
+  XRIFT_CYLINDER_HEIGHT_MAX,
+  XRIFT_CYLINDER_HEIGHT_MIN,
+  XRIFT_CYLINDER_HEIGHT_SEGMENTS_MAX,
+  XRIFT_CYLINDER_HEIGHT_SEGMENTS_MIN,
+  XRIFT_CYLINDER_RADIAL_SEGMENTS_MAX,
+  XRIFT_CYLINDER_RADIAL_SEGMENTS_MIN,
+  XRIFT_CYLINDER_RADIUS_MAX,
+  XRIFT_CYLINDER_RADIUS_MIN,
+  type XriftCylinderGeometryOptions,
+} from "../../../packages/xrift-studio-runtime/src/cylinder-geometry";
 import { DEFAULT_SCALE_LINKED, MIN_SCALE_MAGNITUDE, updateVectorAxis, type TransformValueKind } from "./inspector-transform";
 import { COMPONENT_CATEGORY_LABELS, matchesEditorSearch } from "../../lib/visual-editor/editor-menu-search";
 import { getDiscoverableXriftGroups } from "../../lib/visual-editor/component-discovery";
@@ -183,7 +195,11 @@ export type MeshInspectorPatch = Partial<
     | "receiveShadow"
     | "modelPose"
   >
-> & { maxDistance?: number | null; renderOrder?: number | null };
+> & {
+  maxDistance?: number | null;
+  renderOrder?: number | null;
+  cylinder?: XriftCylinderGeometryOptions | null;
+};
 
 export type ParticleEmitterInspectorPatch = Partial<
   Pick<ParticleEmitterComponent, "enabled" | "particleAssetId">
@@ -947,6 +963,16 @@ function MeshInspector({
     component.geometry?.kind === "builtin-primitive"
       ? getBuiltinPrimitiveCreation(component.geometry.creationId)
       : getBuiltinPrimitiveCreation(component.geometryAssetId);
+  const primitive =
+    geometry?.kind === "primitive"
+      ? geometry.primitive
+      : component.geometry?.kind === "builtin-primitive"
+        ? component.geometry.primitive
+        : builtinDefinition?.primitive;
+  const cylinderOptions =
+    primitive === "cylinder"
+      ? resolveXriftCylinderGeometryOptions(component.cylinder)
+      : undefined;
   const materials = Object.values(assets.assets).filter(
     (asset) => asset.kind === "material",
   );
@@ -1112,6 +1138,137 @@ function MeshInspector({
           </p>
         ) : null}
       </div>
+
+      {cylinderOptions ? (
+        <div className="space-y-2 border-t border-slate-100 pt-2">
+          <div className="flex items-center justify-between gap-2">
+            <h4 className="text-[11px] font-medium text-slate-500">
+              Cylinder 形状
+            </h4>
+            {component.cylinder !== undefined ? (
+              <button
+                type="button"
+                disabled={readOnly}
+                onClick={() => onChange({ cylinder: null })}
+                className="rounded px-1.5 py-0.5 text-[11px] font-medium text-slate-500 hover:bg-slate-100 hover:text-slate-800 disabled:opacity-45"
+                title="Cylinderの形状設定を既定値へ戻します"
+              >
+                既定に戻す
+              </button>
+            ) : null}
+          </div>
+          <ToggleRow
+            label="Open Ended（上下を開放）"
+            checked={cylinderOptions.openEnded}
+            disabled={readOnly}
+            onChange={(openEnded) =>
+              onChange({ cylinder: { ...component.cylinder, openEnded } })
+            }
+          />
+          {cylinderOptions.openEnded ? (
+            <p className="text-[11px] leading-4 text-slate-500">
+              内側も表示する場合は、マテリアルの両面表示を有効にします。
+            </p>
+          ) : null}
+          <ColliderNumberField
+            label="Radius Top（上面半径）"
+            value={cylinderOptions.radiusTop}
+            min={cylinderOptions.radiusBottom <= 0 ? 0.001 : XRIFT_CYLINDER_RADIUS_MIN}
+            max={XRIFT_CYLINDER_RADIUS_MAX}
+            step={0.05}
+            disabled={readOnly}
+            onChange={(radiusTop) =>
+              onChange({ cylinder: { ...component.cylinder, radiusTop } })
+            }
+          />
+          <ColliderNumberField
+            label="Radius Bottom（底面半径）"
+            value={cylinderOptions.radiusBottom}
+            min={cylinderOptions.radiusTop <= 0 ? 0.001 : XRIFT_CYLINDER_RADIUS_MIN}
+            max={XRIFT_CYLINDER_RADIUS_MAX}
+            step={0.05}
+            disabled={readOnly}
+            onChange={(radiusBottom) =>
+              onChange({ cylinder: { ...component.cylinder, radiusBottom } })
+            }
+          />
+          <ColliderNumberField
+            label="Height（高さ）"
+            value={cylinderOptions.height}
+            min={XRIFT_CYLINDER_HEIGHT_MIN}
+            max={XRIFT_CYLINDER_HEIGHT_MAX}
+            step={0.1}
+            disabled={readOnly}
+            onChange={(height) =>
+              onChange({ cylinder: { ...component.cylinder, height } })
+            }
+          />
+          <ColliderNumberField
+            label="Radial Segments（周分割）"
+            value={cylinderOptions.radialSegments}
+            min={XRIFT_CYLINDER_RADIAL_SEGMENTS_MIN}
+            max={XRIFT_CYLINDER_RADIAL_SEGMENTS_MAX}
+            step={1}
+            disabled={readOnly}
+            onChange={(radialSegments) =>
+              onChange({
+                cylinder: {
+                  ...component.cylinder,
+                  radialSegments: Math.round(radialSegments),
+                },
+              })
+            }
+          />
+          <ColliderNumberField
+            label="Height Segments（高さ分割）"
+            value={cylinderOptions.heightSegments}
+            min={XRIFT_CYLINDER_HEIGHT_SEGMENTS_MIN}
+            max={XRIFT_CYLINDER_HEIGHT_SEGMENTS_MAX}
+            step={1}
+            disabled={readOnly}
+            onChange={(heightSegments) =>
+              onChange({
+                cylinder: {
+                  ...component.cylinder,
+                  heightSegments: Math.round(heightSegments),
+                },
+              })
+            }
+          />
+          <ColliderNumberField
+            label="Theta Start（開始角・度）"
+            value={(cylinderOptions.thetaStart * 180) / Math.PI}
+            min={-360}
+            max={360}
+            step={1}
+            disabled={readOnly}
+            onChange={(degrees) =>
+              onChange({
+                cylinder: {
+                  ...component.cylinder,
+                  thetaStart: (degrees * Math.PI) / 180,
+                },
+              })
+            }
+          />
+          <ColliderNumberField
+            label="Theta Length（中心角・度）"
+            value={(cylinderOptions.thetaLength * 180) / Math.PI}
+            min={1}
+            max={360}
+            step={1}
+            disabled={readOnly}
+            onChange={(degrees) =>
+              onChange({
+                cylinder: {
+                  ...component.cylinder,
+                  thetaLength: (degrees * Math.PI) / 180,
+                },
+              })
+            }
+          />
+        </div>
+      ) : null}
 
       {model && showModelPose ? (
         <ModelPoseEditor

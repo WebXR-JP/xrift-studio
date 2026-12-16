@@ -48,6 +48,13 @@ import {
   type XriftImageQuadAnchorY,
 } from "../../../packages/xrift-studio-runtime/src/image-quad-layout";
 import { isXriftExtrudeProfile, validateXriftExtrudeProfile, type XriftExtrudeProfile } from "../../../packages/xrift-studio-runtime/src/extrude-profile";
+import {
+  normalizeXriftCylinderGeometryOptions,
+  resolveXriftCylinderGeometryOptions,
+  validateXriftCylinderGeometryOptions,
+  type XriftCylinderGeometryOptions,
+} from "../../../packages/xrift-studio-runtime/src/cylinder-geometry";
+export type { XriftCylinderGeometryOptions } from "../../../packages/xrift-studio-runtime/src/cylinder-geometry";
 
 export const SCENE_DOCUMENT_SCHEMA_VERSION = "0.1.0" as const;
 
@@ -95,6 +102,8 @@ export type MeshComponent = ComponentBase & {
   renderOrder?: number;
   /** Static per-Entity Model pose. Timeline authoring can keyframe this later. */
   modelPose?: ModelPoseState;
+  /** CylinderGeometry parameters. Only used when this mesh renders a cylinder primitive. */
+  cylinder?: XriftCylinderGeometryOptions;
   /**
    * ライトベイクの対象にするかどうか。
    *
@@ -1849,7 +1858,7 @@ export function getColliderAutoFitBounds(
     };
   }
   if (mesh.geometry?.kind === "builtin-primitive") {
-    return getPrimitiveColliderBounds(mesh.geometry.primitive);
+    return getPrimitiveColliderBounds(mesh.geometry.primitive, mesh.cylinder);
   }
 
   const assetId =
@@ -1858,7 +1867,7 @@ export function getColliderAutoFitBounds(
       : mesh.geometryAssetId;
   const geometry = getGeometryAsset(assets, assetId);
   if (geometry?.kind === "primitive") {
-    return getPrimitiveColliderBounds(geometry.primitive);
+    return getPrimitiveColliderBounds(geometry.primitive, mesh.cylinder);
   }
   if (geometry?.kind === "model" && geometry.importMetadata) {
     const scale = geometry.importSettings.scale;
@@ -1874,7 +1883,7 @@ export function getColliderAutoFitBounds(
 
   const legacyBuiltin = getBuiltinPrimitiveCreation(mesh.geometryAssetId);
   return legacyBuiltin
-    ? getPrimitiveColliderBounds(legacyBuiltin.primitive)
+    ? getPrimitiveColliderBounds(legacyBuiltin.primitive, mesh.cylinder)
     : null;
 }
 
@@ -2774,10 +2783,24 @@ export function updateVegetationWindComponent(
 
 function getPrimitiveColliderBounds(
   primitive: PrimitiveGeometry,
+  cylinder?: XriftCylinderGeometryOptions,
 ): ColliderAutoFitBounds {
-  return primitive === "plane"
-    ? { center: [0, 0, 0], halfExtents: [0.5, 0.5, 0.01] }
-    : { center: [0, 0, 0], halfExtents: [0.5, 0.5, 0.5] };
+  if (primitive === "plane") {
+    return { center: [0, 0, 0], halfExtents: [0.5, 0.5, 0.01] };
+  }
+  if (primitive === "cylinder" && cylinder) {
+    const resolved = resolveXriftCylinderGeometryOptions(cylinder);
+    const maxRadius = Math.max(resolved.radiusTop, resolved.radiusBottom);
+    return {
+      center: [0, 0, 0],
+      halfExtents: [
+        Math.max(maxRadius, MIN_COLLIDER_HALF_EXTENT),
+        Math.max(resolved.height / 2, MIN_COLLIDER_HALF_EXTENT),
+        Math.max(maxRadius, MIN_COLLIDER_HALF_EXTENT),
+      ],
+    };
+  }
+  return { center: [0, 0, 0], halfExtents: [0.5, 0.5, 0.5] };
 }
 
 function colliderBoundsFromMinMax(
@@ -3061,6 +3084,60 @@ export function updateMeshVisibilitySettings(
   return replaceMesh(scene, entityId, mesh.id, next);
 }
 
+export function getMeshPrimitiveKind(
+  mesh: MeshComponent,
+  assets: AssetManifest,
+): PrimitiveGeometry | undefined {
+  if (mesh.geometry?.kind === "builtin-primitive") {
+    return mesh.geometry.primitive;
+  }
+  if (mesh.geometry?.kind === "terrain" || mesh.geometry?.kind === "extrude") {
+    return undefined;
+  }
+  const assetId =
+    mesh.geometry?.kind === "asset" ? mesh.geometry.assetId : mesh.geometryAssetId;
+  const asset = getGeometryAsset(assets, assetId);
+  if (asset?.kind === "primitive") return asset.primitive;
+  return getBuiltinPrimitiveCreation(assetId)?.primitive;
+}
+
+export function updateMeshCylinderSettings(
+  scene: SceneDocument,
+  assets: AssetManifest,
+  entityId: string,
+  patch: XriftCylinderGeometryOptions | null,
+  componentId?: string,
+): SceneDocument {
+  const entity = scene.entities[entityId];
+  const mesh = entity ? getMesh(entity, componentId) : undefined;
+  if (!entity || !mesh) return scene;
+  if (getMeshPrimitiveKind(mesh, assets) !== "cylinder") return scene;
+
+  let nextCylinder: XriftCylinderGeometryOptions | undefined;
+  if (patch === null) {
+    nextCylinder = undefined;
+  } else {
+    const merged: XriftCylinderGeometryOptions = {
+      ...mesh.cylinder,
+      ...patch,
+    };
+    if (validateXriftCylinderGeometryOptions(merged) !== null) {
+      return scene;
+    }
+    nextCylinder = normalizeXriftCylinderGeometryOptions(merged);
+  }
+  if (JSON.stringify(nextCylinder) === JSON.stringify(mesh.cylinder)) {
+    return scene;
+  }
+  const next: MeshComponent = { ...mesh };
+  if (nextCylinder === undefined) {
+    delete next.cylinder;
+  } else {
+    next.cylinder = nextCylinder;
+  }
+  return replaceMesh(scene, entityId, mesh.id, next);
+}
+
 export function updateMeshGeometryAsset(
   scene: SceneDocument,
   assets: AssetManifest,
@@ -3084,13 +3161,17 @@ export function updateMeshGeometryAsset(
       ? [{ slot: slot.slot, materialAssetId }]
       : [];
   });
-  return replaceMesh(scene, entityId, mesh.id, {
+  const next: MeshComponent = {
     ...mesh,
     geometryAssetId,
     geometry: { kind: "asset", assetId: geometryAssetId },
     materialBindings,
     modelPose: undefined,
-  });
+  };
+  if (geometry.kind !== "primitive" || geometry.primitive !== "cylinder") {
+    delete next.cylinder;
+  }
+  return replaceMesh(scene, entityId, mesh.id, next);
 }
 
 export type TransformPatch = Partial<
@@ -3571,6 +3652,7 @@ function cloneSceneComponent(
       })),
       // 複製したMeshも同じくベイクの対象にする。次のベイクで一緒に焼かれる。
       ...(component.lightBake ? { lightBake: { ...component.lightBake } } : {}),
+      ...(component.cylinder ? { cylinder: { ...component.cylinder } } : {}),
       ...(component.modelPose
         ? {
             modelPose: {

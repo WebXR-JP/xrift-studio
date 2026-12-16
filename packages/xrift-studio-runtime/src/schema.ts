@@ -26,10 +26,18 @@ export type XriftRuntimeTransform = {
   scale: [number, number, number];
 };
 
+import {
+  isXriftCylinderGeometryOptions,
+  type XriftCylinderGeometryOptions,
+} from "./cylinder-geometry.js";
+
+export type { XriftCylinderGeometryOptions } from "./cylinder-geometry.js";
+
 export type XriftRuntimeGeometry =
   | {
       kind: "primitive";
       primitive: "box" | "sphere" | "cylinder" | "cone" | "plane";
+      cylinder?: XriftCylinderGeometryOptions;
     }
   | {
       kind: "terrain";
@@ -591,8 +599,12 @@ function isRuntimeComponent(value: unknown): value is XriftRuntimeComponent {
 function isRuntimeGeometry(value: unknown): value is XriftRuntimeGeometry {
   if (!isRecord(value) || typeof value.kind !== "string") return false;
   if (value.kind === "primitive") {
-    return ["box", "sphere", "cylinder", "cone", "plane"].includes(
-      value.primitive as string,
+    return (
+      ["box", "sphere", "cylinder", "cone", "plane"].includes(
+        value.primitive as string,
+      ) &&
+      (value.cylinder === undefined ||
+        isXriftCylinderGeometryOptions(value.cylinder))
     );
   }
   if (value.kind === "model") return typeof value.assetId === "string";

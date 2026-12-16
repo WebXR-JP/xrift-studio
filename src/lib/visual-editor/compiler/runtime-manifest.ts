@@ -33,6 +33,7 @@ import { meshColliderUsesHiddenMesh } from "../mesh-collision-actions";
 import { isPublishedAsKtx2 } from "../texture-conversion";
 import { resolveRenderedTextFontId } from "../../../../packages/xrift-studio-runtime/src/text-font-catalog";
 import { isXriftExtrudeProfile } from "../../../../packages/xrift-studio-runtime/src/extrude-profile";
+import { normalizeXriftCylinderGeometryOptions } from "../../../../packages/xrift-studio-runtime/src/cylinder-geometry";
 import { publishedSceneClassicShader } from "./classic-shader-publish";
 import { createScriptAssetRuntimeDescriptor } from "../scripting/asset-runtime";
 
@@ -557,7 +558,15 @@ function resolveRuntimeGeometry(
     };
   }
   if (component.geometry?.kind === "builtin-primitive") {
-    return { kind: "primitive", primitive: component.geometry.primitive };
+    const cylinder =
+      component.geometry.primitive === "cylinder"
+        ? normalizeXriftCylinderGeometryOptions(component.cylinder)
+        : undefined;
+    return {
+      kind: "primitive",
+      primitive: component.geometry.primitive,
+      ...(cylinder ? { cylinder } : {}),
+    };
   }
   const assetId =
     component.geometry?.kind === "asset"
@@ -575,7 +584,15 @@ function resolveRuntimeGeometry(
     };
   }
   if (geometry?.kind === "primitive") {
-    return { kind: "primitive", primitive: geometry.primitive };
+    const cylinder =
+      geometry.primitive === "cylinder"
+        ? normalizeXriftCylinderGeometryOptions(component.cylinder)
+        : undefined;
+    return {
+      kind: "primitive",
+      primitive: geometry.primitive,
+      ...(cylinder ? { cylinder } : {}),
+    };
   }
   return null;
 }

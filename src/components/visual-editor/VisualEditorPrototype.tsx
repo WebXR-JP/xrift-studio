@@ -1,4 +1,8 @@
 import { withStableHandlers } from "./stable-panel";
+import {
+  normalizeXriftCylinderGeometryOptions,
+  validateXriftCylinderGeometryOptions,
+} from "../../../packages/xrift-studio-runtime/src/cylinder-geometry";
 import { useStableMap } from "./content-equal";
 import type { ChatgptAssetOptions } from "../../lib/tauri";
 import { createDesktopAssetImportPlan } from "../../lib/visual-editor/blender-source";
@@ -7455,6 +7459,20 @@ export function VisualEditorPrototype({
                   patch.maxDistance <= MESH_MAX_DISTANCE_MAX
                 ? { maxDistance: patch.maxDistance }
                 : {}),
+            ...(patch.cylinder === null
+              ? { cylinder: undefined }
+              : patch.cylinder !== undefined &&
+                  validateXriftCylinderGeometryOptions({
+                    ...component.cylinder,
+                    ...patch.cylinder,
+                  }) === null
+                ? {
+                    cylinder: normalizeXriftCylinderGeometryOptions({
+                      ...component.cylinder,
+                      ...patch.cylinder,
+                    }),
+                  }
+                : {}),
             ...(patch.modelPose
               ? {
                   modelPose: {
@@ -7503,6 +7521,10 @@ export function VisualEditorPrototype({
           ? patch.maxDistance === null
             ? "メッシュ固有の描画距離を解除しました"
             : "メッシュ固有の描画距離をシーンへ反映しました"
+          : patch.cylinder !== undefined
+          ? patch.cylinder === null
+            ? "Cylinderの形状設定を既定値へ戻しました"
+            : "Cylinderの形状設定をシーンへ反映しました"
           : "メッシュのマテリアルスロットと影の設定をシーンへ反映しました",
       );
     },
