@@ -21,6 +21,13 @@ export const WORLD_PLAY_PLAYER_RADIUS = 0.4;
 export const WORLD_PLAY_CAPSULE_GROUND_OFFSET =
   WORLD_PLAY_PLAYER_HALF_HEIGHT + WORLD_PLAY_PLAYER_RADIUS;
 
+/** How far above the capsule's centre the official player holds the camera. */
+export const WORLD_PLAY_CAMERA_Y_OFFSET = 0.64;
+
+/** Height of the player's eyes above the floor they stand on. */
+export const WORLD_PLAY_EYE_HEIGHT =
+  WORLD_PLAY_CAPSULE_GROUND_OFFSET + WORLD_PLAY_CAMERA_Y_OFFSET;
+
 /**
  * Lifts a resolved SpawnPoint position onto the player capsule's centre.
  */

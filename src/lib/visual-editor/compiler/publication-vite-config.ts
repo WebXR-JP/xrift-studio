@@ -3,6 +3,8 @@ import type { VisualProjectKind } from "../project-document";
 /** Build configuration for the compiler-owned copy of the official template. */
 export function generatePublicationViteConfig(kind: VisualProjectKind): string {
   const component = kind === "world" ? "World" : "Item";
+  // @originjs/vite-plugin-federation names the chunk for `./World` this way.
+  const exposeChunkName = `__federation_expose_${component}`;
   return `import react from '@vitejs/plugin-react'
 import path from 'node:path'
 import { createRequire } from 'node:module'
@@ -79,7 +81,12 @@ export default defineConfig(({ command, mode, isPreview }) => ({
     assetsDir: '',
     rollupOptions: {
       // The HTML entry starts DevEnvironment. XRift loads the federated module.
-      input: path.resolve(__dirname, command === 'build' && mode !== previewMode ? 'src/index.tsx' : 'index.html'),
+      // Federation finds the exposed chunk by the name ${exposeChunkName} and
+      // writes its file name into remoteEntry.js. An unnamed entry for the same
+      // module is named index instead, which leaves the import unresolved.
+      input: command === 'build' && mode !== previewMode
+        ? { ${exposeChunkName}: path.resolve(__dirname, 'src/index.tsx') }
+        : path.resolve(__dirname, 'index.html'),
       output: {
         entryFileNames: flatChunkFileName,
         chunkFileNames: flatChunkFileName,

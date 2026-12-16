@@ -171,13 +171,19 @@ jobs:
         run: pnpm e2e:production
 
       - name: Check browser publication, credentials and built runtime rendering
-        run: pnpm exec playwright test e2e/browser-item-publish.spec.ts e2e/browser-api-key.spec.ts e2e/browser-mtoon-shell.spec.ts e2e/runtime-shell-audio.spec.ts
+        run: pnpm exec playwright test e2e/browser-item-publish.spec.ts e2e/browser-api-key.spec.ts e2e/browser-mtoon-shell.spec.ts e2e/runtime-shell-audio.spec.ts e2e/runtime-shell-grab.spec.ts
 
       - name: Check editor dragging, quality and shared MToon rendering
         run: pnpm exec playwright test e2e/gizmo-transform.spec.ts e2e/hierarchy-drag.spec.ts e2e/scene-view-quality.spec.ts e2e/mtoon-render.spec.ts e2e/openbrush-material-overrides.spec.ts --workers=1
 
       - name: Check a Mesh Collider shape Rapier refuses leaves the rest of the world loaded
         run: pnpm exec playwright test e2e/mesh-collider-refusal.spec.ts
+
+      - name: Check a placed Studio Item loads in a world and leaves that world's settings alone
+        run: pnpm exec playwright test e2e/world-studio-item.spec.ts
+
+      - name: Check a published Interaction Trigger reaches other Entities and the fog, and stays inside a placed Item
+        run: pnpm exec playwright test e2e/runtime-shell-trigger-scope.spec.ts
 
       - name: Upload E2E failure report
         if: failure()

@@ -36,7 +36,7 @@ export type ConvertThreeModelInput = {
 };
 
 /**
- * Uses the same model loaders exposed by the Three.js r185 Editor, then stores
+ * Uses the same model loaders the Three.js Editor exposes, then stores
  * the result as a self-contained GLB so preview, authoring and publish all use
  * XRift Studio's single, tested model runtime.
  */

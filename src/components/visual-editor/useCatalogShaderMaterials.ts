@@ -7,6 +7,7 @@ import { catalogMaterialTextures } from "../../lib/visual-editor/catalog-materia
 import { catalogPublicAssetUrl } from "../../lib/visual-editor/catalog-public-url";
 import type { ClassicR3fMaterialShader } from "../../lib/visual-editor/custom-shader-contract";
 import { getFoliageMaterialAsset } from "../../lib/visual-editor/foliage-shader-catalog";
+import { getSunsetWindowMaterialAsset } from "../../lib/visual-editor/sunset-window-shader-catalog";
 import type { ResolvedSceneLighting } from "../../lib/visual-editor/lighting-contract";
 import type { ResolvedWind } from "../../lib/visual-editor/wind-contract";
 import { useCatalogPreviewAssetLoad } from "./CatalogPreviewFrame";
@@ -27,7 +28,7 @@ export function getCatalogShaderMaterial(
   materialAssetId: string | undefined,
 ): ClassicR3fMaterialShader | undefined {
   const shader = materialAssetId
-    ? getFoliageMaterialAsset(materialAssetId)?.shader
+    ? (getFoliageMaterialAsset(materialAssetId) ?? getSunsetWindowMaterialAsset(materialAssetId))?.shader
     : undefined;
   return shader?.kind === "classic-r3f" ? shader : undefined;
 }

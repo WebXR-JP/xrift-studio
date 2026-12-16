@@ -5,6 +5,7 @@ import { useFrame, useThree } from "@react-three/fiber";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { getCatalogMaterialProperties, useCatalogMaterial } from "./useCatalogMaterial";
 import { getCatalogShaderMaterial, useCatalogShaderMaterials } from "./useCatalogShaderMaterials";
+import { resolveClassicShaderVariant } from "../../../packages/xrift-studio-runtime/src/classic-shader-contract";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { DRACOLoader } from "three/examples/jsm/loaders/DRACOLoader.js";
@@ -12,6 +13,7 @@ import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { resolveLocalVendorAssetPath } from "../../lib/visual-editor/vendor-assets";
 import { XriftScriptParticleEmitter } from "../../../packages/xrift-studio-runtime/src/script/particle";
 import { XriftTextPanel } from "../../../packages/xrift-studio-runtime/src/script/text-panel";
+import { XriftTextPanelObject } from "../../../packages/xrift-studio-runtime/src/text-panel";
 import type { XriftTextPanelConfig } from "../../../packages/xrift-studio-runtime/src/text-panel-layout";
 import {
   getBuiltinPrimitiveCreation,
@@ -85,7 +87,7 @@ export function SceneRecipeCatalogPreview({
       className={className}
       live={live}
     >
-      <color attach="background" args={["#0b1120"]} />
+      <color attach="background" args={[recipe.preview?.background ?? "#0b1120"]} />
       {/* A set that brings its own light is shown by that light — that is the
           point of a campfire. A set that brings none would otherwise be a dark
           smudge, so the card lights it neutrally. This is the card's lighting,
@@ -163,7 +165,7 @@ function RecipePartVisual({ part }: { part: SceneRecipePart }) {
   if (part.kind === "model") {
     return (
       <group position={[...part.position]} rotation={[...part.rotation]} scale={[...part.scale]}>
-        <RecipeModelVisual modelId={part.modelId} materialAssetId={part.materialAssetId} />
+        <RecipeModelVisual modelId={part.modelId} materialAssetId={part.materialAssetId} materialSlotNames={part.materialSlotNames} />
       </group>
     );
   }
@@ -181,6 +183,14 @@ function RecipePartVisual({ part }: { part: SceneRecipePart }) {
 }
 
 /**
+ * How long a card waits for a sign's lettering before it is drawn without it.
+ * Typesetting needs the font file and an answer from troika's worker. With
+ * the font and troika's own fallback both out of reach that answer never
+ * comes, and the card should not lose its picture over it.
+ */
+const SIGN_TYPESET_LIMIT_MS = 2000;
+
+/**
  * Draws a sign through the runtime's own text object, so the card typesets it
  * exactly as Play and the published world do.
  */
@@ -189,6 +199,28 @@ function RecipeTextVisual({
 }: {
   part: Extract<SceneRecipePart, { kind: "text" }>;
 }) {
+  const sign = useRef<THREE.Group>(null);
+  const trackAssetLoad = useCatalogPreviewAssetLoad();
+  // Lettering is typeset off the main thread and lands some time after the
+  // sign is in the scene, so the card's still waits for it as it does for a
+  // model.
+  useEffect(() => {
+    const panel = sign.current?.children.find(
+      (child): child is XriftTextPanelObject => child instanceof XriftTextPanelObject,
+    );
+    if (!panel || panel.text.textRenderInfo) return;
+    const finishLoad = trackAssetLoad();
+    const typeset = () => finishLoad();
+    // troika announces a finished layout with an event its typings leave out.
+    const lettering = panel.text as unknown as THREE.EventDispatcher<{ synccomplete: object }>;
+    lettering.addEventListener("synccomplete", typeset);
+    const limit = window.setTimeout(typeset, SIGN_TYPESET_LIMIT_MS);
+    return () => {
+      window.clearTimeout(limit);
+      lettering.removeEventListener("synccomplete", typeset);
+      finishLoad();
+    };
+  }, [trackAssetLoad]);
   const config = useMemo<XriftTextPanelConfig>(
     () => ({
       text: part.text,
@@ -203,7 +235,7 @@ function RecipeTextVisual({
     [part.color, part.fontSize, part.maxWidth, part.text],
   );
   return (
-    <group position={[...part.position]} rotation={[...part.rotation]}>
+    <group ref={sign} position={[...part.position]} rotation={[...part.rotation]}>
       <XriftTextPanel config={config} />
     </group>
   );
@@ -228,10 +260,15 @@ function getCatalogDracoLoader(): DRACOLoader {
  * same `GLTFLoader` class, same real-rendering rule (AGENT.md), different
  * source.
  */
-function RecipeModelVisual({ modelId, materialAssetId }: { modelId: string; materialAssetId?: string }) {
+function RecipeModelVisual({ modelId, materialAssetId, materialSlotNames }: {
+  modelId: string;
+  materialAssetId?: string;
+  materialSlotNames?: readonly string[];
+}) {
   // A Custom Shader Material is built per mesh, the way the Scene View builds
   // it; every other catalog Material is one material for the whole model.
-  const usesShader = getCatalogShaderMaterial(materialAssetId) !== undefined;
+  const shader = getCatalogShaderMaterial(materialAssetId);
+  const usesShader = shader !== undefined;
   const shaderMaterials = useCatalogShaderMaterials(materialAssetId, CARD_LIGHTING, CARD_WIND);
   const override = useCatalogMaterial(usesShader ? undefined : materialAssetId);
   const [object, setObject] = useState<THREE.Object3D | null>(null);
@@ -245,15 +282,19 @@ function RecipeModelVisual({ modelId, materialAssetId }: { modelId: string; mate
     const originals = new Map<THREE.Mesh, THREE.Material | THREE.Material[]>();
     object.traverse((child) => {
       if (!(child instanceof THREE.Mesh)) return;
+      // A set that names its slots changes those and keeps the GLB's others.
+      if (materialSlotNames && !materialSlotNames.includes((child.material as THREE.Material).name)) return;
       originals.set(child, child.material);
       child.material = shaderMaterials.forMesh(child.name);
+      // A shader that draws the mesh away from its bounds asks not to be culled by them.
+      if (shader && resolveClassicShaderVariant(shader, child.name)?.frustumCulled === false) child.frustumCulled = false;
     });
     // The hook owns the shader Materials. Give the GLB its own back first, so
     // disposing the model does not dispose a Material another card may wear.
     return () => {
       for (const [mesh, material] of originals) mesh.material = material;
     };
-  }, [object, shaderMaterials]);
+  }, [materialSlotNames, object, shader, shaderMaterials]);
 
   useEffect(() => {
     setObject(null);

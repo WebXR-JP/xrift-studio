@@ -1,3 +1,4 @@
+import { meshColliderUsesHiddenMesh } from "./mesh-collision-actions";
 import {
   updateColliderComponent,
   updateRigidBodyComponent,
@@ -192,14 +193,16 @@ export function inspectColliderConfiguration(
     );
     for (const [index, collider] of meshColliders.entries()) {
       const { bodyType, owner } = bodyTypeForCollider(scene, entity, collider);
-      if (!hasEnabledMeshInBody(scene, entity.id)) {
+      // A Mesh Renderer that is switched off on this Entity is still a shape:
+      // only the drawing stops. That is an invisible collider, not a mistake.
+      if (!hasEnabledMeshInBody(scene, entity.id) && !meshColliderUsesHiddenMesh(entity)) {
         pushDiagnostic(diagnostics, {
           code: "mesh-collider-without-mesh",
           severity: "error",
           entityId: entity.id,
           entityName: entity.name,
           componentId: collider.id,
-          message: "Mesh Colliderの範囲に有効なMesh Rendererがありません",
+          message: "Mesh Colliderの形状に使うMesh Rendererがありません",
           fixable: false,
         });
       }

@@ -17,7 +17,15 @@
  * saved: the authored Scene settings are what a fresh viewer sees.
  */
 
-import { useEffect, useMemo, useRef } from "react";
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import type { ScriptGraph } from "./api.js";
 import { useFrame, useThree } from "@react-three/fiber";
 import {
@@ -27,6 +35,7 @@ import {
   EquirectangularReflectionMapping,
   type Euler,
   Fog,
+  Group,
   LinearSRGBColorSpace,
   type Light,
   type Mesh,
@@ -330,6 +339,79 @@ export function findXriftSceneRuntimeBridge(
     XRIFT_SCENE_RUNTIME_USER_DATA_KEY
   ];
   return isXriftSceneRuntimeBridge(candidate) ? candidate : null;
+}
+
+/**
+ * The object one running world, or one Item, keeps its shared state on.
+ *
+ * A graph and a Script reach everything outside their own Entity by starting
+ * from this object: another Entity is found below it, the bridges are read off
+ * it, and a named event is heard by whoever else names it. Asking React Three
+ * Fiber for the scene answers that only where nothing is portalled. Inside
+ * `createPortal` the scene it hands back is the object the portal was opened
+ * on, and a world published from the browser mounts every trigger and Script
+ * on its Entity that way. The search then began at that Entity, so a button
+ * could recolour itself and nothing else, fog included.
+ *
+ * Whoever mounts the content names the object instead. A world names the scene
+ * it was mounted in. An Item names its own root: everything above that belongs
+ * to the world it was placed in, and the Item leaves it alone.
+ */
+const XriftRuntimeScopeContext = createContext<Object3D | null>(null);
+
+export function XriftRuntimeScope({
+  root,
+  children,
+}: {
+  root: Object3D;
+  children?: ReactNode;
+}) {
+  return (
+    <XriftRuntimeScopeContext.Provider value={root}>
+      {children}
+    </XriftRuntimeScopeContext.Provider>
+  );
+}
+
+/**
+ * A group that is the scope of everything inside it.
+ *
+ * A generated Item wraps its content in this. Its triggers and Scripts are
+ * mounted in place, so the renderer hands them the scene of whichever world
+ * the Item was placed in: that world's Entities, its bridges, and every event
+ * sent under the same name. Two copies of one Item met there as well, each
+ * writing the other's bridge over. Starting from this group keeps an Item to
+ * itself.
+ *
+ * The group belongs to this component so that nothing else assigns its
+ * `userData`. A group given `userData` in JSX is handed a new object on every
+ * render, and a bridge kept on the old one would go with it.
+ */
+export function XriftRuntimeScopeRoot({ children }: { children?: ReactNode }) {
+  const [root] = useState(() => new Group());
+  return (
+    <primitive object={root}>
+      <XriftRuntimeScope root={root}>{children}</XriftRuntimeScope>
+    </primitive>
+  );
+}
+
+/** The object a surface named with `XriftRuntimeScope`, or `null` without one. */
+export function useXriftProvidedRuntimeScope(): Object3D | null {
+  return useContext(XriftRuntimeScopeContext);
+}
+
+/**
+ * The object to start from.
+ *
+ * Studio's Play and a generated world mount triggers and Scripts in place,
+ * with no portal and no provider, and for them the renderer's scene is the
+ * answer it always was.
+ */
+export function useXriftRuntimeScope(): Object3D {
+  const provided = useContext(XriftRuntimeScopeContext);
+  const scene = useThree((state) => state.scene);
+  return provided ?? scene;
 }
 
 /**

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef } from "react";
-import { useFrame, useThree } from "@react-three/fiber";
+import { useFrame } from "@react-three/fiber";
 import {
   Color,
   Fog,
@@ -50,6 +50,7 @@ import {
   findXriftSceneRuntimeBridge,
   type XriftSceneRuntimeBridge,
   readXriftScenePostprocessingBaseline,
+  useXriftRuntimeScope,
   XRIFT_SCENE_SKYBOX_USER_DATA_KEY,
 } from "./scene-runtime.js";
 import { findXriftPlayerRuntimeBridge } from "./player-runtime.js";
@@ -57,11 +58,15 @@ import {
   findXriftInstanceStateRuntimeBridge,
   xriftSharedActionStateId,
 } from "./instance-state-runtime.js";
+import { useXriftPlacementId, xriftReportingPlacementId } from "./placement.js";
 import { collectXriftInteractionActions } from "./interaction-trigger.js";
 import {
   getXriftInteractionProperty,
+  isXriftGrabEventKind,
   resolveXriftInteractionEntityId,
+  XRIFT_INTERACTION_EVENT_OPERATIONS,
   XRIFT_INTERACTION_SELF_ENTITY_ID,
+  type XriftInteractionEventKind,
   type XriftInteractionPropertyDescriptor,
   type XriftInteractionAction,
   type XriftInteractionTargetKind,
@@ -94,35 +99,102 @@ import {
  * it is the same module in both surfaces, so an interaction cannot be wired one
  * way while authoring and another way after publishing.
  *
+ * The official `Grabbable` reports through the same bus. Its Entity is often
+ * not the one that owns the graph - Studio's own item is a `Grabbable` parent
+ * with the visible Entity underneath - so a trigger also listens to the Entity
+ * whose `Grabbable` picks it up, which each surface resolves the same way.
+ *
+ * An Item placed twice is this one module twice over, with the same Entity ids
+ * in both. A trigger therefore listens as its own placement, and a report made
+ * as a placement is heard by that placement alone. See `placement.tsx`.
+ *
  * Writes go through the existing Audio Source and Light runtime bridges, the
  * same ones Scripts own, so a trigger and a Script changing the same Component
  * compose instead of fighting over it.
  */
 
-type XriftInteractionHandler = () => void;
+type XriftInteractionHandler = (kind: XriftInteractionEventKind) => void;
 
-const interactionHandlers = new Map<string, Set<XriftInteractionHandler>>();
+type XriftInteractionListener = {
+  handler: XriftInteractionHandler;
+  /** The placement that listens, or `null` for a world and Studio's Play. */
+  placementId: string | null;
+};
 
+const interactionListeners = new Map<string, Set<XriftInteractionListener>>();
+
+/**
+ * Listens for what a player does to an Entity.
+ *
+ * `placementId` is the placement the listener belongs to. Without one it hears
+ * every report for the Entity, which is all there is in a world.
+ */
 export function subscribeXriftInteraction(
   entityId: string,
   handler: XriftInteractionHandler,
+  placementId: string | null = null,
 ): () => void {
-  const existing = interactionHandlers.get(entityId) ?? new Set();
-  existing.add(handler);
-  interactionHandlers.set(entityId, existing);
+  const listener: XriftInteractionListener = { handler, placementId };
+  const existing = interactionListeners.get(entityId) ?? new Set();
+  existing.add(listener);
+  interactionListeners.set(entityId, existing);
   return () => {
-    const current = interactionHandlers.get(entityId);
+    const current = interactionListeners.get(entityId);
     if (!current) return;
-    current.delete(handler);
-    if (current.size === 0) interactionHandlers.delete(entityId);
+    current.delete(listener);
+    if (current.size === 0) interactionListeners.delete(entityId);
   };
 }
 
-/** Called by the Entity's official Interactable when a player interacts. */
-export function emitXriftInteraction(entityId: string): void {
-  const handlers = interactionHandlers.get(entityId);
-  if (!handlers) return;
-  for (const handler of [...handlers]) handler();
+/**
+ * Reports what a player did to an Entity.
+ *
+ * Called by the Entity's official `Interactable` when it is pressed, which is
+ * what `kind` defaults to, and by its official `Grabbable` for everything else.
+ *
+ * A report made as a placement of an Item reaches the triggers of that
+ * placement and no other. One made as nobody in particular reaches every
+ * listener, as it always has.
+ */
+export function emitXriftInteraction(
+  entityId: string,
+  kind: XriftInteractionEventKind = "interact",
+): void {
+  const listeners = interactionListeners.get(entityId);
+  if (!listeners) return;
+  const reporting = xriftReportingPlacementId();
+  for (const listener of [...listeners]) {
+    if (
+      reporting !== null &&
+      listener.placementId !== null &&
+      listener.placementId !== reporting
+    ) {
+      continue;
+    }
+    listener.handler(kind);
+  }
+}
+
+/**
+ * Reports a pick-up or a put-down, for the person who did it.
+ *
+ * The official `Grabbable` calls `onGrab` and `onRelease` on every screen in
+ * the room, so that a world can switch physics off for everyone watching. A
+ * graph is a different thing: it runs for the person who acted, and reaches the
+ * room only through an action marked「同じ部屋の全員に反映する」. Running it
+ * on every screen would flip a toggle once per person and teleport players who
+ * touched nothing, so only the holder's runtime passes the event on.
+ *
+ * This is the one place that rule lives. Studio's Play, the generated code and
+ * `runtime.json` all hand the official event here unchanged.
+ */
+export function emitXriftGrabHold(
+  entityId: string,
+  kind: "grab" | "release",
+  event: { isMine: boolean },
+): void {
+  if (!event.isMine) return;
+  emitXriftInteraction(entityId, kind);
 }
 
 function entityMarker(object: Object3D): string | undefined {
@@ -130,11 +202,18 @@ function entityMarker(object: Object3D): string | undefined {
     authoringEntityId?: unknown;
     renderedEntityId?: unknown;
     xriftEntityId?: unknown;
+    xriftStudioEntityId?: unknown;
   };
-  // Studio Play and generated output mark Entities with different keys; a
-  // trigger has to resolve a target in both.
+  // Studio Play, generated code and the Runtime JSON loader each mark Entities
+  // with their own key, and a trigger has to resolve a target in all three.
+  // Missing the loader's key left every write aimed at an Entity - its
+  // Material, Transform, Audio Source - without a target in a world uploaded
+  // from the browser, where the graph ran and nothing changed.
   const candidate =
-    data.renderedEntityId ?? data.xriftEntityId ?? data.authoringEntityId;
+    data.renderedEntityId ??
+    data.xriftEntityId ??
+    data.xriftStudioEntityId ??
+    data.authoringEntityId;
   return typeof candidate === "string" ? candidate : undefined;
 }
 
@@ -1007,9 +1086,13 @@ export function createXriftInteractionApplier({
       case "skyboxExposure":
         return float(state.skyboxExposure, scene.environmentIntensity);
       case "skyboxRotation":
+        // Only a Scene has this. Anything else has no authored rotation to
+        // report, which is not a reason to stop the graph that asked.
         return float(
           state.skyboxRotation,
-          (scene.environmentRotation.y * 180) / Math.PI,
+          scene.environmentRotation
+            ? (scene.environmentRotation.y * 180) / Math.PI
+            : undefined,
         );
       default:
         return null;
@@ -1600,6 +1683,14 @@ export function createXriftInteractionHost(
 export type XriftInteractionTriggerRuntimeProps = {
   /** Entity the graph is attached to; the one whose interaction starts it. */
   entityId: string;
+  /**
+   * Entity whose official `Grabbable` picks this one up: itself, or the nearest
+   * one above it. `xrift/onGrab` and the other grab entry points listen there.
+   *
+   * Absent means the Entity itself, which is where the `Grabbable` is when a
+   * caller has no hierarchy to resolve.
+   */
+  grabEntityId?: string;
   /** Canonical `KHR_interactivity` extension object of the bound graph. */
   graph: unknown;
   /** Component id, so two triggers on one Entity stay distinguishable. */
@@ -1618,12 +1709,18 @@ export type XriftInteractionTriggerRuntimeProps = {
 
 export function XriftInteractionTriggerRuntime({
   entityId,
+  grabEntityId,
   graph,
   componentId = "interaction-trigger",
   order = 0,
   playing = true,
 }: XriftInteractionTriggerRuntimeProps) {
-  const scene = useThree((state) => state.scene);
+  // Where the graph's targets, the bridges and its named events are found.
+  // Not the renderer's scene: a published world mounts this on its Entity
+  // through a portal, where that scene is the Entity itself.
+  const scene = useXriftRuntimeScope();
+  // Which placement of an Item this is, so its own presses are the ones heard.
+  const placementId = useXriftPlacementId();
   const applier = useMemo(
     () =>
       createXriftInteractionApplier({
@@ -1688,10 +1785,33 @@ export function XriftInteractionTriggerRuntime({
 
   useEffect(() => {
     if (engines.length === 0) return;
-    return subscribeXriftInteraction(entityId, () => {
-      for (const entry of engines) entry.engine.interact();
-    });
-  }, [engines, entityId]);
+    const run = (kind: XriftInteractionEventKind) => {
+      const op = XRIFT_INTERACTION_EVENT_OPERATIONS[kind];
+      for (const entry of engines) entry.engine.runEntry(op);
+    };
+    // A press belongs to this Entity's own Interactable. A pick-up belongs to
+    // whichever Grabbable carries the Entity, which may sit on a parent, so the
+    // two are listened for separately even when they name the same Entity.
+    const grabSource = grabEntityId ?? entityId;
+    const stopInteract = subscribeXriftInteraction(
+      entityId,
+      (kind) => {
+        if (!isXriftGrabEventKind(kind)) run(kind);
+      },
+      placementId,
+    );
+    const stopGrab = subscribeXriftInteraction(
+      grabSource,
+      (kind) => {
+        if (isXriftGrabEventKind(kind)) run(kind);
+      },
+      placementId,
+    );
+    return () => {
+      stopInteract();
+      stopGrab();
+    };
+  }, [engines, entityId, grabEntityId, placementId]);
 
   /*
    * What the room already agrees on, and what it agrees on next.

@@ -4,12 +4,19 @@ import {
   useEffect,
   useRef,
   useState,
+  useSyncExternalStore,
   type PointerEvent as ReactPointerEvent,
   type RefObject,
 } from "react";
+import type { DevGrabStore } from "@xrift/world-components/dist/components/DevEnvironment/components/GrabSystem/store";
 
 /** Dispatched on this viewport's canvas, never on the whole editor. */
 export const WORLD_PLAY_TOUCH_INTERACT_EVENT = "xrift-studio:play-touch-interact";
+/**
+ * Picks up what the crosshair is on, or puts down what is held. Dispatched on
+ * the canvas so the player, which owns the camera, does the grab.
+ */
+export const WORLD_PLAY_TOUCH_GRAB_EVENT = "xrift-studio:play-touch-grab";
 
 type HeldInput = {
   code: string;
@@ -36,16 +43,40 @@ function sendKey(input: HeldInput, type: "keydown" | "keyup") {
   }));
 }
 
-/** DOM sibling of Canvas; mount only while touch World Play is running. */
+/**
+ * DOM sibling of Canvas; mount only while touch World Play is running.
+ *
+ * The right-hand column follows the official touch layout, top to bottom:
+ * grab / release, interact (use while holding), jump. Grabbing and interacting
+ * are separate buttons because they are separate actions in a published world.
+ */
 export function WorldPlayTouchControls({
   viewportRef,
   canInteract,
+  grabStore,
 }: {
   viewportRef: RefObject<HTMLDivElement | null>;
   canInteract: boolean;
+  grabStore: DevGrabStore;
 }) {
   const heldRef = useRef(new Map<number, HeldInput>());
   const [pressedCodes, setPressedCodes] = useState<ReadonlySet<string>>(new Set());
+  // Only the two values the buttons need: the state object changes every frame
+  // while something is carried.
+  const holding = useSyncExternalStore(
+    grabStore.subscribe,
+    () => grabStore.getState().phase === "holding" && grabStore.getState().vrHold === null,
+    () => false,
+  );
+  const hovering = useSyncExternalStore(
+    grabStore.subscribe,
+    () => grabStore.getState().hoveredId !== null,
+    () => false,
+  );
+  // 使う is held down. A ref as well as state, so releasing reads the press
+  // that actually happened rather than the render the handler came from.
+  const usingRef = useRef(false);
+  const [using, setUsing] = useState(false);
 
   const syncPressed = useCallback(() => {
     setPressedCodes(new Set([...heldRef.current.values()].map((input) => input.code)));
@@ -76,6 +107,9 @@ export function WorldPlayTouchControls({
     const cancelInputs = () => {
       releaseAll();
       syncPressed();
+      grabStore.useEnd();
+      usingRef.current = false;
+      setUsing(false);
     };
     const onVisibilityChange = () => {
       if (document.hidden) cancelInputs();
@@ -101,8 +135,21 @@ export function WorldPlayTouchControls({
       window.removeEventListener("focusin", onOutsideInput);
       document.removeEventListener("visibilitychange", onVisibilityChange);
       releaseAll();
+      // A finger still on 使う when Play stops must not leave the item in use.
+      grabStore.useEnd();
     };
-  }, [releaseAll, releasePointer, syncPressed, viewportRef]);
+  }, [grabStore, releaseAll, releasePointer, syncPressed, viewportRef]);
+
+  const dispatchToCanvas = (type: string) => {
+    viewportRef.current?.querySelector("canvas")?.dispatchEvent(new CustomEvent(type));
+  };
+
+  const endUse = () => {
+    if (!usingRef.current) return;
+    usingRef.current = false;
+    grabStore.useEnd();
+    setUsing(false);
+  };
 
   const press = (event: ReactPointerEvent<HTMLButtonElement>, code: string, key: string) => {
     if (event.button !== 0) return;
@@ -150,24 +197,64 @@ export function WorldPlayTouchControls({
           </button>
         ))}
       </div>
-      <div className="flex flex-col gap-2">
+      {/* A fixed width, so the column stays put when 掴む and インタラクト
+          turn into 離す and 使う. PlayControlsOverlay keeps its notes clear of it. */}
+      <div className="flex w-28 flex-col gap-2" role="group" aria-label="アクション">
         <button
           type="button"
-          className={`${buttonClass(false)} px-4 disabled:opacity-50`}
-          disabled={!canInteract}
-          title={canInteract ? "中央の対象を操作" : "操作できる対象に中央の照準を合わせる"}
+          className={`${buttonClass(false)} px-2 disabled:opacity-50`}
+          disabled={!holding && !hovering}
+          title={
+            holding
+              ? "持っている物を今の位置に置く"
+              : hovering
+                ? "中央の物を掴む"
+                : "掴める物に中央の照準を合わせる"
+          }
           onPointerDown={(event) => event.stopPropagation()}
           onClick={(event) => {
             event.stopPropagation();
-            const surface = viewportRef.current?.querySelector("canvas");
-            surface?.dispatchEvent(new CustomEvent(WORLD_PLAY_TOUCH_INTERACT_EVENT));
+            endUse();
+            dispatchToCanvas(WORLD_PLAY_TOUCH_GRAB_EVENT);
           }}
         >
-          操作
+          {holding ? "離す" : "掴む"}
         </button>
         <button
           type="button"
-          className={`${buttonClass(pressedCodes.has("Space"))} px-4`}
+          className={`${buttonClass(using)} px-2 disabled:opacity-50`}
+          disabled={!holding && !canInteract}
+          title={
+            holding
+              ? "持っている物を使う"
+              : canInteract
+                ? "中央の対象をインタラクト"
+                : "インタラクトできる対象に中央の照準を合わせる"
+          }
+          aria-pressed={holding ? using : undefined}
+          onPointerDown={(event) => {
+            event.stopPropagation();
+            // While something is held this is 使う: pressing starts the use
+            // and lifting the finger ends it, as with the mouse button.
+            if (event.button !== 0 || grabStore.getState().phase !== "holding") return;
+            event.currentTarget.setPointerCapture(event.pointerId);
+            usingRef.current = true;
+            grabStore.useStart();
+            setUsing(true);
+          }}
+          onLostPointerCapture={endUse}
+          onClick={(event) => {
+            event.stopPropagation();
+            // A held item is used, not interacted through.
+            if (grabStore.getState().phase === "holding") return;
+            dispatchToCanvas(WORLD_PLAY_TOUCH_INTERACT_EVENT);
+          }}
+        >
+          {holding ? "使う" : "インタラクト"}
+        </button>
+        <button
+          type="button"
+          className={`${buttonClass(pressedCodes.has("Space"))} px-2`}
           title="ジャンプ"
           aria-pressed={pressedCodes.has("Space")}
           onPointerDown={(event) => press(event, "Space", " ")}

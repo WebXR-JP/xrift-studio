@@ -41,6 +41,27 @@ Studio で制作中に見えている素材と動作を、そのまま公開先�
 
 ## Component・Graph・公開物
 
+- Item は、置かれたワールドの Scene にそのまま加わる。Skybox、IBL、Fog、Ambient Light、Shadow Map、Post Processing、露出、カメラ、SpawnPoint のようにワールド全体へ効く設定は、ワールドの公開物だけが適用する。Item のシーン設定は編集画面と Play で確認するためのもので、公開した Item には含めない。
+  - Item がこれらを適用すると、置き先のワールドの見た目と描画ループを書き換えてしまう。ブラウザ公開のワールドでは公式 `Item` を Entity の下へ `createPortal` で取り付けるため、Item の中で `useThree().scene` が返すのは `Scene` ではなくその Entity になる。`scene.environmentRotation` のような `Scene` 専用の値を読むと例外になり、ワールドごと読み込めなくなる。
+  - シーン設定に項目を追加するときは、ブラウザ公開（`XriftRuntimeScene` の `ownsWorldSettings`）とデスクトップ公開（`compile.ts` の `renderSceneEnvironment`）の両方で、Item に出力しないことを確認する。`e2e/world-studio-item.spec.ts` と `compiler/fixture.ts` の `assertItemLeavesWorldSettingsBehind` がこの条件を検査している。
+  - ブラウザ公開のワールドは、配置した Item を 1 件ずつエラー境界で囲む。表示できない Item があってもワールドは表示を続け、原因は Console に出す。
+- ブラウザ公開のランタイム（`XriftRuntimeScene`）は、Interaction Trigger と Script を `createPortal` で各 Entity の下へ取り付ける。ポータルの中では `useThree().scene` がその Entity を返すため、ほかの Entity、Scene・プレイヤー・共有状態のブリッジ、名前付きイベントを探す起点には使わない。起点は `XriftRuntimeScope` で配り、`useXriftRuntimeScope()` で受け取る（`packages/xrift-studio-runtime/src/script/scene-runtime.tsx`）。
+  - ワールドの起点は、ワールドを取り付けた Scene にする。Item の起点は Item 自身の根にする。Item の Graph と Script が扱えるのは Item の中の Entity とイベントだけで、置き先のワールドの Entity やブリッジには届かない。Script の `ctx.scene` も同じ起点を返す。
+  - Item には `XriftSceneRuntime` を取り付けない。Graph の `scene` ターゲットや `ctx.viewer` で Fog や画角を変えようとしても何も起きず、置き先のワールドの見た目は変わらない。プレイヤーの移動と共有状態のブリッジは Item の根に取り付け、Item の Graph から届くようにしている。
+  - デスクトップ公開の生成コードも同じ起点を使う。ワールドは `XriftRuntimeScope` を置かず、起点は `useThree().scene` になる。Interaction Trigger か Script を持つ Item は、中身を `XriftRuntimeScopeRoot` で包み、その Group を起点にする（`compile.ts` の `generateComponentSource`）。`XriftSceneRuntime` は出力しない（`renderSceneEnvironment`）。Item が `useThree().scene` を起点にすると、置き先のワールドの Scene ブリッジを自分のもので置き換え、取り外すときにワールドのブリッジごと消してしまう。
+  - 起点にする Group には、JSX で `userData` を渡さない。React Three Fiber は再描画のたびに `userData` を新しいオブジェクトへ差し替えるため、そこに保存したブリッジが消える。`XriftRuntimeScopeRoot` が Group を自分で作るのはこのためである。
+  - Play は `XriftRuntimeScope` を置かない。編集中の Scene には Item だけがあるので、起点は `useThree().scene` のままでよい。ただし Play は Item のプロジェクトでも `XriftSceneRuntime` を取り付けるため、Graph の `scene` ターゲットと `ctx.viewer` は Play では効き、公開した Item では効かない。Graph に `scene` ターゲットのアクションがある Item には、公開前の確認で注意（`interaction-trigger-scene-action-in-item`）を出す。`ctx.viewer` を使っているかどうかは Script を実行しないと分からないため、注意は出さない。
+  - ブラウザ公開のワールドは、Graph が指定した Skybox の画像を `XriftSceneRuntime` の `assets` に渡す。渡す対象は、有効な Interaction Trigger の `assetReferences` に含まれる `texture` と `skybox` の素材である。デスクトップ公開の `registerSceneGraphRuntime` と同じ内容を渡し、上下反転には素材の取り込み設定（マニフェストの `flipY`）を使う。
+  - ランタイムの起点や Scene ブリッジに関わるコードを追加・変更したら、`e2e/runtime-shell-trigger-scope.spec.ts` を実行する。ビルド済みシェルのワールド、ワールドに置いた Item、デスクトップ公開の生成コードで置いた Item のそれぞれで、起点と Skybox の画像の切り替えを検査している。生成コードの文字列は `interaction-trigger.fixture.ts` の `assertPublishedItemKeepsItsBehaviorToItself` で検査する。
+- 同じ Item を 1 つのワールドへ複数置くと、同じモジュールが配置の数だけ動く。Entity ID も Component ID もすべての配置で同じになるため、ID で区別しているものは配置ごとに分ける。配置の ID には、公式の `useItem().id` を使う。
+  - 配置の ID は、Item の根に置いた `XriftPlacement`（`packages/xrift-studio-runtime/src/script/placement-host.tsx`）が 1 回だけ読み取り、Context で配る。受け取る側は `useXriftPlacementId()`（`placement.tsx`）を使う。ワールドと Play には配置がないので `null` になり、従来どおりに動く。
+  - `placement.tsx` からは `@xrift/world-components` を読み込まない。Interaction Trigger のランタイムがこのファイルを読み込んでおり、`pnpm cli:test` はそのランタイムを Node 上で動かす。Node では `@xrift/world-components` を読み込めない。
+  - 公式 Component のうち、レジストリで `uniqueWithinScene` を付けた文字列は、`withXriftPlacement` で包んで配置の ID を前に付ける。対象は `Interactable`・`Grabbable`・`Seat`・`TextInput`・`VideoScreen`・`VideoPlayer`・`LiveVideoPlayer`・`ScreenShareDisplay` の `id`、`TagBoard` の `instanceStateKey`、`EntryLogBoard` の `stateNamespace` である。ブラウザ公開では `XriftRuntimeScene` のモジュール先頭で包み、デスクトップ公開では Item の生成コードだけが `Unplaced<名前>` として読み込んで包み直す（`compile.ts` の `renderRegisteredXriftComponent`）。`uniqueWithinScene` の項目を持つ公式 Component を追加したら、両方に加える。
+  - `withXriftPlacement` は `on` で始まるコールバックも包み、その中で呼ばれた `emitXriftInteraction` を、その配置からの通知として配る。Interaction Trigger は自分の配置の ID で待ち受けるため、ほかの配置の Graph は動かない。配置を指定しない通知（Play の `SceneViewport.tsx` など）は、これまでどおりすべての Trigger に届く。
+  - 共有状態（`XriftInstanceStateRuntime`）は、配置の ID を前に付けたキーで読み書きする。Graph には従来の名前で渡すので、Graph 側の変更は要らない。
+  - Script 向けに公開している `XriftSeat` と `XriftInteractable`（`world-components.ts`）は包まない。Script が使う ID は作者が決めるもので、`useItem().id` を含めるかどうかも Script 側で決める（[スクリプト](./SCRIPTING.md)）。
+  - デスクトップ公開の Item では、風に揺らす対象（`XRiftStudioWind`）も Item の根の下だけから探す。`useThree().scene` から探すと、同じ Item のほかの配置にある植物まで見つけてしまい、置いた数だけ重ねて揺らすことになる。ブラウザ公開は読み込んだ Entity から直接探すため、この問題は起きない。
+  - 配置ごとの扱いを変更したら、`e2e/runtime-shell-trigger-scope.spec.ts` の「同じItemを2つ置いた」テスト 2 本（ブラウザ公開とデスクトップ公開）を実行する。生成コードの文字列は `compiler/fixture.ts` の `assertItemIsToldApartFromItsOtherPlacements` と、`interaction-trigger.fixture.ts` の `assertPublishedItemKeepsItsBehaviorToItself` で検査する。
 - シーン設定画面に項目を追加したら、同じ作業でビューアーごとの実行時変更を許可するか決める。
   - ポストエフェクト、フォグ、環境光、Skybox、露出、視野角など見た目に関わる項目は、`packages/xrift-studio-runtime/src/script/scene-runtime.tsx` のブリッジに上書き口を追加し、Interactivity Graph の `scene` ターゲットと `ctx.viewer` の両方から書き込めるようにする。
   - シーン設定は全ビューアー共通のため、個別に上書きできなければ、処理の重い端末だけを除外できず全体の品質を下げることになる。書き込みは常にクライアントローカルとし、他のビューアーへは同期しない。Stop と再入室で元のシーン設定へ戻す。
@@ -49,6 +70,7 @@ Studio で制作中に見えている素材と動作を、そのまま公開先�
 - アセット ID や文字列など数値以外の値を Graph のプロパティにする場合は、`configuration` に置き、value ソケットを使わない。KHR_interactivity には string 型がなく、アセットや文字列は補間できないため duration も適用しない。アセットを参照するプロパティを追加したら、同じ作業でグラフから Component の `assetReferences` を導出し、コンパイラが依存素材を公開物へ含められるようにする。導出時はグラフ内の全アクションノードを走査する。`xrift/onInteract` から辿るだけでは、自動開始するグラフの依存素材を記録できない。
 - エディターに新しい操作を追加したら、同じ作業単位で MCP ツールも追加する。Inspector やツールバーからしか操作できない機能は、AI クライアントから扱えない。手順とサーフェスごとの権限は `docs/MCP_EDITOR_TOOLS.md` に従う。公開しない判断をした場合は、理由を同じ文書の「意図的に公開していない操作」へ記録する。
 - 公開したワールドが配信できるのはワールド直下のファイルに限られる。`public/` 配下のサブディレクトリは公開物に含まれないため、アセット、デコーダー、フォント、ランタイムマニフェストはすべて `public/` 直下に平坦に配置し、ファイル名で衝突を避ける。詳細は `docs/SCRIPTING.md` の「公開物はワールド直下にしか置けない」を参照する。
+- Studio 自身が実行中に読み込むデコーダー（Draco・KTX2）と Text のフォントは `public/` に置かず、`scripts/vite-local-three-vendor.ts` と `scripts/vite-local-text-fonts.ts` の Vite プラグインが依存パッケージから配信・出力する。プラグインはデスクトップ版の `vite.config.ts` とブラウザ版の `vite.preview.config.ts` の両方に入れる。ブラウザ版の設定に入れ忘れると GitHub Pages でこれらのファイルが 404 になり、Draco 圧縮モデルの追加が失敗する。両方の出力内容は `scripts/vite-runtime-files.test.mjs` で確認する。
 
 ### MToon・VRM 同梱ソースの扱い
 
@@ -71,6 +93,17 @@ Mesh Collider の形状は `packages/xrift-studio-runtime/src/mesh-collider-geom
 - 登録の途中で起きた想定外の例外は、形状ごとの境界 `XriftMeshColliderBoundary` でその形状だけにとどめる。Rapier の停止（`WebAssembly.RuntimeError`）は境界で止めず、上位へ渡す。止めると、読み込めたように見えて歩けないワールドが残る。
 - React Three Fiber は、境界で止めた例外もページ全体のエラーとして通知する。あらかじめ分かる失敗は、例外にせず登録前の確認で扱う。
 - しきい値や判定を変えるとき、Rapier を更新するときは、同梱の Rapier で確かめる。`node scripts/test-mesh-collider-physics.cjs` は、補正前の入力が Rapier を停止させることと、補正後の形状に着地できることを検査する。`pnpm cli:test` からも実行される。登録できない形状の扱いは `e2e/mesh-collider-refusal.spec.ts` で、実際の React と Rapier を使って確かめる。
+
+### オフの Mesh Renderer を Mesh Collider の形状に使う
+
+`Mesh Renderer` をオフにすると描画だけが止まる。同じ Entity に有効な `Mesh Collider` があり、有効な `Mesh Renderer` が 1 つもないときは、オフの `Mesh Renderer` を通常の描画処理で組み立て、描画しないグループに入れて形状だけを使う。見えない壁をメッシュの形で作るための挙動である。
+
+- 条件は `src/lib/visual-editor/mesh-collision-actions.ts` の `meshColliderUsesHiddenMesh` と `collisionOnlyMeshComponents` にまとめてある。編集画面と Play（`SceneViewport.tsx`）、デスクトップ公開の生成コード（`compiler/compile.ts`）、ブラウザ公開のランタイム JSON（`compiler/runtime-manifest.ts`）、診断（`collider-diagnostics.ts`）はこの 2 つを参照する。経路ごとに条件を書き分けない。
+- 同じ Entity に有効な `Mesh Renderer` があるときは、オフの `Mesh Renderer` を形状に使わない。差し替え前のモデルをオフのまま残しているシーンで、古い形の衝突判定が戻るのを防ぐためである。
+- オフの `Mesh Renderer` を読むのは同じ Entity の `Mesh Collider` だけにする。親 Entity の `Mesh Collider` と `Rigid Body` の Auto Collider には読ませない。共有 3D モデルのノード Entity は対象にしない。
+- 描画しないグループには `userData.xriftCollisionOnlyMesh` を付ける。ランタイム JSON では `Mesh Renderer` に `collisionOnly` を付け、ランタイムシェルはその `Mesh Renderer` を非表示で組み立てる。`prepareColliderClone` は、Collider 用の複製にその Entity 自身の形状だけを残す。
+- 当たり判定用に軽量化したモデル（`collisionModelAssetId`）を持つ `Mesh Collider` は、編集画面とデスクトップ公開ではそのモデルの形状を使い、オフの `Mesh Renderer` を組み立てない。ランタイムシェルは当たり判定用のモデルを読まないため、オフの `Mesh Renderer` の形状を使う。
+- 編集中に形状を線で表示するのは、Box Collider の線と同じ条件（選択中、または表示モード「Collider編集」）に限る。Play、サムネイル、公開先では描画しない。
 
 ## Scene の更新と描画性能
 

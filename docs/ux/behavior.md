@@ -42,7 +42,7 @@
 - 1 つの Entity に複数の Script Component を追加できる。実行順は Entity の階層順と Component の並び順で決まり、その順序を Inspector にも表示する。
 - スクリプトを選ぶと、宣言されたプロパティが型どおりに Inspector へ並ぶ。テクスチャなどの素材プロパティと Entity プロパティの選択結果は、`assetReferences` / `entityReferences` にも反映する。宣言を読み取れない場合は値を推測せず、「プロパティを読み取れません」と理由を表示する。
 - MCP クライアントは `get_scripting_capabilities` を使って、利用可能な `ctx.assets` / `ctx.audioSources` / `ctx.lights` / `ctx.materials` / `ctx.particles`、実行時イベント、ワールド座標と編集データの Entity 参照の境界、テクスチャ・音声ローダー、各セレクター、実行時一時操作と永続編集ツールの区別、近接送信からライト受信までの設定手順を取得できる。`list_script_templates`、`create_script_asset(templateId)`、`apply_script_template` は UI と同じバージョン 5 のカタログを使う。
-- アイテムプロジェクトでは重力と Rigid Body を実行しない。物理演算 API が未対応である旨をスクリプトのドキュメントと Inspector に明記する。
+- アイテムプロジェクトの Play では、サンプルフィールド上で重力と Rigid Body を実行する。重力とジャンプには新しいワールドの既定値を使う。物理演算 API が未対応である旨をスクリプトのドキュメントと Inspector に明記する。
 
 ### 操作中
 
@@ -83,7 +83,7 @@
   - 近接ライト設定手順ではセンサー・対象・受信側を解決し、`proximity-event` に対象参照、受信側に `core.light.*` と `event-light`、両スクリプトに同じチャンネルを設定する。
   - 永続的なライト編集は `core.light.*` の追加・更新・削除、音声編集は `import_audio_asset`、`place_asset`、`core.audio-source` の追加・更新・削除、その他の素材編集も専用ツールへ分離する。
   - `pnpm tauri:dev` のデバッグビルドだけに登録する特権付き Tauri MCP 連携は、WebView での JavaScript 実行と Tauri コマンドの `invoke` を許可する開発者向け自動操作であり、上記 stdio エディターツールとは権限境界が異なる。リリースビルドには登録・搭載せず、公開された承認経路としても扱わない。
-- `https://` で始まる外部モジュールを読み込むスクリプトや、Runtime JSON 出力を選択した場合は、公開を止める診断を対象スクリプトと理由つきで表示する。
+- `https://` で始まる外部モジュールを読み込むスクリプトや、ブラウザ版の公開で XRift のコード検査に拒否される書き方を含むスクリプトを使う場合は、公開を止める診断を対象スクリプトと理由つきで表示する。
 - 取り込み由来のスクリプトも追加承認なしで変換・実行し、変換失敗時は Play を開始せず Console に対象と理由を表示する。
 
 ### 戻り先
@@ -99,15 +99,15 @@
 
 ## F-38 操作のトリガーの状態設計
 
-参照: MI-05, MI-09, MI-11, MI-14, MI-25, MI-60, MI-89
+参照: MI-05, MI-09, MI-11, MI-14, MI-25, MI-60, MI-77, MI-89, MI-102
 
 `Interactable` で包む GLB は、読み込み完了後やモデルの差し替え後も照準の判定対象へ追加する。編集・Play・公開出力で共通のレイヤー追従処理を使い、公式 `Interactable` の登録・`enabled`・コールバックを維持する。未読み込み中は反応せず、読み込み後は届く距離で照準が反応してクリックできる。無効化や取り外し後は反応を解除する。モデルの当たり判定は描画メッシュを使うため、インタラクトのためだけに Collider を追加する必要はない。
 
 ### 操作前
 
-- Component 追加メニューの Interaction カテゴリに「Interaction Trigger」を配置する。Node Graph が 1 つもない場合は Component 追加と同時に新規作成し、「On Interact」だけを配置した状態でノードエディターを開く。
-- Inspector のカードには対象 Graph の選択、Graph を開く操作、押したときの処理一覧を表示する。`Interactable` が付いていない Entity では、操作できない理由と追加操作を Play 前に示す。
-- ノードエディターのパレットでは「On Interact」を Event、「Set Property」「Toggle Property」を Entity の Category に並べる。追加直後の処理ノードは対象未設定であることを診断に表示する。
+- Component 追加メニューの Interaction カテゴリに「Interaction Trigger」を配置する。Node Graph が 1 つもない場合は Component 追加と同時に新規作成し、「On Interact」だけを配置した状態でノードエディターを開く。Entity 自身か親が `Grabbable` を持ち、Entity に `Interactable` がない場合は、「On Grab」だけを配置する。手に持つ物は押せないためである。
+- Inspector のカードには対象 Graph の選択、Graph を開く操作、きっかけごとの処理一覧（押したとき・掴んだとき・離したとき・使い始めたとき・使い終えたとき）を表示する。グラフのきっかけに必要な公式 Component がない Entity では、動かない理由と追加操作を Play 前に示す。押す操作には同じ Entity の `Interactable`、掴む操作には Entity 自身か親の `Grabbable` を案内し、掴むだけのグラフに `Interactable` は案内しない。親の `Grabbable` で動く場合は、その Entity の名前を添える。
+- ノードエディターのパレットでは「On Interact」「On Grab」「On Release」「On Use Start」「On Use End」を Event、「Set Property」「Toggle Property」を Entity の Category に並べる。追加直後の処理ノードは対象未設定であることを診断に表示する。グラフの取り付け先が掴まれる Entity のときは、「よく作るもの」で掴む操作のレシピを先に並べる。
 
 ### 処理中
 
@@ -119,6 +119,8 @@
 
 - ノードカードには「SpeakerのAudio Sourceを再生する」のように対象と結果を自然な文で表示する。Inspector の一覧にも同じ文を並べ、Node Graph を開かなくても動作を把握できるようにする。
 - Play では公式 `Interactable` の登録対象へ Studio がレイキャストを行い、押したときの処理を音源・ライト・Entity 表示へ適用する。公開ワールドにも同じ実行環境モジュールと正規形式の Graph を出力する。
+- 掴む操作は公式 `Grabbable` のコールバックから始める。ワールドの Play でもアイテムの Play でも、公式の掴み操作（G キーで掴む・離す、掴んでいる間のクリックが「使う」）で試せる。「使う」のコールバックは、`On Use Start` か `On Use End` を持つグラフがあるときだけ `Grabbable` へ渡す。
+- 掴んだとき・離したときの処理は、掴んだ本人の画面だけで動かす。全員に反映したい変更は「同じ部屋の全員に反映する」で共有する。
 - Trigger で後から表示する Entity は、初期状態が無効（非表示）であっても公開ワールドへ出力する。
 
 ### 失敗時
@@ -131,7 +133,7 @@
 - ノードエディターを閉じると元の Entity の Inspector へ戻り、「開く」からいつでも同じ Graph を開き直せる。
 - 変更は元に戻す履歴と自動保存の対象にする。Graph は素材として保存し、同じ Graph を参照する他の Entity にも変更を反映する。
 
-完了条件: Entity へ「Interaction Trigger」を追加し、公式 `Interactable` を押したときに別 Entity やその Component のプロパティを変更できる。対象・Component・プロパティ・値をノードエディター上でシーンから選べ、Inspector に動作一覧が表示される。Play・公開ワールド・MCP が同じ正規形式の Graph と適用経路を使う。
+完了条件: Entity へ「Interaction Trigger」を追加し、公式 `Interactable` を押したときに別 Entity やその Component のプロパティを変更できる。公式 `Grabbable` で掴んだとき・離したとき・使ったときにも同じ処理を始められ、`Grabbable` が親にあるアイテムでも動く。対象・Component・プロパティ・値をノードエディター上でシーンから選べ、Inspector に動作一覧が表示される。Play・公開ワールド・MCP が同じ正規形式の Graph と適用経路を使う。
 
 ### F-28 Vehicle / Seat の追加と確認（MI-69、MI-72）
 

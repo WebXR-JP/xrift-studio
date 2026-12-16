@@ -185,7 +185,7 @@ export function OfficialXriftComponentStore({
                 <Notice text="DevEnvironmentは開発用です。シーンには配置できません。" />
               ) : null}
               {projectKind === "item" && "templateId" in selected ? (
-                <Notice text="アイテムにも追加できます。乗車・着席はプレイヤーが必要なため、配置先のワールドで確認してください。" />
+                <Notice text="アイテムにも追加できます。乗車・着席はPlayのサンプルフィールドで試せます。" />
               ) : null}
               {disabledReason ? <Notice warning text={disabledReason} /> : null}
               {error ? (

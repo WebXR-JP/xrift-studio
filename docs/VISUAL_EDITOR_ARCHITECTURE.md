@@ -139,7 +139,7 @@ Tauri 側のプロジェクト探索では、ルートに有効な `xrift-studio
   - 編集時は `Entity` / 素材の選択、素材配置、ギズモ操作、Transform とマテリアルの編集を有効にする。
   - Play 中は `SceneDocument` と `AssetManifest` の編集を [4.6](#46-playsession-と実行環境-profile) が許可する範囲へ制限し、ギズモとドロップ先を隠す。プロジェクト種別に対応するプレビュープロファイルで体験を確認する。
   - Stop 時は Play 中のアバター、カメラ、入力状態を破棄し、Play 開始前の編集時の選択状態へ戻す。
-- ワールド動作確認プロファイルにおけるキーボード / ゲームパッド / XR 入力は `InputAdapter` と `ControllerPlugin` を介して処理し、アイテムプレビュープロファイルへワールド移動操作を混ぜない。
+- ワールド動作確認プロファイルにおけるキーボード / ゲームパッド / XR 入力は `InputAdapter` と `ControllerPlugin` を介して処理する。アイテムプレビュープロファイルも同じプレイヤーと入力を使い、エディターが用意するサンプルフィールド上で動かす。サンプルフィールドは `SceneDocument` に書き込まず、公開物にも含めない。
 
 ### Inspector
 
@@ -214,6 +214,7 @@ Tauri 側のプロジェクト探索では、ルートに有効な `xrift-studio
 | `edit.rotate` | `Rotate3d` | 回転 | 回転ツール | `E` | 押下中 active |
 | `edit.scale` | `Scale3d` | 拡大縮小 | 拡大縮小ツール | `R` | 押下中 active |
 | `edit.focus` | `Focus` | 選択へフォーカス | 選択へフォーカス | `F` | neutral |
+| `edit.cut` | `Scissors` | 切り取り | 切り取り | `Ctrl/Cmd+X` | neutral |
 | `edit.copy` | `Copy` | コピー | コピー | `Ctrl/Cmd+C` | neutral |
 | `edit.paste` | `ClipboardPaste` | 貼り付け | 貼り付け | `Ctrl/Cmd+V` | neutral / 不可時 disabled |
 | `edit.duplicate` | `CopyPlus` | 複製 | 複製 | `Ctrl/Cmd+D` | neutral |
@@ -511,7 +512,7 @@ Play の実行中だけ存在する値は `PlaySession` のエディター実行
 - `RuntimePlugin`: `start`、`update`、`stop`、`dispose` のライフサイクルを持つ。
 - `entityRevisions`: `Entity` ID ごとの実行環境世代。許可された編集変更を反映する時だけ対象 `Entity` の世代を進め、その `Entity` のプラグイン、アニメーションミキサー、物理ボディを破棄して再生成する。
 
-ワールドプレビューのキーボード / ゲームパッド / XR アクションは `InputAdapter`、移動と物理演算は登録済みの `ControllerPlugin` / `PhysicsRuntimePlugin` で処理する。コントローラー固有の一時的な実行時状態をプロジェクトドキュメントへ保存せず、アイテムプレビュープロファイルにはワールド移動を適用しない。
+ワールドプレビューのキーボード / ゲームパッド / XR アクションは `InputAdapter`、移動と物理演算は登録済みの `ControllerPlugin` / `PhysicsRuntimePlugin` で処理する。コントローラー固有の一時的な実行時状態はプロジェクトドキュメントへ保存しない。アイテムプレビュープロファイルは、同じプレイヤーと物理演算をサンプルフィールド上で使う。開始位置はアイテムの描画範囲から決め、重力とジャンプには新しいワールドの既定値を使う。
 
 Play 中も、`Entity` の選択、Transform、コライダー、Animation、`Hierarchy` 構造、および `Entity` の追加・削除・複製・親変更・`Component` 追加といった編集コマンドを許可する。これらは通常どおり履歴と自動保存へ記録し、`PlaySession` は更新後の実行入力をコピーして追加・削除・更新された `Entity` だけを差分同期する。MCP からの書き込みも同じリビジョン検査と同期経路を使う。一方、素材、マテリアル、シーン設定の編集や、実行環境で生成された値の書き戻しは無効にする。
 
@@ -619,7 +620,7 @@ XRift 固有の `Component` には `xrift.*` 名前空間と明示的なワー�
 Registry が型付きで扱う XRift Component は次の 16 種とする: `Interactable`、`Grabbable`、`Seat`、`Mirror`、`Skybox`、`VideoScreen`、`VideoPlayer`、`LiveVideoPlayer`、`Video180Sphere`、`ScreenShareDisplay`、`SpawnPoint`、`TextInput`、`TagBoard`、`EntryLogBoard`、`Portal`、`BillboardY`。
 
 - Props の定義は [公式 API リファレンス](https://docs.xrift.net/world-components/components/) ではなく、実際にステージング環境へインストールされる `@xrift/world-components` の公開エクスポートを基準とする。対象バージョンは `src/lib/xrift-cli.ts` の `COMPILER_WORLD_COMPONENTS_PACKAGE_SPEC` を単一の宣言箇所とし、`package.json` とワールド実行環境シェルの三箇所が一致することを `pnpm cli:test`（`scripts/check-world-components-alignment.mjs`）で強制する。
-- 生成コードでは、たとえば `VideoScreen` に必須の `id` と任意の `url` を出力し、`sync` は `VideoPlayer` ではなく `LiveVideoPlayer` にだけ出力する。`Grabbable` は `sync` と離した位置の共有、`Seat` は座面の姿勢と `exitOffset` を出力し、`onUseStart` / `onControlInput` などの実行時コールバックはドキュメントへ保存しない。
+- 生成コードでは、たとえば `VideoScreen` に必須の `id` と任意の `url` を出力し、`sync` は `VideoPlayer` ではなく `LiveVideoPlayer` にだけ出力する。`Grabbable` は `sync` と離した位置の共有、`Seat` は座面の姿勢と `exitOffset` を出力し、`onUseStart` / `onControlInput` などの実行時コールバックはドキュメントへ保存しない。`Grabbable` の `onGrab`・`onRelease`・`onUseStart`・`onUseEnd` は、Node Graph が待っているものだけを固定の形で出力する（[プレイヤーの操作を受ける入口](./KHR_INTERACTIVITY_EDITOR.md#プレイヤーの操作を受ける入口)）。
 - `EntryLogBoard` の入れ子になった部分オブジェクトは JSON オブジェクトとしてスキーマ検証し、関数型の `formatTimestamp` / `onJoin` / `onLeave` はビジュアルドキュメントにコードを保存せずパッケージの既定動作へ委ねる。`Interactable` の必須 `onInteract` は固定の no-op アダプターを生成し、任意コードをドキュメントから注入しない。
 - `DevEnvironment` はローカル起動用ラッパーであり、シーン編集用 `Component` にはしない。Box / メッシュのコライダーは `@xrift/world-components` のエクスポートではなく Rapier の物理コンポーネントとして、汎用コライダー Registry とコンパイラーアダプターで扱う。
 
@@ -640,7 +641,7 @@ Registry が型付きで扱う XRift Component は次の 16 種とする: `Inter
 - 更新順序は `Entity` の階層順、続いて `Entity` 内の `Component` 並び順で一意に確定する。個別の `useFrame` を並べず、単一のスケジューラーが確定した順序で呼び出す。システムクエリや優先度指定は導入しない。
 - 名前付きエクスポート `Render` の役割は宣言的な追加描画だけである。R3F の `useFrame` はコールバック例外をスクリプト単位で隔離できないため、Play と公開時の診断で拒否し、フレームごとの処理は `start().update(delta)` へ統一する。
 - Stop 時は生成したモジュール、Blob URL、タイマー、リスナーを明示的に破棄する。React のアンマウントに依存しない。
-- アイテムプロジェクトは重力と RigidBody を持たないため、物理演算へアクセスする API は未対応として縮退動作とし、動作しているように見せかけない。
+- アイテムプロジェクトの重力は配置先のワールドが決める。Play ではサンプルフィールド上で新しいワールドの既定値を使って RigidBody を動かすが、物理演算へアクセスする API は未対応として縮退動作とし、動作しているように見せかけない。
 
 #### 音声 / 音源の所有境界
 
@@ -695,7 +696,7 @@ Play は iframe や Worker を挟まずアプリ本体と同一レルムで動�
 
 - スクリプトのソースファイルとホスト側アダプターはステージングのオーバーレイファイルとして出力し、生成した `src/World.tsx` から静的インポートで参照する。`.ts` / `.js` は静的アセットとして許可しないため、必ずオーバーレイファイルとして出力する。
 - ステージングへインストールできる npm パッケージは既存の許可リストに限定する。スクリプトが任意のパッケージを要求する形は採らない。
-- ランタイム JSON 出力はスクリプトを表現できないため、選択された場合は公開を止めるブロッキング診断とする。未処理のままマニフェストへ素通ししない。
+- ランタイム JSON 出力のマニフェストには、スクリプト Asset の ID、プロパティ、明示参照だけを書く。コードはブラウザ版アップロードがワールドの直下に置く静的モジュールとして出力し、シェルのエントリーが静的インポートする（[ブラウザからのワールド・アイテム公開](./WEB_UPLOAD.md#スクリプト)）。子 Entity を包むスクリプトには、ランタイムが Entity 自身の子オブジェクトをまとめたグループと子孫 Entity を `children` として渡し、Play と同じ入れ子で描画する。
 - 同じ入力から同じ出力を得る決定性を維持する。生成する識別子はハッシュ由来とし、挿入順や時刻に依存させない。
 
 ### 4.9 Interactivity (KHR_interactivity)
@@ -1293,7 +1294,7 @@ SDK API リファレンスのアップロード結果は ID、バージョン、
 - [ ] ギズモまたは `Inspector` から位置・回転・大きさを変更すると、両方の表示が一致する。
 - [ ] Play は同じエディター中央の `Play Window` で始まり、境界・ヘッダー・実行コピー表示で通常の `Scene View` と区別できる。Vite、CLI、ポート、別ブラウザを操作する必要がない。
 - [ ] Play 中は `Entity` の Transform、コライダー、Animation、追加・削除・複製・親変更・`Component` 追加を通常の履歴と自動保存で変更でき、追加・削除・更新された `Entity` だけを実行環境へ差分同期する。素材、マテリアル、シーン設定は変更できない。
-- [ ] ワールドプレビューのコントローラーと物理演算は登録済みの実行環境アダプターを使い、アイテムプレビューにワールド用コントローラーを適用しない。
+- [ ] ワールドプレビューのコントローラーと物理演算は登録済みの実行環境アダプターを使い、アイテムプレビューでも同じコントローラーをサンプルフィールド上で使う。
 - [ ] Stop 後は `PlaySession` が破棄され、Play 中の許可された調整を含む最新の `SceneDocument`、Play 前と同じ `AssetManifest`、選択状態、編集カメラへ戻る。実行環境上の位置や速度は書き戻さない。
 - [ ] マテリアル / テクスチャは `Inspector` のスキーマで編集し、`Assets` 下部に別のプロパティ編集フォームを作らない。
 - [ ] GLB / glTF を `Assets` へドロップすると、元ファイル、派生データ、サムネイル、`AssetManifest` がトランザクションとして保存され、明示的なシーンへのドロップ以外では `Entity` を増やさない。

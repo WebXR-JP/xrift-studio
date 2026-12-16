@@ -7,6 +7,7 @@ import {
   XRIFT_INTERACTION_SCOPE_LABELS,
   XRIFT_INTERACTION_SELF_ENTITY_ID,
   XRIFT_INTERACTION_TARGET_LABELS,
+  xriftInteractionTargetHasNoComponent,
   type XriftInteractionPropertyDescriptor,
   type XriftInteractionTargetKind,
 } from "../../../packages/xrift-studio-runtime/src/script/interaction-trigger";
@@ -129,7 +130,9 @@ export function collectInteractionTriggerTargets(
     {
       entityId: XRIFT_INTERACTION_PLAYER_ENTITY_ID,
       name: "プレイヤー",
-      path: "押した人",
+      // Not「押した人」: the same row is what a graph that starts from a grab
+      // writes to, and nobody pressed anything there.
+      path: "操作した人",
       components: [
         {
           componentId: "",
@@ -330,14 +333,47 @@ export function findInteractionTriggerTarget(
   return targets.find((target) => target.entityId === entityId);
 }
 
+/**
+ * The row an action is pointed at.
+ *
+ * A Component id alone does not tell rows apart. The Entity itself, animation,
+ * and every row of the graph's own Entity carry an empty one, because none of
+ * them has an id to give. Matching on the id made all of those the Entity
+ * itself: choosing「音源」for the graph's own Entity wrote「表示」, and a node
+ * that changes a Material read as one that hides the Entity.
+ *
+ * The target kind is what an action records about what it writes, so it picks
+ * the row. The id then only has to agree where it can mean something - a
+ * Material action written without `material` as its id is still the Material
+ * row, while an Audio Source action naming a Component this Entity does not
+ * have is no row at all.
+ */
 export function findInteractionTriggerTargetComponent(
   targets: readonly InteractionTriggerTargetEntity[],
   entityId: string,
   componentId: string,
+  targetKind: string,
 ): InteractionTriggerTargetComponent | undefined {
-  return findInteractionTriggerTarget(targets, entityId)?.components.find(
-    (component) => component.componentId === componentId,
+  const sameKind = (
+    findInteractionTriggerTarget(targets, entityId)?.components ?? []
+  ).filter((component) => component.targetKind === targetKind);
+  return (
+    sameKind.find((component) => component.componentId === componentId) ??
+    (xriftInteractionTargetHasNoComponent(targetKind) ? sameKind[0] : undefined)
   );
+}
+
+/**
+ * A value that tells one row of an Entity from every other.
+ *
+ * For a picker's options, where the Component id cannot be the value: several
+ * rows share an empty one, and a `<select>` reports the first option holding
+ * the chosen value rather than the one that was clicked.
+ */
+export function interactionTriggerTargetComponentKey(
+  component: Pick<InteractionTriggerTargetComponent, "componentId" | "targetKind">,
+): string {
+  return `${component.targetKind}:${component.componentId}`;
 }
 
 /**
@@ -373,8 +409,11 @@ export function describeInteractionTriggerAction(
   const entity = findInteractionTriggerTarget(targets, action.entityId);
   const descriptor = getXriftInteractionProperty(action.targetKind, action.property);
   if (!entity || !descriptor) return "対象が未設定";
-  const component = entity.components.find(
-    (candidate) => candidate.componentId === action.componentId,
+  const component = findInteractionTriggerTargetComponent(
+    targets,
+    action.entityId,
+    action.componentId,
+    action.targetKind,
   );
   const componentLabelText =
     component?.label ?? XRIFT_INTERACTION_TARGET_LABELS[descriptor.target];

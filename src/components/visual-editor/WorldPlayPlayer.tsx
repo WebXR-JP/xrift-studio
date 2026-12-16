@@ -3,6 +3,7 @@ import { PointerLockControls } from "@react-three/drei";
 import { useThree } from "@react-three/fiber";
 import { XR, createXRStore } from "@react-three/xr";
 import {
+  useCallback,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -34,9 +35,16 @@ import type {
  * catch. `scripts/check-world-components-alignment.mjs` fails the build if any
  * of these paths stops resolving, so a package upgrade that moves them is a
  * build error rather than a silent behaviour change.
+ *
+ * From 0.75 the package's `exports` map lists only its entry points, which
+ * closes every `dist/...` path to a bundler and to TypeScript. The patch in
+ * `patches/` adds a single `./dist/*` line to that map and changes no code, so
+ * these are still the published files. `dist/*` maps to `dist/*.js`, which is
+ * why a folder is named by its `index`.
  */
 import { Crosshair } from "@xrift/world-components/dist/components/DevEnvironment/components/Crosshair";
-import { GrabSystem } from "@xrift/world-components/dist/components/DevEnvironment/components/GrabSystem";
+import { GrabSystem } from "@xrift/world-components/dist/components/DevEnvironment/components/GrabSystem/index";
+import { GRAB_KEY } from "@xrift/world-components/dist/components/DevEnvironment/components/GrabSystem/constants";
 import {
   createDevGrabStore,
   type DevGrabStore,
@@ -46,15 +54,17 @@ import {
   MOVE_SPEED,
   RESPAWN_Y_THRESHOLD,
 } from "@xrift/world-components/dist/components/DevEnvironment/constants";
+import { isGameKeyEvent } from "@xrift/world-components/dist/components/DevEnvironment/utils";
 
 import type { Vec3 } from "../../lib/visual-editor/scene-document";
+import { WORLD_PLAY_TOUCH_GRAB_EVENT } from "./WorldPlayTouchControls";
 import { createDevTeleportStore, type DevTeleportStore } from "@xrift/world-components/dist/components/DevEnvironment/components/DevTeleport/store";
 
 /** The aim reticle a player sees in a published world. */
 export const WorldPlayCrosshair = Crosshair;
 
 /**
- * Attribute the Scene View marks its viewport with while a World is playing.
+ * Attribute the Scene View marks its viewport with while Play is running.
  *
  * Play scopes everything global it does - the pointer lock, the crosshair - to
  * this element, because in an editor the rest of the window is still the
@@ -201,29 +211,48 @@ export function useWorldPlayTeleport(playing: boolean): DevTeleportStore {
 /**
  * The Play player: pointer-lock look, the official physics character, grabbing.
  *
- * Mounted only while a World project is playing, inside Studio's `<Physics>`
- * and `XRiftProvider`, so the capsule collides with the same Colliders the
+ * Mounted only while Play is running, inside Studio's `<Physics>` and
+ * `XRiftProvider`, so the capsule collides with the same Colliders the
  * published world builds and `useSpawnPoint()` sees the same SpawnPoint.
+ *
+ * An Item's Play mounts the same player on the editor's sample field, so what
+ * an Item does when somebody walks up to it, presses it or picks it up is
+ * checked against the character XRift runs, not a second one written here.
  */
 export function WorldPlayPlayer({
   spawnPosition,
   spawnYaw,
+  spawnPitch = 0,
   allowInfiniteJump,
   grabStore,
   seatStore,
   movementRef,
   teleportStore,
+  touchAim = false,
   onLockRefused,
 }: {
   /** Capsule centre, already lifted off the floor the SpawnPoint marks. */
   spawnPosition: Vec3;
   /** SpawnPoint heading in radians. */
   spawnYaw: number;
+  /**
+   * Radians above the horizon the player starts looking, negative for below.
+   *
+   * A World starts level, as a SpawnPoint has no pitch. An Item starts with
+   * the player looking at it, and an Item on the floor is below eye level.
+   */
+  spawnPitch?: number;
   allowInfiniteJump: boolean;
   grabStore: DevGrabStore;
   seatStore: WorldPlaySeatStore;
   movementRef: RefObject<PlayerMovement>;
   teleportStore: DevTeleportStore;
+  /**
+   * Touch Play: aim at grabbable objects without a pointer lock, as XRift does
+   * on a phone. The touch controls' 掴む button then picks up what the
+   * crosshair is on.
+   */
+  touchAim?: boolean;
   /** Called when the browser turns the pointer lock down, so Play can say so. */
   onLockRefused?: (reason: WorldPlayLockFailure) => void;
 }) {
@@ -421,6 +450,64 @@ export function WorldPlayPlayer({
     };
   }, [surface]);
 
+  // G reaches the grab system.
+  //
+  // `GrabSystem` listens for G on `window` as the event comes back up, and the
+  // official `PhysicsPlayer` - mounted beside it here the way `DevEnvironment`
+  // mounts it - claims every key on the way down and stops it there. The press
+  // never arrived, so nothing could be picked up in Play. This listener goes
+  // on in a layout effect, ahead of the player's own, and does with the press
+  // what `GrabSystem` does: put down what is held, or pick up what the
+  // crosshair is on while the mouse is captured. The store, the reach and the
+  // hold are still the official ones; only the key is carried across. The
+  // touch controls' 掴む button arrives here too, as a canvas event.
+  //
+  // A press it acted on stops here, so a package version that lets G through
+  // to `GrabSystem` cannot pick something up and put it down in one press.
+  //
+  // The camera is read through a ref so the listener is added once: adding it
+  // again later would queue it behind the player's, which is the position
+  // `GrabSystem` is stuck in.
+  const cameraRef = useRef(camera);
+  cameraRef.current = camera;
+  const touchAimRef = useRef(touchAim);
+  touchAimRef.current = touchAim;
+  // Where the crosshair may pick something up: while the mouse is captured, or
+  // always in touch Play, where there is no lock to take. The same rule the
+  // official DevEnvironment and a published world on a phone follow.
+  const canAimGrab = useCallback(
+    () => document.pointerLockElement === surface || touchAimRef.current,
+    [surface],
+  );
+  useLayoutEffect(() => {
+    // Put down what is held, or pick up what the crosshair is on. Reports
+    // whether it did either.
+    const toggleGrab = (): boolean => {
+      const state = grabStore.getState();
+      if (state.phase === "holding") {
+        grabStore.release();
+        return true;
+      }
+      if (!canAimGrab() || !state.hoveredId) return false;
+      grabStore.grab(state.hoveredId, cameraRef.current.position);
+      return true;
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.repeat || event.key.toLowerCase() !== GRAB_KEY) return;
+      if (!isGameKeyEvent(event)) return;
+      if (!toggleGrab()) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    };
+    const onTouchGrab = () => { toggleGrab(); };
+    window.addEventListener("keydown", onKeyDown, true);
+    surface.addEventListener(WORLD_PLAY_TOUCH_GRAB_EVENT, onTouchGrab);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown, true);
+      surface.removeEventListener(WORLD_PLAY_TOUCH_GRAB_EVENT, onTouchGrab);
+    };
+  }, [canAimGrab, grabStore, surface]);
+
   // The official PhysicsPlayer owns seated movement. Studio only gates occupancy
   // to a mounted player and releases it on Stop.
   useLayoutEffect(() => seatStore.bindPlayer(() => true), [seatStore]);
@@ -432,9 +519,9 @@ export function WorldPlayPlayer({
   useLayoutEffect(() => {
     if (aimedRef.current) return;
     aimedRef.current = true;
-    camera.rotation.set(0, spawnYaw, 0, "YXZ");
+    camera.rotation.set(spawnPitch, spawnYaw, 0, "YXZ");
     camera.updateProjectionMatrix();
-  }, [camera, spawnYaw]);
+  }, [camera, spawnPitch, spawnYaw]);
 
   // Stop must hand the mouse back. Leaving the lock on after the player is gone
   // would leave the editor unclickable with nothing left on screen to explain
@@ -465,7 +552,7 @@ export function WorldPlayPlayer({
         touchInputRef={touchInputRef}
         xrOriginRef={xrOriginRef}
       />
-      <GrabSystem store={grabStore} canAim={() => document.pointerLockElement === surface} />
+      <GrabSystem store={grabStore} canAim={canAimGrab} />
     </XR>
   );
 }

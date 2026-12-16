@@ -41,6 +41,10 @@ import {
 } from "three";
 import { createXriftExtrudeGeometry } from "../extrude-geometry.js";
 import {
+  resolveXriftCylinderGeometryArgs,
+  type XriftCylinderGeometryOptions,
+} from "../cylinder-geometry.js";
+import {
   GLTFLoader,
   type GLTF,
 } from "three/examples/jsm/loaders/GLTFLoader.js";
@@ -287,7 +291,13 @@ export class XriftThreeLoader {
       const group = entities.get(entity.id);
       if (!group) continue;
       for (const component of entity.components) {
-        if (!component.enabled) continue;
+        // A Mesh Renderer that is switched off is still built while the
+        // Entity's Mesh Collider reads its shape. It stays out of the drawing.
+        const collisionOnly =
+          !component.enabled &&
+          component.type === "mesh" &&
+          component.collisionOnly === true;
+        if (!component.enabled && !collisionOnly) continue;
         const object = this.createComponentObject({
           component,
           entity,
@@ -305,6 +315,10 @@ export class XriftThreeLoader {
           diagnostics,
         });
         if (object) {
+          if (collisionOnly) {
+            object.visible = false;
+            object.userData.xriftCollisionOnlyMesh = true;
+          }
           group.add(object);
           if (
             component.type === "spawn-point" ||
@@ -681,7 +695,7 @@ export class XriftThreeLoader {
           ? runtimeDoubleSidedMToonMaterial(component, input)
           : runtimeAuthoredSurfaceMaterial(component, input);
         const mesh = new Mesh(
-          createPrimitiveGeometry(component.geometry.primitive),
+          createPrimitiveGeometry(component.geometry.primitive, component.geometry.cylinder),
           material ?? new MeshStandardMaterial({ color: 0xbfc7d5 }),
         );
         applyClassicShaderMeshState(mesh, material);
@@ -1324,10 +1338,13 @@ function createPrimitiveGeometry(
       ? Primitive
       : never
     : never,
+  cylinder?: XriftCylinderGeometryOptions,
 ): BufferGeometry {
   if (primitive === "box") return new BoxGeometry();
   if (primitive === "sphere") return new SphereGeometry(0.5, 32, 20);
-  if (primitive === "cylinder") return new CylinderGeometry(0.5, 0.5, 1, 32);
+  if (primitive === "cylinder") {
+    return new CylinderGeometry(...resolveXriftCylinderGeometryArgs(cylinder));
+  }
   if (primitive === "cone") return new ConeGeometry(0.5, 1, 32);
   return new PlaneGeometry(1, 1);
 }

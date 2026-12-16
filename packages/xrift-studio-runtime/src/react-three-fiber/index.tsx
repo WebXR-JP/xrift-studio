@@ -1,11 +1,19 @@
 import { XRiftStudioMeshColliders } from "../mesh-colliders.js";
+import { XriftPlacedItemBoundary } from "../placed-item-boundary.js";
 import { installPositionalAudioCleanup } from "../positional-audio-cleanup.js";
 import { createSceneRenderTarget } from "../scene/postprocessing.js";
 import { resolveXriftRuntimePhysicsMode, type XriftRuntimePhysicsSetting } from "../physics-mode.js";
 import { XriftModelInstancing } from "../script/model-instancing.js";
 import { XriftShadowMapSettings, type XriftShadowMapType } from "../script/light.js";
+import { XriftScriptHost, XriftScriptRoot } from "../script/host.js";
+import {
+  isCompiledScript,
+  type ScriptAssetRuntimeDescriptor,
+  type ScriptRenderProps,
+} from "../script/api.js";
 const EMPTY_INSTANCING_ENTITIES: readonly string[] = [];
 import {
+  cloneElement,
   Fragment,
   useEffect,
   useLayoutEffect,
@@ -13,6 +21,8 @@ import {
   useRef,
   useState,
   type ComponentProps,
+  type ComponentType,
+  type ReactElement,
   type ReactNode,
 } from "react";
 import {
@@ -22,19 +32,19 @@ import {
   type ThreeElements,
 } from "@react-three/fiber";
 import {
-  EntryLogBoard,
-  Grabbable,
+  EntryLogBoard as UnplacedEntryLogBoard,
+  Grabbable as UnplacedGrabbable,
   Item,
-  LiveVideoPlayer,
+  LiveVideoPlayer as UnplacedLiveVideoPlayer,
   Mirror,
   Portal,
-  ScreenShareDisplay,
-  Seat,
-  TagBoard,
-  TextInput,
+  ScreenShareDisplay as UnplacedScreenShareDisplay,
+  Seat as UnplacedSeat,
+  TagBoard as UnplacedTagBoard,
+  TextInput as UnplacedTextInput,
   Video180Sphere,
-  VideoPlayer,
-  VideoScreen,
+  VideoPlayer as UnplacedVideoPlayer,
+  VideoScreen as UnplacedVideoScreen,
   useSpawnPointContext,
   type EntryLogBoardProps,
   type GrabbableProps,
@@ -50,7 +60,9 @@ import {
   type VideoPlayerProps,
   type VideoScreenProps,
 } from "@xrift/world-components";
-import { XriftInteractable as Interactable } from "../script/interactable.js";
+import { XriftInteractable as UnplacedInteractable } from "../script/interactable.js";
+import { withXriftPlacement } from "../script/placement.js";
+import { XriftPlacement } from "../script/placement-host.js";
 import {
   CuboidCollider,
   Physics,
@@ -104,10 +116,20 @@ import {
 } from "../script/particle.js";
 import { XriftAudioSource } from "../script/audio-source.js";
 import {
+  emitXriftGrabHold,
   emitXriftInteraction,
   XriftInteractionTriggerRuntime,
 } from "../script/interaction-trigger-runtime.js";
-import { XriftSceneRuntime } from "../script/scene-runtime.js";
+import {
+  resolveXriftGrabSources,
+  type XriftGrabEventUsage,
+  type XriftGrabSources,
+} from "../script/interaction-trigger.js";
+import {
+  XriftRuntimeScope,
+  XriftSceneRuntime,
+  type XriftSceneRuntimeAsset,
+} from "../script/scene-runtime.js";
 import { XriftPlayerRuntime } from "../script/player-runtime-host.js";
 import { XriftInstanceStateRuntime } from "../script/instance-state-runtime-host.js";
 import { planInteractivityAnimationCues } from "../interactivity-adapter.js";
@@ -120,6 +142,20 @@ import { createXriftAnimationMixerController } from "../script/animation-mixer.j
 
 export type XriftRuntimePrimitiveProps = ThreeElements["primitive"];
 
+/**
+ * One Script Asset's module as the world's entry imported it: its default
+ * export is the `defineScript(...)` result, and an optional named `Render`.
+ */
+export type XriftRuntimeScriptModule = {
+  readonly default?: unknown;
+  readonly Render?: unknown;
+};
+
+/** Script modules the world ships, keyed by Script Asset id. */
+export type XriftRuntimeScriptModules = Readonly<
+  Record<string, XriftRuntimeScriptModule>
+>;
+
 export type XriftRuntimeSceneProps = {
   manifest: string | URL | XriftRuntimeManifest;
   assetBaseUrl?: string;
@@ -128,6 +164,14 @@ export type XriftRuntimeSceneProps = {
   onError?: (error: Error) => void;
   /** "inherit" mounts Colliders in an outer Physics world, as XRift's player requires. */
   physics?: XriftRuntimePhysicsSetting;
+  /**
+   * Script modules, imported statically by the world's entry file.
+   *
+   * The manifest says which Entity runs which Script Asset; the code only ever
+   * arrives through this prop, so nothing read from `runtime.json` is
+   * evaluated. A Script Component whose module is absent does not run.
+   */
+  scripts?: XriftRuntimeScriptModules;
 };
 
 export function XriftWorld(props: XriftRuntimeSceneProps) {
@@ -145,10 +189,14 @@ function XriftRuntimeScene({
   onLoad,
   onError,
   physics,
+  scripts,
   expectedKind,
 }: XriftRuntimeSceneProps & { expectedKind: "world" | "item" }) {
   installPositionalAudioCleanup();
   const renderer = useThree((state) => state.gl);
+  // Read here, where nothing has portalled yet: this is the scene the world
+  // was mounted in.
+  const mountedScene = useThree((state) => state.scene);
   const loader = useMemo(
     () => new XriftThreeLoader({ assetBaseUrl, renderer, deferMirrorRendering: true }),
     [assetBaseUrl, renderer],
@@ -190,25 +238,50 @@ function XriftRuntimeScene({
     () => (physicsEnabled && result ? collectRuntimeDynamicBodyEntries(result) : []),
     [physicsEnabled, result],
   );
+  // A wrapper holds its Entity's content in one group. It is made before any
+  // adapter renders, so each one sees the structure the wrappers will mount.
+  useMemo(() => {
+    if (result) prepareRuntimeWrapperVisualRoots(result, scripts);
+  }, [result, scripts]);
   if (!result) return fallback;
-  const content = (
-    <>
+  // An Item is placed in somebody else's world, next to that world's own
+  // content. The Scene settings it was authored under stay behind: fog, the
+  // sky and its lighting, the ambient light, the camera, the shadow map, tone
+  // mapping with the compositor, and the spawn point all belong to the world.
+  // Mounting them rewrote that world for everyone in it and took its render
+  // loop, and inside a world whose Item sits under an Entity the scene they
+  // reached for was that Entity, which is not a Scene to read settings from.
+  const ownsWorldSettings = expectedKind === "world";
+  // Triggers and Scripts sit on their Entities through portals, where asking
+  // the renderer for the scene returns that Entity. They start from this
+  // object instead, which is how a graph reaches another Entity or the fog.
+  // An Item starts from its own root, so it finds its own Entities and none
+  // of the world it was placed in.
+  const scopeRoot = ownsWorldSettings ? mountedScene : result.root;
+  const scoped = (
+    <XriftRuntimeScope root={scopeRoot}>
       <primitive object={result.root} />
       <XriftModelInstancing root={result.root} entityKey="xriftStudioEntityId" entityIds={result.manifest.scenes[result.manifest.entryScene]?.modelInstancingEntityIds ?? EMPTY_INSTANCING_ENTITIES} />
-      <XriftRuntimeSceneEnvironment result={result} />
-      <XriftShadowMapSettings type={runtimeShadowMapType(result.manifest.scenes[result.manifest.entryScene]?.settings)} />
+      {ownsWorldSettings ? <XriftRuntimeSceneEnvironment result={result} /> : null}
+      {ownsWorldSettings ? <XriftShadowMapSettings type={runtimeShadowMapType(result.manifest.scenes[result.manifest.entryScene]?.settings)} /> : null}
       <XriftRuntimeOfficialComponentAdapters result={result} />
       <XriftRuntimeMeshVisibility result={result} />
-      <XriftRuntimePostprocessing result={result} />
+      {ownsWorldSettings ? <XriftRuntimePostprocessing result={result} /> : null}
       <XriftRuntimeVegetationWind result={result} />
       <XriftRuntimeAnimations result={result} />
       <XriftRuntimeTimeUniforms result={result} />
-      <XriftRuntimeSpawnPointAdapter result={result} />
+      {ownsWorldSettings ? <XriftRuntimeSpawnPointAdapter result={result} /> : null}
       <XriftRuntimeParticleAdapters result={result} />
       <XriftRuntimeAudioAdapters result={result} />
-      <XriftRuntimeInteractionTriggers result={result} />
-    </>
+      <XriftRuntimeInteractionTriggers result={result} ownsWorldSettings={ownsWorldSettings} />
+      <XriftRuntimeWrappersAndScripts result={result} modules={scripts} ownsWorldSettings={ownsWorldSettings} />
+    </XriftRuntimeScope>
   );
+  // An Item set out twice in one world is this component twice, with the same
+  // Entity and Component ids in both. Everything underneath asks here which
+  // placement it is: the ids handed to the platform, the presses and grabs a
+  // graph hears, and the room's state. A world is not placed and gets `null`.
+  const content = <XriftPlacement>{scoped}</XriftPlacement>;
   if (!physicsEnabled) return content;
   const physicsContent = (
     <>
@@ -527,7 +600,6 @@ type RuntimeOfficialComponentTargets = {
   skyboxes: Object3D[];
   billboards: Object3D[];
   mirrors: Object3D[];
-  wrappers: RuntimeOfficialWrapperTarget[];
   leaves: RuntimeOfficialLeafTarget[];
 };
 
@@ -536,18 +608,42 @@ type RuntimeOfficialWrapperComponent = Extract<
   { type: "xrift-component" }
 >;
 
-type RuntimeOfficialWrapperTarget = {
-  key: string;
-  target: Object3D;
-  visual: Object3D;
-  components: RuntimeOfficialWrapperComponent[];
-};
-
 type RuntimeOfficialLeafTarget = {
   key: string;
   target: Object3D;
   components: RuntimeOfficialWrapperComponent[];
 };
+
+/**
+ * Which `Grabbable` each Interaction Trigger listens to, read off the manifest.
+ *
+ * The same resolution Studio's Play and the generated code use, fed with the
+ * manifest's own Entities, so a graph that answered a pick-up while authoring
+ * answers the same pick-up here.
+ */
+function resolveRuntimeGrabSources(result: XriftLoadResult): XriftGrabSources {
+  const scene = result.manifest.scenes[result.manifest.entryScene];
+  return resolveXriftGrabSources(
+    Object.values(scene?.entities ?? {}).map((entity) => ({
+      id: entity.id,
+      parentId: entity.parentId,
+      grabbable: entity.components.some(
+        (component) =>
+          component.type === "xrift-component" &&
+          component.enabled &&
+          component.schemaId === "xrift.grabbable" &&
+          // The official prop: a Grabbable switched off cannot be picked up,
+          // so it is not what carries the Entities underneath it.
+          component.properties.enabled !== false,
+      ),
+      graphs: entity.components.flatMap((component) =>
+        component.type === "interaction-trigger" && component.enabled
+          ? [component.graph]
+          : [],
+      ),
+    })),
+  );
+}
 
 function collectRuntimeOfficialComponentTargets(
   result: XriftLoadResult,
@@ -556,7 +652,6 @@ function collectRuntimeOfficialComponentTargets(
     skyboxes: [],
     billboards: [],
     mirrors: [],
-    wrappers: collectRuntimeOfficialWrapperTargets(result),
     leaves: collectRuntimeOfficialLeafTargets(result),
   };
   result.root.traverse((object) => {
@@ -587,31 +682,48 @@ function collectRuntimeOfficialLeafTargets(
   });
 }
 
-function collectRuntimeOfficialWrapperTargets(
+/**
+ * What a wrapper holds: the Entity's own content and its child Entities, moved
+ * into one group the wrapper can take in. The loader builds them as Three.js
+ * objects under the Entity, where no React element could enclose them.
+ */
+function prepareRuntimeWrapperVisualRoots(
   result: XriftLoadResult,
-): RuntimeOfficialWrapperTarget[] {
+  modules: XriftRuntimeScriptModules | undefined,
+): void {
   const scene = result.manifest.scenes[result.manifest.entryScene];
-  if (!scene) return [];
-  return Object.values(scene.entities).flatMap((entity) => {
+  if (!scene) return;
+  for (const entity of Object.values(scene.entities)) {
     const target = result.entities.get(entity.id);
-    if (!target) return [];
-    const components = entity.components.filter(
-      (component): component is RuntimeOfficialWrapperComponent =>
-        component.type === "xrift-component" &&
-        component.enabled &&
-        isRuntimeOfficialWrapperSchema(component.schemaId),
-    );
-    if (components.length === 0) return [];
-    const existing = target.userData.xriftRuntimeOfficialVisualRoot;
-    const visual = existing instanceof Object3D ? existing : new Group();
-    if (!(existing instanceof Object3D)) {
-      visual.name = `official-wrapper-visual:${entity.id}`;
-      for (const child of [...target.children]) visual.add(child);
-      target.add(visual);
-      target.userData.xriftRuntimeOfficialVisualRoot = visual;
-    }
-    return [{ key: entity.id, target, visual, components }];
-  });
+    if (!target) continue;
+    const wraps = entity.components.some((component) => component.enabled && (
+      (component.type === "xrift-component" &&
+        isRuntimeOfficialWrapperSchema(component.schemaId)) ||
+      (component.type === "script" &&
+        isWrappingScriptModule(modules?.[component.scriptAssetId]))
+    ));
+    if (wraps) runtimeWrapperVisualRoot(target, entity.id);
+  }
+}
+
+/** A Script whose `renderMode` is `"wrap"`, such as Vehicle or Seat. */
+function isWrappingScriptModule(
+  module: XriftRuntimeScriptModules[string] | undefined,
+): boolean {
+  return Boolean(
+    module && isCompiledScript(module.default) && module.default.renderMode === "wrap",
+  );
+}
+
+function runtimeWrapperVisualRoot(target: Object3D, entityId: string): Object3D {
+  const existing = target.userData.xriftRuntimeOfficialVisualRoot;
+  if (existing instanceof Object3D) return existing;
+  const visual = new Group();
+  visual.name = `official-wrapper-visual:${entityId}`;
+  for (const child of [...target.children]) visual.add(child);
+  target.add(visual);
+  target.userData.xriftRuntimeOfficialVisualRoot = visual;
+  return visual;
 }
 
 function XriftRuntimeOfficialComponentAdapters({
@@ -683,18 +795,6 @@ function XriftRuntimeOfficialComponentAdapters({
           {createPortal(<Mirror {...(anchor.userData.xriftMirrorProps as MirrorProps)} />, anchor)}
         </Fragment>
       ))}
-      {targets.wrappers.map((target) => (
-        <Fragment key={target.key}>
-          {createPortal(
-            <XriftRuntimeOfficialWrappers
-              entityId={target.key}
-              components={target.components}
-              visual={target.visual}
-            />,
-            target.target,
-          )}
-        </Fragment>
-      ))}
       {targets.leaves.map((target) => (
         <Fragment key={`leaf:${target.key}`}>
           {createPortal(
@@ -707,15 +807,41 @@ function XriftRuntimeOfficialComponentAdapters({
   );
 }
 
+/*
+ * The official Components XRift keys by an id, as one placement renders them.
+ *
+ * An Item placed twice is the same upload twice, with every authored id in
+ * both. XRift keys a grab, a seat, a screen and a board's state by those ids,
+ * so each one is given its placement's id in front, and a callback reports as
+ * that placement. A world is not placed and is rendered as it was written.
+ *
+ * The compiler builds the same list for generated code from the Component
+ * registry: every string field marked unique within the Scene.
+ */
+const Interactable = withXriftPlacement(UnplacedInteractable, "id");
+const Grabbable = withXriftPlacement(UnplacedGrabbable, "id");
+const Seat = withXriftPlacement(UnplacedSeat, "id");
+const TextInput = withXriftPlacement(UnplacedTextInput, "id");
+const VideoScreen = withXriftPlacement(UnplacedVideoScreen, "id");
+const VideoPlayer = withXriftPlacement(UnplacedVideoPlayer, "id");
+const LiveVideoPlayer = withXriftPlacement(UnplacedLiveVideoPlayer, "id");
+const ScreenShareDisplay = withXriftPlacement(UnplacedScreenShareDisplay, "id");
+const TagBoard = withXriftPlacement(UnplacedTagBoard, "instanceStateKey");
+const EntryLogBoard = withXriftPlacement(UnplacedEntryLogBoard, "stateNamespace");
+
 function XriftRuntimeOfficialWrappers({
   components,
-  visual,
   entityId,
+  grabUsage,
+  children,
 }: {
   components: readonly RuntimeOfficialWrapperComponent[];
-  visual: Object3D;
   /** Whose interaction this is, so a press reaches that Entity's graphs. */
   entityId: string;
+  /** What the graphs listening to this Entity's Grabbable need from it. */
+  grabUsage?: XriftGrabEventUsage;
+  /** The Entity's content, with any Script that wraps it. */
+  children: ReactNode;
 }) {
   const [grabbableTransforms, setGrabbableTransforms] = useState<
     Record<string, GrabbableProps["transform"]>
@@ -776,6 +902,23 @@ function XriftRuntimeOfficialWrappers({
             onMove={(next) =>
               setGrabbableTransforms((current) => ({ ...current, [id]: next }))
             }
+            // Only what a graph asked for. `onUseStart` / `onUseEnd` in
+            // particular are a statement to the platform - it offers「使う」on
+            // a held object when either is present - so they are passed only
+            // when a graph actually answers them.
+            {...(grabUsage?.hold
+              ? {
+                  onGrab: (event) => emitXriftGrabHold(entityId, "grab", event),
+                  onRelease: (event) =>
+                    emitXriftGrabHold(entityId, "release", event),
+                }
+              : {})}
+            {...(grabUsage?.use
+              ? {
+                  onUseStart: () => emitXriftInteraction(entityId, "use-start"),
+                  onUseEnd: () => emitXriftInteraction(entityId, "use-end"),
+                }
+              : {})}
           >
             {children}
           </Grabbable>
@@ -818,7 +961,7 @@ function XriftRuntimeOfficialWrappers({
       }
       return children;
     },
-    <primitive object={visual} />,
+    children,
   );
   return content;
 }
@@ -856,8 +999,17 @@ function XriftRuntimeOfficialLeaves({
       {components.map((component) => {
         const properties = component.properties;
         switch (component.schemaId) {
-          case "xrift.item":
-            return <Item key={component.id} {...(properties as unknown as ItemProps)} />;
+          case "xrift.item": {
+            const itemProps = properties as unknown as ItemProps;
+            return (
+              <XriftPlacedItemBoundary
+                key={`${component.id}:${String(itemProps.itemId)}`}
+                itemId={String(itemProps.itemId)}
+              >
+                <Item {...itemProps} />
+              </XriftPlacedItemBoundary>
+            );
+          };
           case "xrift.video-screen":
             return (
               <VideoScreen
@@ -985,14 +1137,35 @@ function booleanOr(value: unknown, fallback: boolean): boolean {
  * The Scene and player bridges are mounted alongside, once, because a graph's
  * actions reach them by looking on the Three.js scene: without them a graph
  * that fades the screen or teleports the player would find nothing there.
+ *
+ * Each trigger is mounted on its Entity through a portal, so the object it
+ * searches from comes from `XriftRuntimeScope` and not from the renderer.
+ *
+ * An Item carries no Scene bridge. Fog, the sky, exposure and the camera are
+ * the world's, so a Scene action in an Item's graph finds nothing to write to
+ * once the Item is placed, and the world it sits in keeps its own look. The
+ * player and the room's shared state are not the world's settings, and an
+ * Item's graph still reaches them.
+ *
+ * The Scene bridge is handed the sky images the graphs name, as the generated
+ * world hands them over. Without them「Skyboxの画像を切り替える」asked for an
+ * image the bridge had never heard of, and the sky stayed as it was.
  */
-function XriftRuntimeInteractionTriggers({ result }: { result: XriftLoadResult }) {
+function XriftRuntimeInteractionTriggers({
+  result,
+  ownsWorldSettings,
+}: {
+  result: XriftLoadResult;
+  ownsWorldSettings: boolean;
+}) {
   const scene = result.manifest.scenes[result.manifest.entryScene];
   const triggers = useMemo(() => {
     if (!scene) return [];
+    const grabSources = resolveRuntimeGrabSources(result);
     return Object.values(scene.entities).flatMap((entity) => {
       const target = result.entities.get(entity.id);
       if (!target) return [];
+      const grabEntityId = grabSources.sourceByEntity.get(entity.id);
       return entity.components.flatMap((component, order) => {
         if (component.type !== "interaction-trigger" || !component.enabled) {
           return [];
@@ -1002,6 +1175,7 @@ function XriftRuntimeInteractionTriggers({ result }: { result: XriftLoadResult }
             <XriftInteractionTriggerRuntime
               key={`${entity.id}:${component.id}`}
               entityId={entity.id}
+              {...(grabEntityId ? { grabEntityId } : {})}
               graph={component.graph}
               componentId={component.id}
               order={order}
@@ -1012,15 +1186,252 @@ function XriftRuntimeInteractionTriggers({ result }: { result: XriftLoadResult }
       });
     });
   }, [result, scene]);
+  const skyAssets = useMemo(() => runtimeTriggerSkyAssets(result), [result]);
   if (triggers.length === 0) return null;
   return (
     <>
-      <XriftSceneRuntime />
+      {ownsWorldSettings ? <XriftSceneRuntime assets={skyAssets} /> : null}
       <XriftPlayerRuntime />
       <XriftInstanceStateRuntime />
       {triggers}
     </>
   );
+}
+
+/**
+ * Runs the Scene's Script Components through the host Studio's Play uses, and
+ * mounts the official Components that wrap an Entity's content.
+ *
+ * The modules come from the world's entry, which imports each one statically;
+ * the manifest contributes only which Entity runs which script, in what order
+ * and with which values. Order follows the same walk as Play and the generated
+ * world: Entity hierarchy first, then Component order inside an Entity.
+ *
+ * A wrapper, an official one such as Seat or a Script whose `renderMode` is
+ * `"wrap"` such as Vehicle, holds the Entity's content and every child Entity.
+ * Each is mounted inside its nearest wrapping ancestor, as Play and the
+ * generated world nest them in JSX, so a Seat inside a Vehicle finds that
+ * Vehicle through React context. Official wrappers enclose the Entity's
+ * wrapping Scripts, as they do in Play.
+ */
+function XriftRuntimeWrappersAndScripts({
+  result,
+  modules,
+  ownsWorldSettings,
+}: {
+  result: XriftLoadResult;
+  modules: XriftRuntimeScriptModules | undefined;
+  ownsWorldSettings: boolean;
+}) {
+  const scene = result.manifest.scenes[result.manifest.entryScene];
+  const plan = useMemo(() => {
+    const mounted: ReactNode[] = [];
+    let scriptCount = 0;
+    if (!scene) return { mounted, scriptCount };
+    const urls = runtimeScriptAssetUrls(result);
+    const grabSources = resolveRuntimeGrabSources(result);
+    const resolveEntity = (entityId: string) => result.entities.get(entityId) ?? null;
+    const visited = new Set<string>();
+    const visit = (entityId: string, scope: ReactNode[], active: boolean) => {
+      const entity = scene.entities[entityId];
+      if (!entity || visited.has(entityId)) return;
+      visited.add(entityId);
+      const target = result.entities.get(entity.id);
+      // A disabled Entity runs no Script, with its subtree, as the generated
+      // world leaves it out of its JSX. Official wrappers keep mounting on the
+      // hidden Entity the loader still builds, as they did before Scripts
+      // could wrap.
+      const enabled = active && entity.enabled;
+      const official = target
+        ? entity.components.filter(
+          (component): component is RuntimeOfficialWrapperComponent =>
+            component.type === "xrift-component" &&
+            component.enabled &&
+            isRuntimeOfficialWrapperSchema(component.schemaId),
+        )
+        : [];
+      const wrapping: ReactElement[] = [];
+      const appended: ReactElement[] = [];
+      if (enabled && target && modules) {
+        for (const component of entity.components) {
+          if (component.type !== "script" || !component.enabled) continue;
+          const module = modules[component.scriptAssetId];
+          if (!module || !isCompiledScript(module.default)) continue;
+          const render = typeof module.Render === "function"
+            ? (module.Render as ComponentType<ScriptRenderProps>)
+            : undefined;
+          // Only the Assets this Component declares, as Play and the generated
+          // world hand them out.
+          const descriptors = new Map<string, ScriptAssetRuntimeDescriptor>();
+          for (const assetId of component.assetReferences) {
+            const url = urls.get(assetId);
+            if (!url) continue;
+            const textureDefaults = component.assetTextureDefaults?.[assetId];
+            descriptors.set(assetId, textureDefaults ? { url, textureDefaults } : { url });
+          }
+          const host = (
+            <XriftScriptHost
+              key={`${entity.id}:${component.id}`}
+              script={module.default}
+              {...(render ? { render } : {})}
+              properties={component.properties}
+              entityId={entity.id}
+              entityName={entity.name}
+              componentId={component.id}
+              order={scriptCount}
+              assetReferences={[...component.assetReferences].sort()}
+              entityReferences={[...component.entityReferences].sort()}
+              resolveAsset={(assetId) => descriptors.get(assetId) ?? null}
+              resolveAssetUrl={(assetId) => descriptors.get(assetId)?.url ?? null}
+              resolveEntity={resolveEntity}
+            />
+          );
+          scriptCount += 1;
+          (module.default.renderMode === "wrap" ? wrapping : appended).push(host);
+        }
+      }
+      let inner = scope;
+      if (target && (official.length > 0 || wrapping.length > 0)) {
+        const visual = runtimeWrapperVisualRoot(target, entity.id);
+        const held: ReactNode[] = [];
+        inner = held;
+        scope.push(
+          <Fragment key={`wrap:${entity.id}`}>{createPortal(
+            <XriftRuntimeEntityWrapper
+              entityId={entity.id}
+              official={official}
+              grabUsage={grabSources.usageBySource.get(entity.id)}
+              scripts={wrapping}
+            >
+              <primitive object={visual} />
+              {held}
+            </XriftRuntimeEntityWrapper>,
+            target,
+          )}</Fragment>,
+        );
+      }
+      if (target) {
+        for (const host of appended) {
+          inner.push(<Fragment key={host.key}>{createPortal(host, target)}</Fragment>);
+        }
+      }
+      for (const childId of entity.children) visit(childId, inner, enabled);
+    };
+    for (const rootId of scene.rootEntityIds) visit(rootId, mounted, true);
+    return { mounted, scriptCount };
+  }, [modules, result, scene]);
+  // The generated world marks its root the same way, so a script that looks
+  // for its own world instance finds this one and never a neighbour's.
+  useLayoutEffect(() => {
+    if (plan.scriptCount === 0) return;
+    const previous = result.root.userData.xriftScriptScope;
+    result.root.userData.xriftScriptScope = true;
+    return () => {
+      result.root.userData.xriftScriptScope = previous;
+    };
+  }, [plan.scriptCount, result]);
+  if (plan.mounted.length === 0) return null;
+  if (plan.scriptCount === 0) return <>{plan.mounted}</>;
+  // A Script can switch the Scene's look through the same bridge a graph
+  // uses; the trigger adapter already mounts it when the Scene has one. An
+  // Item mounts none, for the reason its graphs get none.
+  const mountsSceneRuntime = ownsWorldSettings && !mountsInteractionTriggers(result);
+  return (
+    <XriftScriptRoot assetBaseUrl={result.assetBaseUrl.toString()}>
+      {mountsSceneRuntime ? <XriftSceneRuntime /> : null}
+      {plan.mounted}
+    </XriftScriptRoot>
+  );
+}
+
+/**
+ * One Entity's wrappers around what it holds: its official wrappers outside,
+ * then its wrapping Scripts in Component order, the first outermost.
+ */
+function XriftRuntimeEntityWrapper({
+  entityId,
+  official,
+  grabUsage,
+  scripts,
+  children,
+}: {
+  entityId: string;
+  official: readonly RuntimeOfficialWrapperComponent[];
+  /** What the graphs listening to this Entity's Grabbable need from it. */
+  grabUsage?: XriftGrabEventUsage;
+  scripts: readonly ReactElement[];
+  children: ReactNode;
+}) {
+  const wrapped = scripts.reduceRight<ReactNode>(
+    (content, host) => cloneElement(host, undefined, content),
+    children,
+  );
+  return official.length > 0 ? (
+    <XriftRuntimeOfficialWrappers
+      components={official}
+      entityId={entityId}
+      grabUsage={grabUsage}
+    >
+      {wrapped}
+    </XriftRuntimeOfficialWrappers>
+  ) : wrapped;
+}
+
+/**
+ * Whether `XriftRuntimeInteractionTriggers` mounts anything, and with it the
+ * Scene runtime. The same filter as that adapter: an enabled trigger on an
+ * Entity the loader built.
+ */
+function mountsInteractionTriggers(result: XriftLoadResult): boolean {
+  const scene = result.manifest.scenes[result.manifest.entryScene];
+  return Boolean(scene && Object.values(scene.entities).some((entity) =>
+    result.entities.has(entity.id) &&
+    entity.components.some((component) =>
+      component.type === "interaction-trigger" && component.enabled)));
+}
+
+/**
+ * The sky images this Scene's graphs can switch to, ready for the Scene bridge.
+ *
+ * Only what an enabled trigger names in `assetReferences`, which is what the
+ * compiler derives from the graph and what the generated world hands over.
+ * `flipY` is the Asset's own import setting, as the manifest carries it: the
+ * Scene's flip belongs to the authored sky and not to a swapped-in one.
+ */
+function runtimeTriggerSkyAssets(
+  result: XriftLoadResult,
+): Readonly<Record<string, XriftSceneRuntimeAsset>> {
+  const assets: Record<string, XriftSceneRuntimeAsset> = {};
+  const scene = result.manifest.scenes[result.manifest.entryScene];
+  if (!scene) return assets;
+  for (const entity of Object.values(scene.entities)) {
+    for (const component of entity.components) {
+      if (component.type !== "interaction-trigger" || !component.enabled) continue;
+      for (const assetId of component.assetReferences ?? []) {
+        const asset = result.manifest.assets[assetId];
+        if (!asset || (asset.kind !== "texture" && asset.kind !== "skybox")) continue;
+        assets[assetId] = {
+          url: new URL(asset.url, result.assetBaseUrl).toString(),
+          ...(asset.sourceFormat ? { sourceFormat: asset.sourceFormat } : {}),
+          flipY: asset.flipY,
+          name: asset.name,
+        };
+      }
+    }
+  }
+  return assets;
+}
+
+/** Each published Asset's absolute URL, resolved like every other Asset. */
+function runtimeScriptAssetUrls(
+  result: XriftLoadResult,
+): ReadonlyMap<string, string> {
+  const urls = new Map<string, string>();
+  for (const asset of Object.values(result.manifest.assets)) {
+    if (!("url" in asset) || typeof asset.url !== "string") continue;
+    urls.set(asset.id, new URL(asset.url, result.assetBaseUrl).toString());
+  }
+  return urls;
 }
 
 function XriftRuntimeParticleAdapters({ result }: { result: XriftLoadResult }) {
@@ -1518,6 +1929,9 @@ function collectRuntimeDynamicBodyEntries(
     const mesh = meshParts.length === 0 ? null : new Group();
     if (mesh) mesh.add(...meshParts);
     const visual = source.clone(true);
+    // Auto Collider sweeps what the body draws. A shape kept only for a Mesh
+    // Collider is not drawn, and that collider reads it from its own clone.
+    removeCollisionOnlyMeshes(visual);
     visual.position.set(0, 0, 0);
     visual.quaternion.identity();
     visual.scale.copy(scale);
@@ -1822,10 +2236,13 @@ function prepareColliderClone(object: Object3D, preserveRootTransform = false): 
   }
   // A node the Model pose hides (visible: false) is out of the world's sight
   // and out of its physics: drop it before visibility is forced back on for
-  // Rapier's sweep below.
+  // Rapier's sweep below. A Mesh Renderer this Entity keeps undrawn for its
+  // own Mesh Collider is the exception: its shape is what was asked for.
   const hidden: Object3D[] = [];
   object.traverse((child) => {
-    if (child !== object && !child.visible) hidden.push(child);
+    if (child === object || child.visible) return;
+    if (isOwnCollisionOnlyMesh(object, child)) return;
+    hidden.push(child);
   });
   for (const child of hidden) child.removeFromParent();
   object.traverse((child) => {
@@ -1842,6 +2259,41 @@ function prepareColliderClone(object: Object3D, preserveRootTransform = false): 
     child.material = materials;
   });
   return object;
+}
+
+/**
+ * Whether `child` is a Mesh Renderer the Entity at `root` keeps, undrawn, for
+ * its own Mesh Collider. One that belongs to an Entity further down is that
+ * Entity's shape, and a sweep from above does not read it.
+ */
+function isOwnCollisionOnlyMesh(root: Object3D, child: Object3D): boolean {
+  if (
+    child.userData.xriftCollisionOnlyMesh !== true ||
+    root.userData.xriftStudioEntityId === undefined
+  ) {
+    return false;
+  }
+  // Wrapper groups (Billboard, official wrappers) sit between an Entity and
+  // its component objects, so the owner is the nearest Entity above.
+  let owner = child.parent;
+  while (
+    owner &&
+    owner !== root &&
+    owner.userData.xriftStudioEntityId === undefined
+  ) {
+    owner = owner.parent;
+  }
+  return owner === root;
+}
+
+function removeCollisionOnlyMeshes(object: Object3D): void {
+  const shapes: Object3D[] = [];
+  object.traverse((child) => {
+    if (child !== object && child.userData.xriftCollisionOnlyMesh === true) {
+      shapes.push(child);
+    }
+  });
+  for (const shape of shapes) shape.removeFromParent();
 }
 
 function runtimeGravity(result: XriftLoadResult): [number, number, number] {

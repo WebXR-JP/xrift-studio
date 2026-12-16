@@ -65,7 +65,10 @@ export type VisualUploadCapabilities = {
   environment: VisualUploadEnvironment;
   /** Both publication surfaces use the same Scene runtime and authored Assets. */
   supportsItems: boolean;
-  /** `runtime.json` cannot represent executable Script source. */
+  /**
+   * Both paths run Scripts. The web path ships each one as a module the
+   * runtime shell's entry imports, beside `runtime.json`.
+   */
   supportsScripts: boolean;
   /** The web path has no local build, so nothing to check first. */
   runsPrePublishCheck: boolean;
@@ -77,7 +80,7 @@ export type VisualUploadCapabilities = {
  * Describes what the current environment can publish.
  *
  * Exists so the dialog can explain a limitation up front instead of letting
- * someone assemble a Script-bearing world and fail at compile time.
+ * someone assemble a world and fail at compile time.
  */
 export function describeVisualUploadCapabilities(
   environment: VisualUploadEnvironment = resolveVisualUploadEnvironment(),
@@ -86,7 +89,7 @@ export function describeVisualUploadCapabilities(
   return {
     environment,
     supportsItems: true,
-    supportsScripts: native,
+    supportsScripts: true,
     runsPrePublishCheck: native,
     requiresToken: !native,
   };

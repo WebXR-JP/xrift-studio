@@ -10,7 +10,12 @@ import {
   XRIFT_LIGHT_RUNTIME_USER_DATA_KEY,
   createXriftLightRuntimeBridge,
 } from "./light.js";
-import { createXriftInteractionApplier } from "./interaction-trigger-runtime.js";
+import {
+  createXriftInteractionApplier,
+  emitXriftGrabHold,
+  emitXriftInteraction,
+  subscribeXriftInteraction,
+} from "./interaction-trigger-runtime.js";
 import {
   XRIFT_PARTICLE_RUNTIME_USER_DATA_KEY,
   createXriftParticleRuntimeBridge,
@@ -39,6 +44,8 @@ import type { XriftInteractionAction } from "./interaction-trigger.js";
  * the chosen one, and leaving an override applied after Stop.
  */
 export async function runInteractionTriggerApplierFixtureAssertions(): Promise<void> {
+  assertPlayerEventsReachTheirEntity();
+  assertEveryEntityMarkerIsResolved();
   const root = new Object3D();
   const button = entityObject("entity-button");
   const speaker = entityObject("entity-speaker");
@@ -495,6 +502,108 @@ export async function runInteractionTriggerApplierFixtureAssertions(): Promise<v
     );
   }
 
+}
+
+/**
+ * What a player does reaches the triggers on that Entity, and nobody else's.
+ *
+ * The official `Grabbable` reports a grab on every screen in the room. A graph
+ * runs for the person who acted, so the only screen that may pass a grab on is
+ * the holder's - otherwise one pick-up would flip a toggle once per person in
+ * the room.
+ */
+function assertPlayerEventsReachTheirEntity(): void {
+  const heard: string[] = [];
+  const stopItem = subscribeXriftInteraction("entity-item", (kind) =>
+    heard.push(`item:${kind}`),
+  );
+  const stopOther = subscribeXriftInteraction("entity-other", (kind) =>
+    heard.push(`other:${kind}`),
+  );
+
+  emitXriftInteraction("entity-item");
+  assert(
+    heard.join() === "item:interact",
+    "a press without a kind was not reported as a press",
+  );
+
+  heard.length = 0;
+  emitXriftGrabHold("entity-item", "grab", { isMine: true });
+  emitXriftInteraction("entity-item", "use-start");
+  emitXriftInteraction("entity-item", "use-end");
+  emitXriftGrabHold("entity-item", "release", { isMine: true });
+  assert(
+    heard.join() === "item:grab,item:use-start,item:use-end,item:release",
+    `the holder's grab did not reach the Entity in order: ${heard.join()}`,
+  );
+
+  heard.length = 0;
+  emitXriftGrabHold("entity-item", "grab", { isMine: false });
+  emitXriftGrabHold("entity-item", "release", { isMine: false });
+  assert(
+    heard.length === 0,
+    "someone else's grab ran the graph on a screen that did not pick it up",
+  );
+
+  stopItem();
+  stopOther();
+  emitXriftGrabHold("entity-item", "grab", { isMine: true });
+  assert(heard.length === 0, "an unsubscribed trigger still heard a grab");
+}
+
+/**
+ * Each surface marks an Entity under its own key: Studio Play, generated
+ * code, and the Runtime JSON loader a world uploaded from the browser runs on.
+ *
+ * A trigger that cannot read one of them still runs its graph there - and
+ * changes nothing, with no error to show for it. That is exactly how the
+ * loader's key went missing: every graph in an uploaded world was inert.
+ */
+function assertEveryEntityMarkerIsResolved(): void {
+  for (const key of [
+    "renderedEntityId",
+    "xriftEntityId",
+    "xriftStudioEntityId",
+    "authoringEntityId",
+  ]) {
+    const root = new Object3D();
+    const held = new Object3D();
+    held.userData[key] = "entity-held";
+    const heldMesh = new Mesh(undefined, new MeshStandardMaterial({ color: 0xffffff }));
+    const nested = new Object3D();
+    nested.userData[key] = "entity-held-part";
+    const nestedMesh = new Mesh(undefined, new MeshStandardMaterial({ color: 0xffffff }));
+    nested.add(nestedMesh);
+    held.add(heldMesh, nested);
+    root.add(held);
+
+    const applier = createXriftInteractionApplier({
+      root,
+      componentId: "component-trigger",
+      order: 0,
+      selfEntityId: "entity-held",
+    });
+    applier.apply(
+      action({
+        entityId: XRIFT_INTERACTION_SELF_ENTITY_ID,
+        componentId: "material",
+        target: "material",
+        property: "baseColor",
+        value: { kind: "color", value: [1, 0, 0] },
+      }),
+    );
+    const heldColor = (heldMesh.material as MeshStandardMaterial).color;
+    assert(
+      heldColor.r === 1 && heldColor.g === 0 && heldColor.b === 0,
+      `a trigger could not find its Entity when it is marked with ${key}`,
+    );
+    const nestedColor = (nestedMesh.material as MeshStandardMaterial).color;
+    assert(
+      nestedColor.g === 1,
+      `a nested Entity marked with ${key} was written with its parent`,
+    );
+    applier.dispose();
+  }
 }
 
 function entityObject(entityId: string): Object3D {

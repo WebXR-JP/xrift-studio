@@ -213,9 +213,22 @@ export function OfficialXriftComponentRenderer({
   }
 }
 
+/**
+ * The `Grabbable` callbacks a Node Graph listens to.
+ *
+ * Each one is passed only when a graph asked for it. `onUseStart` and
+ * `onUseEnd` in particular are a statement to the platform: it offers「使う」on
+ * a held object only when one of them is present.
+ */
+export type OfficialXriftGrabHandlers = Pick<
+  GrabbableProps,
+  "onGrab" | "onRelease" | "onUseStart" | "onUseEnd"
+>;
+
 export function OfficialXriftEntityWrappers({
   components,
   onInteract,
+  grabHandlers,
   children,
 }: {
   components: readonly XriftSceneComponent[];
@@ -226,12 +239,18 @@ export function OfficialXriftEntityWrappers({
    * sample must not run an Entity's Interaction Trigger.
    */
   onInteract?: () => void;
+  /**
+   * What the official Grabbable reports to this Entity's Node Graphs. Omitted
+   * outside Play for the same reason as `onInteract`.
+   */
+  grabHandlers?: OfficialXriftGrabHandlers;
   children: ReactNode;
 }) {
   return components
     .filter((component) => component.enabled && isOfficialXriftWrapperComponent(component))
     .reduceRight<ReactNode>(
-      (content, component) => wrapOfficialComponent(component, content, onInteract),
+      (content, component) =>
+        wrapOfficialComponent(component, content, onInteract, grabHandlers),
       children,
     );
 }
@@ -331,6 +350,7 @@ function wrapOfficialComponent(
   component: XriftSceneComponent,
   children: ReactNode,
   onInteract?: () => void,
+  grabHandlers?: OfficialXriftGrabHandlers,
 ): ReactNode {
   const properties = component.properties;
   switch (component.schemaId) {
@@ -351,7 +371,7 @@ function wrapOfficialComponent(
         "children" | "onMove"
       >;
       return (
-        <Grabbable {...props} onMove={() => {}}>
+        <Grabbable {...props} onMove={() => {}} {...grabHandlers}>
           {children}
         </Grabbable>
       );

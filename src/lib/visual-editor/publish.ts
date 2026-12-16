@@ -1122,6 +1122,38 @@ async function assertStagedModuleEntry(
   assertCompiledModuleEntry(
     paths.map((remotePath) => ({ remotePath })),
   );
+  // The file list cannot show whether remoteEntry.js points at real chunks.
+  const remoteEntry = await tauri.readTextFile(stagingPath, `${distDir}/remoteEntry.js`);
+  assertRemoteEntryImportsResolved(remoteEntry, paths);
+}
+
+/**
+ * The federation plugin writes each exposed chunk's file name into
+ * remoteEntry.js after bundling. When it cannot find the chunk, the build
+ * still succeeds but keeps a placeholder such as `${__federation_expose_./World}`,
+ * and XRift fails to import the World or Item.
+ */
+export function assertRemoteEntryImportsResolved(
+  source: string,
+  uploadPaths: readonly string[],
+): void {
+  const unresolved = [...source.matchAll(/\$\{__federation_expose_([^}]+)\}/g)]
+    .map((match) => match[1]);
+  if (unresolved.length > 0) {
+    throw new Error(
+      `公開用ビルドのremoteEntry.jsに、「${unresolved.join("」「")}」の読み込み先のファイル名が入っていません。このまま送信するとXRiftで読み込めないため、公開を中止しました。`,
+    );
+  }
+  const uploaded = new Set(
+    uploadPaths.map((path) => path.replace(/\\/g, "/").replace(/^\.\//, "")),
+  );
+  for (const match of source.matchAll(/__federation_import\(\s*(["'])\.\/(.+?)\1\s*\)/g)) {
+    if (!uploaded.has(match[2])) {
+      throw new Error(
+        `公開用ビルドのremoteEntry.jsが読み込む「${match[2]}」が、送信するファイルに含まれていません。このまま送信するとXRiftで読み込めないため、公開を中止しました。`,
+      );
+    }
+  }
 }
 
 export function didXriftUploadStopBeforeRemoteTransfer(output: string): boolean {

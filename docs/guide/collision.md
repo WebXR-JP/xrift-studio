@@ -37,6 +37,17 @@ Mesh RendererのCollision欄には、現在設定されているBox ColliderやM
 - **固定Mesh Colliderにする**：既存のColliderを無効にし、固定・Trimesh・TriggerなしのMesh Colliderへ切り替えます。単にBox Colliderのサイズを変えたいだけなら、この操作ではなく下にあるBox Colliderの欄で調整してください。
 - **これだけにする**：シーン全体にあるほかのColliderと自動生成をすべて無効にします。床やTriggerにも影響するため、対象をよく確認してから使ってください。意図せず変更してしまった場合は「元に戻す」で戻せます。
 
+## 見えない壁を作る
+
+落下を防ぐ柵や、入れない範囲を区切る壁のように、見た目は出さずに衝突判定だけを置くこともできます。
+
+- **箱の形でよいとき**：空のEntityにBox Colliderを追加し、CenterとHalf Extentsで位置と大きさを決めます。
+- **メッシュの形に合わせたいとき**：その形のモデルや基本形状を置いてMesh Colliderを追加し、InspectorでMesh Rendererのチェックを外します。描画だけが止まり、形状はMesh Colliderの衝突判定に使われます。
+
+Mesh Rendererをオフにした形状は、そのEntityを選択しているときと、表示モードを「Collider編集」にしているときに線で表示されます。PlayとXRiftに公開したワールドでは表示されません。
+
+Entity自体を無効にすると、Colliderも一緒に無効になります。見た目だけを消すときは、EntityではなくMesh Rendererをオフにしてください。
+
 ## 見た目を変えたらColliderも確認する
 
 モデルの差し替え、大きさの変更、親子関係の整理を行ったあとは、もう一度Playで歩いて確認してください。見た目だけチェックしていると、通れなくなった通路やすり抜けてしまう床を見落としやすくなります。

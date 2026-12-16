@@ -61,6 +61,7 @@ import {
 import {
   BUILTIN_ASSET_IDS,
   createPrototypeProject,
+  starterItemModelId,
 } from "../prototype-project";
 import {
   OPEN_BRUSH_BRUSH_BASE_URL,
@@ -222,6 +223,12 @@ export function runVisualCompilerFixtureAssertions(
       publicationConfig.includes("chunkFileNames: flatChunkFileName") &&
       publicationConfig.includes("'./World': './src/index.tsx'"),
     "Compiler-owned builds must emit flat federation entries and chunks",
+  );
+  // Federation writes the exposed chunk's file name into remoteEntry.js only
+  // when it finds a chunk with this name. An unnamed entry is named index.
+  assert(
+    publicationConfig.includes("{ __federation_expose_World: path.resolve(__dirname, 'src/index.tsx') }"),
+    "The World build entry must carry the exposed chunk name that remoteEntry.js resolves",
   );
   const publicationMetadata = first.overlayFiles.find((file) => file.relativePath === "xrift.json");
   assert(publicationMetadata, "Compiler publication metadata was not emitted");
@@ -1467,6 +1474,144 @@ export function runVisualCompilerFixtureAssertions(
       (mixedColliderEntitySource.match(/<CuboidCollider\b/g) ?? []).length === 2 &&
       mixedColliderEntitySource.includes('type="trimesh"'),
     "Box and Mesh Colliders must share one trimesh RigidBody",
+  );
+
+  /*
+   * An invisible wall made from a mesh.
+   *
+   * The Mesh Renderer is switched off and the Mesh Collider on the same Entity
+   * keeps its shape. The mesh is emitted by the usual code inside a group that
+   * is not drawn, so the published world collides with what the editor showed.
+   */
+  const invisibleWallScene = withFixtureMeshRenderersOff(
+    meshColliderScene,
+    "entity-world-object",
+  );
+  const invisibleWallResult = compileVisualProject(
+    { ...world, scenes: { [invisibleWallScene.sceneId]: invisibleWallScene } },
+    { generatedAt: fixedTime },
+  );
+  const invisibleWallSource = extractNamedEntitySource(
+    invisibleWallResult.overlayFiles.find(
+      (file) => file.relativePath === "src/World.tsx",
+    )?.content ?? "",
+    "立方体",
+  );
+  assert(invisibleWallResult.canStage, "An invisible mesh wall should be stageable");
+  assert(
+    /<XRiftStudioMeshColliders type="trimesh"[^>]*>\s*<group visible=\{false\} userData=\{\{ xriftCollisionOnlyMesh: true \}\}>\s*<mesh\b/.test(
+      invisibleWallSource,
+    ) && (invisibleWallSource.match(/<mesh\b/g) ?? []).length === 1,
+    "A Mesh Renderer that is switched off must shape its Mesh Collider once, undrawn",
+  );
+  assert(
+    !invisibleWallResult.diagnostics.some(
+      (diagnostic) =>
+        diagnostic.code === "mesh-collider-without-local-mesh" ||
+        diagnostic.code === "rigid-body-shape-missing",
+    ),
+    "An invisible mesh wall must not be reported as a Mesh Collider without a mesh",
+  );
+  const invisibleWallRuntimeResult = compileVisualProject(
+    { ...world, scenes: { [invisibleWallScene.sceneId]: invisibleWallScene } },
+    { generatedAt: fixedTime, outputMode: "classic-runtime" },
+  );
+  const invisibleWallRuntimeMeshes = (
+    JSON.parse(
+      invisibleWallRuntimeResult.runtimeManifestFile?.content ?? "{}",
+    ) as {
+      scenes?: Record<string, {
+        entities?: Record<string, {
+          components?: Array<{ type: string; enabled: boolean; collisionOnly?: boolean }>;
+        }>;
+      }>;
+    }
+  ).scenes?.[invisibleWallScene.sceneId]?.entities?.[
+    "entity-world-object"
+  ]?.components?.filter((component) => component.type === "mesh") ?? [];
+  assert(
+    invisibleWallRuntimeResult.canStage &&
+      invisibleWallRuntimeMeshes.length === 1 &&
+      invisibleWallRuntimeMeshes[0]?.enabled === false &&
+      invisibleWallRuntimeMeshes[0]?.collisionOnly === true,
+    "The runtime manifest must mark the hidden Mesh Renderer its Mesh Collider reads",
+  );
+
+  // On a Rigid Body the hidden shape is the body's only shape, and the runtime
+  // must not report that body as one it cannot run.
+  const invisibleWallBodyScene: SceneDocument = {
+    ...invisibleWallScene,
+    entities: {
+      ...invisibleWallScene.entities,
+      "entity-world-object": {
+        ...invisibleWallScene.entities["entity-world-object"]!,
+        components: [
+          ...invisibleWallScene.entities["entity-world-object"]!.components,
+          createRigidBodyComponent("fixture-invisible-wall-body", {
+            bodyType: "fixed",
+            autoColliders: "none",
+          }),
+        ],
+      },
+    },
+  };
+  const invisibleWallBodySource = extractNamedEntitySource(
+    compileVisualProject(
+      { ...world, scenes: { [invisibleWallBodyScene.sceneId]: invisibleWallBodyScene } },
+      { generatedAt: fixedTime },
+    ).overlayFiles.find((file) => file.relativePath === "src/World.tsx")
+      ?.content ?? "",
+    "立方体",
+  );
+  assert(
+    (invisibleWallBodySource.match(/<RigidBody\b/g) ?? []).length === 1 &&
+      /<XRiftStudioMeshColliders type="trimesh"[^>]*>\s*<group visible=\{false\} userData=\{\{ xriftCollisionOnlyMesh: true \}\}>/.test(
+        invisibleWallBodySource,
+      ),
+    "A Rigid Body must read its own hidden Mesh Renderer through the Mesh Collider",
+  );
+  assert(
+    !compileVisualProject(
+      { ...world, scenes: { [invisibleWallBodyScene.sceneId]: invisibleWallBodyScene } },
+      { generatedAt: fixedTime, outputMode: "classic-runtime" },
+    ).diagnostics.some(
+      (diagnostic) =>
+        diagnostic.code === "runtime-component-metadata-only" &&
+        diagnostic.entityId === "entity-world-object",
+    ),
+    "The runtime must support a Rigid Body shaped by a hidden Mesh Renderer",
+  );
+
+  // Without a Mesh Collider nothing reads the hidden mesh, so nothing is emitted.
+  const hiddenMeshOnlyScene = withFixtureColliders(
+    invisibleWallScene,
+    "entity-world-object",
+    [],
+  );
+  const hiddenMeshOnlyResult = compileVisualProject(
+    { ...world, scenes: { [hiddenMeshOnlyScene.sceneId]: hiddenMeshOnlyScene } },
+    { generatedAt: fixedTime },
+  );
+  const hiddenMeshOnlySource = extractNamedEntitySource(
+    hiddenMeshOnlyResult.overlayFiles.find(
+      (file) => file.relativePath === "src/World.tsx",
+    )?.content ?? "",
+    "立方体",
+  );
+  assert(
+    !hiddenMeshOnlySource.includes("<mesh") &&
+      !hiddenMeshOnlySource.includes("xriftCollisionOnlyMesh"),
+    "A Mesh Renderer that is off without a Mesh Collider must stay out of the world",
+  );
+  const hiddenMeshOnlyRuntimeResult = compileVisualProject(
+    { ...world, scenes: { [hiddenMeshOnlyScene.sceneId]: hiddenMeshOnlyScene } },
+    { generatedAt: fixedTime, outputMode: "classic-runtime" },
+  );
+  assert(
+    !(hiddenMeshOnlyRuntimeResult.runtimeManifestFile?.content ?? "").includes(
+      '"collisionOnly"',
+    ),
+    "The runtime manifest must not keep a hidden Mesh Renderer nothing reads",
   );
 
   const unsupportedBuiltinTexture: TextureAsset = {
@@ -4208,8 +4353,161 @@ export function runVisualCompilerFixtureAssertions(
     ),
     "Item source contract was not generated",
   );
+  const itemPublicationConfig = itemResult.overlayFiles.find((file) => file.relativePath === "vite.config.ts")?.content ?? "";
+  assert(
+    itemPublicationConfig.includes("'./Item': './src/index.tsx'") &&
+      itemPublicationConfig.includes("{ __federation_expose_Item: path.resolve(__dirname, 'src/index.tsx') }"),
+    "The Item build entry must carry the exposed chunk name that remoteEntry.js resolves",
+  );
 
+  assertItemLeavesWorldSettingsBehind(fixedTime);
+  assertItemIsToldApartFromItsOtherPlacements(fixedTime);
   assertImportBindingsStayUnique(fixedTime);
+}
+
+/**
+ * The Item starter with Wind on what it holds: an official Component XRift keys
+ * by an id, and a plant the generated code has to find.
+ *
+ * Exported for the staged typecheck, which builds the generated Item with the
+ * publish template's compiler options.
+ */
+export function compilePlacedItemProject(
+  fixedTime = "2026-12-12T00:00:00.000Z",
+): ReturnType<typeof compilePrototypeVisualProject> {
+  const item = createPrototypeProject("item", "fixture-placed-item");
+  const held = item.scene.entities[starterItemModelId(item) ?? ""];
+  const wind = createVegetationWindComponent("fixture-placed-item-wind");
+  assert(held && wind, "The Item starter has nothing to put Wind on");
+  held.components.push(wind);
+  return compilePrototypeVisualProject(item, { generatedAt: fixedTime });
+}
+
+/**
+ * An Item set out twice in one world is the same generated code twice, with
+ * every authored id in both. XRift keys a grab by the `Grabbable`'s id, so both
+ * placements used to be one grab: picking one up was reported to both. And the
+ * generated Wind searched the scene the Item was placed in, where it found the
+ * plants of every placement.
+ *
+ * A world is not placed, so the same Components in a World compile as before.
+ */
+function assertItemIsToldApartFromItsOtherPlacements(fixedTime: string): void {
+  const compiled = compilePlacedItemProject(fixedTime);
+  assert(compiled.canStage, `The Item starter with Wind should be stageable: ${JSON.stringify(compiled.diagnostics)}`);
+  const item = compiled.overlayFiles.find((file) => file.relativePath === "src/Item.tsx")?.content ?? "";
+  assert(
+    /import \{[^}]*\bGrabbable as UnplacedGrabbable\b[^}]*\} from "@xrift\/world-components";/.test(item) &&
+      item.includes('import { withXriftPlacement } from "./xrift-studio/placement";') &&
+      item.includes('const Grabbable = withXriftPlacement(UnplacedGrabbable, "id");'),
+    "An Item must give the platform a Grabbable id of its own placement",
+  );
+  // The id is read once, at the Item's root, and handed down from there.
+  const opened = item.indexOf("<XriftPlacement>");
+  const closed = item.indexOf("</XriftPlacement>");
+  const rendered = item.indexOf("<GeneratedGrabbable_");
+  assert(
+    item.includes('import { XriftPlacement } from "./xrift-studio/placement-host";') &&
+      opened >= 0 &&
+      rendered > opened &&
+      rendered < closed,
+    "An Item's Grabbable must be under the root that says which placement it is",
+  );
+  for (const path of ["src/xrift-studio/placement.tsx", "src/xrift-studio/placement-host.tsx"]) {
+    assert(
+      compiled.overlayFiles.filter((file) => file.relativePath === path).length === 1,
+      `An Item that tells its placements apart must carry ${path} once`,
+    );
+  }
+  // Only the root reaches for the SDK. The module the interaction runtime
+  // imports has to load under Node, where the SDK cannot.
+  const placementModule = compiled.overlayFiles.find((file) => file.relativePath === "src/xrift-studio/placement.tsx")?.content ?? "";
+  const placementHost = compiled.overlayFiles.find((file) => file.relativePath === "src/xrift-studio/placement-host.tsx")?.content ?? "";
+  assert(
+    !placementModule.includes("@xrift/world-components") &&
+      placementHost.includes('from "@xrift/world-components"') &&
+      placementHost.includes('from "./placement"'),
+    "The placement module must stay free of the SDK, and its host must import it by the staged name",
+  );
+  assert(
+    item.includes("const scene = anchor.current?.parent;") &&
+      item.includes("<group ref={anchor} />") &&
+      !item.includes("const { scene } = useThree();"),
+    "An Item's Wind must look for its plants under the Item's own root",
+  );
+
+  const world = createPrototypeProject("world", "fixture-unplaced-world");
+  const object = world.scene.entities["entity-world-object"];
+  const grabbable = createXriftComponent(XRIFT_COMPONENT_SCHEMA_IDS.grabbable, {
+    componentId: "fixture-unplaced-grabbable",
+  });
+  const wind = createVegetationWindComponent("fixture-unplaced-wind");
+  assert(object && grabbable && wind, "The World starter has nothing to hold");
+  object.components.push(grabbable, wind);
+  const compiledWorld = compilePrototypeVisualProject(world, { generatedAt: fixedTime });
+  assert(compiledWorld.canStage, `The World with a Grabbable and Wind should be stageable: ${JSON.stringify(compiledWorld.diagnostics)}`);
+  const worldSource = compiledWorld.overlayFiles.find((file) => file.relativePath === "src/World.tsx")?.content ?? "";
+  assert(
+    worldSource.includes("<Grabbable ") &&
+      !worldSource.includes("withXriftPlacement") &&
+      !worldSource.includes("Unplaced") &&
+      !worldSource.includes("XriftPlacement") &&
+      !compiledWorld.overlayFiles.some((file) => file.relativePath.startsWith("src/xrift-studio/placement")),
+    "A World is not placed, and must render its Grabbable as it was written",
+  );
+  assert(
+    worldSource.includes("const { scene } = useThree();") && !worldSource.includes("anchor.current"),
+    "A World's Wind must keep looking in the scene it is mounted in",
+  );
+}
+
+/**
+ * An Item is placed in somebody else's world. The Scene settings it was made
+ * under are for looking at it in the editor, and a published Item that carried
+ * them rewrote the fog, the ambient light, the sky and the tone mapping of
+ * every world it was placed in. The same settings on a world are that world's
+ * own, so each one is first shown to reach a World and then to stay out of an
+ * Item.
+ */
+function assertItemLeavesWorldSettingsBehind(fixedTime: string): void {
+  const sourceWith = (kind: "world" | "item", compositor: boolean): string => {
+    const prototype = createPrototypeProject(kind, `fixture-world-settings-${kind}`);
+    const authored = resolveSceneSettings(prototype.scene.settings);
+    prototype.scene.settings = {
+      ...authored,
+      fog: { ...authored.fog, enabled: true },
+      ambient: { ...authored.ambient, enabled: true },
+      skybox: { ...authored.skybox, enabled: true },
+      postprocessing: { ...authored.postprocessing, enabled: compositor },
+    };
+    const compiled = compilePrototypeVisualProject(prototype, { generatedAt: fixedTime });
+    assert(compiled.canStage, `The ${kind} with every Scene setting on should be stageable`);
+    const relativePath = kind === "world" ? "src/World.tsx" : "src/Item.tsx";
+    return compiled.overlayFiles.find((file) => file.relativePath === relativePath)?.content ?? "";
+  };
+  for (const compositor of [false, true]) {
+    const markers = [
+      "<XRiftStudioSceneFog />",
+      "<ambientLight ",
+      "<XRiftStudioProjectedSkybox ",
+      compositor ? "<ScenePostprocessing " : "<XRiftStudioToneMapping />",
+    ];
+    const world = sourceWith("world", compositor);
+    const item = sourceWith("item", compositor);
+    for (const marker of markers) {
+      assert(world.includes(marker), `A World should carry its own ${marker}`);
+      assert(!item.includes(marker), `An Item must not carry ${marker} into the world it is placed in`);
+    }
+    assert(
+      !item.includes("XriftShadowMapSettings") && !item.includes("scene.environment"),
+      "An Item must not set the world's shadow map or image-based lighting",
+    );
+    // A root of its own is for an Item's graphs and Scripts to start from.
+    assert(
+      !item.includes("XriftRuntimeScopeRoot"),
+      "An Item with no graph and no Script must not carry a root for them",
+    );
+  }
 }
 
 /**
@@ -4310,6 +4608,27 @@ function withFixtureColliders(
           ...entity.components.filter((component) => component.type !== "collider"),
           ...colliders,
         ],
+      },
+    },
+  };
+}
+
+/** Switches every Mesh Renderer on the Entity off, as the Inspector checkbox does. */
+function withFixtureMeshRenderersOff(
+  scene: SceneDocument,
+  entityId: string,
+): SceneDocument {
+  const entity = scene.entities[entityId];
+  if (!entity) throw new Error(`Mesh Renderer fixture Entity is missing: ${entityId}`);
+  return {
+    ...scene,
+    entities: {
+      ...scene.entities,
+      [entityId]: {
+        ...entity,
+        components: entity.components.map((component) =>
+          component.type === "mesh" ? { ...component, enabled: false } : component,
+        ),
       },
     },
   };

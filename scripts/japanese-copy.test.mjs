@@ -63,9 +63,17 @@ function withoutCopy(value) {
 const digest = value => createHash('sha256').update(JSON.stringify(withoutCopy(value))).digest('hex');
 // Captured from the unedited 0.9.25 archive. Intentional schema/default changes
 // need a separate compatibility review before these snapshots are updated.
+//
+// The entry points for an official Grabbable were added after that capture.
+// They are pinned on their own, so `operations` goes on proving that the nodes
+// saved graphs already use are exactly what they were.
+const grabEntryOperations = new Set(['xrift/onGrab', 'xrift/onRelease', 'xrift/onUseStart', 'xrift/onUseEnd']);
+const withDefaults = entry => ({ ...entry, defaults: entry.createNode?.(types) });
 const contracts = {
   operations: ['efb38a08ee27d8547bad7fe1d77f1d98779080983a91920017ba59589cfd8d73',
-    templates.map(entry => ({ ...entry, defaults: entry.createNode?.(types) }))],
+    templates.filter(entry => !grabEntryOperations.has(entry.op)).map(withDefaults)],
+  'grab entry operations': ['0d7dbf23ac18cd2bbd6006e54f47791e933b598cfa45ee1450053d0edc6b8b94',
+    templates.filter(entry => grabEntryOperations.has(entry.op)).map(withDefaults)],
   properties: ['dfe2f8867e93ffa01d79836b5a90da889c074d99a01f1801ae30580d934c2995',
     properties.XRIFT_INTERACTION_PROPERTIES],
   materials: ['06f28886e3bf32d820b66e291beb4973fe7cf138b60a646ba45cb5b440d7d2d7',
@@ -77,8 +85,8 @@ for (const [name, [expected, value]] of Object.entries(contracts)) {
   });
 }
 
-test('all 45 nodes have short English titles and Japanese descriptions', () => {
-  assert.equal(templates.length, 45);
+test('all 49 nodes have short English titles and Japanese descriptions', () => {
+  assert.equal(templates.length, 49);
   for (const entry of templates) {
     assert.match(entry.label, /^[A-Z][A-Za-z ]*$/, entry.op);
     assert.match(entry.description, /[ぁ-んァ-ヶ一-龠]/u, entry.op);
@@ -255,7 +263,12 @@ test('empty selection states lead to actual panes without repeated explanations'
 
 test('node guidance names real nodes and preserves completion semantics', () => {
   const source = read('src/components/visual-editor/InteractionTriggerInspector.tsx');
-  assert.ok(source.includes(`「${template('xrift/onInteract').label}」`));
+  // The Inspector asks for the entry node of whichever player action the graph
+  // waits for, and reads that node's name from its template.
+  assert.match(source, /getInteractivityOperationTemplate\(op\)\?\.label/);
+  assert.ok(source.includes('グラフに「{eventNodeLabel(kind)}」を追加してください。'));
+  for (const kind of properties.XRIFT_INTERACTION_EVENT_KINDS)
+    assert.ok(template(properties.XRIFT_INTERACTION_EVENT_OPERATIONS[kind]).label, kind);
   assert.match(template('flow/setDelay').description, /「Out」は待たず/);
   assert.match(template('flow/sequence').description, /完了は待ちません/);
   assert.match(read('src/components/visual-editor/InteractivityGraphEditor.tsx'), /未保存の変更は失われます/);

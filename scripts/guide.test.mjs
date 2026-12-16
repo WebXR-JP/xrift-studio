@@ -177,7 +177,12 @@ test("the course distinguishes authority, review and device limitations without 
  assert.match(data.sources["course-publish-review"], /REJECTED/);
  assert.match(data.sources["course-publish-invite"], /インスタンス/);
  assert.match(data.sources["course-publish-invite"], /ゲスト/);
- assert.match(data.sources["lesson-03-04"], /スクリプトを含むワールドの公開にはデスクトップ版/);
+ // Script worlds publish from the browser too, Vehicle and Seat included;
+ // a Scene with lightmaps still needs the desktop app.
+ assert.match(data.sources["lesson-03-04"], /ブラウザ版・デスクトップ版のどちらからでも公開できます/);
+ assert.match(data.sources["course-publish-prepare"], /VehicleやSeatを含め、スクリプトを使うワールドもそのまま送信できます/);
+ assert.match(data.sources["course-publish-prepare"], /ライトマップを使う作品[^\n]*デスクトップ版から公開/);
+ assert.doesNotMatch(data.sources["publishing"], /VehicleやSeat[^。\n]*デスクトップ版から公開/);
  for (const page of manifest.pages.filter(page => page.slug.startsWith("course-") || page.slug.startsWith("lesson-") || page.slug === "learning-course")) {
    assert.doesNotMatch(data.sources[page.slug], /drive\.google\.com|file_attachments|localhost:\d+|Bearer [A-Za-z0-9]/, page.slug);
  }

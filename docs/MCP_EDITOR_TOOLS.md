@@ -361,7 +361,16 @@ Custom Shader をモデルへ `set_material` で割り当てると、頂点シ�
 `move_interactivity_node`, `layout_interactivity_graph`
 （詳細は [KHR_interactivity Editor / MCP design](./KHR_INTERACTIVITY_EDITOR.md)）
 
-`apply_interactivity_recipe` は、エディターの「追加」パネルにある「よく作るもの」と同じレシピからグラフ素材を作成する。`entityId` を指定すると、グラフを実行する Component もその Entity に追加する。操作で動かすレシピには Interactable も同時に追加し、一連の変更を 1 回のリビジョンとして確定する。
+`apply_interactivity_recipe` は、エディターの「追加」パネルにある「よく作るもの」と同じレシピからグラフ素材を作成する。`entityId` を指定すると、グラフを実行する Component もその Entity に追加し、一連の変更を 1 回のリビジョンとして確定する。レシピが待つ操作に合わせて、次の公式 Component も同時に追加する。
+
+| レシピの入口 | `list_interactivity_recipes` の項目 | 追加する Component |
+| --- | --- | --- |
+| 押す（`xrift/onInteract`） | `usesInteract` | Entity に Interactable がなければ追加する |
+| 掴む・離す・使う（`xrift/onGrab` など） | `usesGrab` | Entity 自身にも親にも有効な Grabbable がなければ追加する |
+
+Studio が作るアイテムは親「Grab」に Grabbable を持つため、その子へ掴むレシピを適用しても Grabbable は増えない。追加したかどうかは結果の `interactableAdded` と `grabbableAdded` で分かる。
+
+`readyToRun` は、グラフが取り付けられ、必要な公式 Component が有効になっているときだけ `true` になる。Component が存在してもオフになっていると動かないため、その場合は `false` を返し、`nextStep` に有効にする対象を示す。
 
 エディターのセットアップパネルでは不足している設定を画面上で案内できるが、MCP にはこのパネルがないため、素材の作成と実行設定をまとめて行う。`list_interactivity_recipes` で、動作確認と公開先の両方で実行できるレシピの ID を取得できる。
 
@@ -377,11 +386,17 @@ Custom Shader をモデルへ `set_material` で割り当てると、頂点シ�
 
 `configure_interactivity_trigger_action` は、`set_interactivity_configuration` と `set_interactivity_value` で個別に設定できる 4 つのキーをまとめて設定する。対象の Entity・Component・プロパティが存在することと、値の型が合致することを検証する。誤った対象を指定したグラフは保存できても実行時に動かないため、エディターの選択 UI と同じ検証を MCP にも適用している。
 
+`componentId` が空の行は 1 つとは限らない。Entity 本体とアニメーションに加えて、`__xrift_self__`（このグラフが付いた Entity）の音源やライトなども空である。行を明示するには、`list_interaction_trigger_targets` が返す `targetKind` を渡す。たとえば `entityId` に `__xrift_self__`、`componentId` に空文字、`targetKind` に `light`、`property` に `enabled` を渡すと、取り付け先の Entity が持つライトを点けるアクションになる。
+
+`targetKind` を省いた場合は、同じ `componentId` の行のうち、指定した `property` を持つ行を対象にする。`playback` のように 1 つの行にしかない名前はそのまま決まり、`enabled` は Entity 本体を指す。`color` のように Component の行だけに共通する名前は、どの行か決められないため `TARGET_KIND_REQUIRED` で拒否し、候補の `targetKind` を返す。`entityId` と `componentId` を省いて `property` だけを変える呼び出しは、いま書き込んでいる行がその `property` を持つ限り、同じ行のまま変える。値や時間だけを更新する呼び出しも行を変えない。
+
 変化にかける時間とイージングも同じ呼び出しで指定できる。補間できないプロパティに時間を指定した場合は拒否する。
 
 値が数値でないプロパティは `value` を受け取らない。`kind` が `asset` のものは `valueAssetId`、`string` のものは `text` を指定する。`KHR_interactivity` に文字列型は存在せず、素材や文章は補間できる量でもないため、いずれもターゲット情報と並んで `configuration` に格納される。`valueAssetId` に空文字を渡すとシーン設定側の素材へ戻る。`list_interaction_trigger_targets` は各プロパティの `kind` に加えて、受け付ける素材の種類（`assetKinds`）と指定に使う引数名（`argument`）を返す。`Scene` ターゲットへの書き込みはすべてクライアントローカルであり、そのグラフを実行しているビューアーの描画にだけ反映される。
 
 `simulate_interactivity_asset` は、エディターのタイムラインと同じ処理を使い、レンダラーを起動せずにグラフをシミュレーション実行する。待機後の発火時刻、ループの終了、到達しない分岐などを検証できる。ドキュメントを変更しないためリビジョン指定は不要である。
+
+起点は `entry` で選ぶ。省略時は `start`（ワールドの開始）になる。プレイヤーの操作から始まるグラフは、`interact`（押す）、`grab`（掴む）、`release`（離す）、`use-start`・`use-end`（「使う」の開始と終了）を指定して確認する。
 
 `move_interactivity_node` と `layout_interactivity_graph` はノードの表示位置を保存する。作者がノードエディターを開いたときにカードが重ならず読みやすい状態を保つための操作である。
 
@@ -480,7 +495,7 @@ Custom Shader をモデルへ `set_material` で割り当てると、頂点シ�
 | テクスチャの一括変換 | 複数選択した素材をまとめて書き出すための UI 導線である。MCP からは `process_texture_asset` を素材ごとに呼び出し、対象の選定は設計図に基づいて行う |
 | テクスチャの共通設定・サイズ確認 | 共通設定と同じ処理は `update_texture_asset` の `importSettings` と `process_texture_asset` で実行できる。サイズ確認は既存画像の読み取りを行う設定上の表示状態である。再インポートで取得した寸法は素材の `importMetadata` にも記録される |
 | 取り込み時のテクスチャ最大解像度 | 読み込みメニューに残るエディター状態であり、ドキュメントには入らない。`import_local_texture` と `update_texture_asset` の `importSettings.resize` で素材ごとに同じ結果を指定できる |
-| ワールド動作確認のプレイヤー操作（移動・視点・ジャンプ・掴み・操作） | 実行中のプレイヤー入力でありドキュメントにも公開物にも残らない。視点操作はマウスのポインターロックが前提のため、MCP から送っても画面のロックは動作しない。シーンの確認には `set_scene_view_camera` と `capture_scene_debug` を使い、操作結果の検証には `set_play_mode` とノードグラフ／スクリプト側の状態読み取りを使う |
+| Play のプレイヤー操作（移動・視点・ジャンプ・掴み・操作）とアイテム用サンプルフィールド | 実行中のプレイヤー入力と、アイテムの Play 中だけエディターが表示する確認用の床・台であり、ドキュメントにも公開物にも残らない。視点操作はマウスのポインターロックが前提のため、MCP から送っても画面のロックは動作しない。シーンの確認には `set_scene_view_camera` と `capture_scene_debug` を使い、操作結果の検証には `set_play_mode` とノードグラフ／スクリプト側の状態読み取りを使う |
 
 ## 機能を足すときの手順
 
@@ -498,6 +513,8 @@ Custom Shader をモデルへ `set_material` で割り当てると、頂点シ�
 エディターの `import_model_asset` と、`importSettings` を省略した `import_texture_asset` は、歯車アイコンから開く設定パネルの共通設定を使用する（未設定時は最大 1024px・KTX2）。対応する単体画像やモデル内蔵画像を変換してからマニフェストへ採用するため、変換前の画像が先にシーンへ配置されることはない。元の画像と元モデルはそのまま残し、既存素材には遡って適用しない。圧縮に失敗した場合は配置へ進まず、設定を変更して再試行できる。
 
 `set_mesh_collision` は、メッシュの Collider の追加・解除・シーン全体の置換を 1 回のリビジョンで実行する。`exclusive` を指定すると、Trigger を含む全 Collider と Auto Collider を解除する。`inspect_colliders` の `sources` から設定元の Entity、形状、階層上の有効状態を読み取れる。
+
+見えない壁をメッシュの形で作るときは、Mesh Collider を付けた Entity の `Mesh Renderer` を `update_component` で `enabled: false` にする。描画だけが止まり、形状は同じ Entity の Mesh Collider に使われる。同じ Entity に有効な `Mesh Renderer` が残っている場合、オフの `Mesh Renderer` は形状に使われない。Entity を無効にすると衝突判定もなくなる。
 
 `bake_mesh_collider` は、選択した 3D モデルノードの Collider 用軽量モデルを作成する `local-asset` 操作である。`entityId`、Mesh Collider の `componentId`、残す割合 `ratio` を渡す。結果のポリゴン数を確認し、歩行判定を検証する。共有 3D モデルと通常の展開ノードに対応し、未展開の 3D モデル全体および組み込みプリミティブは対象外である。
 

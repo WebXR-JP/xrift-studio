@@ -156,9 +156,20 @@ test("Scale starts independent, including negative scale; linking remains opt-in
 });
 
 for (const kind of ["world", "item"] as const) {
-  test(`${kind}: Fog and global wind start with project-specific defaults`, async ({ page }) => {
+  test(`${kind}: Fog and global wind start with project-specific defaults`, async ({ page }, testInfo) => {
     await openVisualProject(page, kind, `environment-${kind}`);
     await page.getByRole("button", { name: "シーン設定を開く", exact: true }).click();
+    // A published Item leaves the world-wide settings behind, so its panel says
+    // which ones are only for checking; a world's are the published ones.
+    const settings = page.getByRole("complementary", { name: "Inspector", exact: true });
+    await expect(settings.getByText("ワールドに置いたときは、そのワールドの設定が使われます。", { exact: false }))
+      .toHaveCount(kind === "item" ? 1 : 0);
+    await expect(settings.getByText("公開後も同じ設定を使います。", { exact: false }))
+      .toHaveCount(kind === "world" ? 2 : 0);
+    if (kind === "item") {
+      await settings.getByText("ワールドに置いたときは", { exact: false }).scrollIntoViewIfNeeded();
+      await page.screenshot({ path: testInfo.outputPath("item-scene-settings-note.png") });
+    }
     for (const name of ["Fogを有効にする", "風を有効にする"]) {
       const toggle = page.getByRole("checkbox", { name, exact: true });
       await expect(toggle).toBeVisible();

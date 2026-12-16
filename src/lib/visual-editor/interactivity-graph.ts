@@ -783,6 +783,57 @@ export const KHR_INTERACTIVITY_OPERATION_TEMPLATES: InteractivityOperationTempla
     valueInputs: [],
     valueOutputs: [],
   },
+  // The official Grabbable's four callbacks. An item is something a player
+  // picks up, and while it is held it cannot be pressed at all, so these are
+  // the entry points an item's graph actually starts from.
+  {
+    op: XRIFT_INTERACTION_OPERATIONS.onGrab,
+    label: "On Grab",
+    description:
+      "このEntityが掴まれると実行します。同じEntityか親に「Grabbable」が必要です。",
+    category: "event",
+    extension: XRIFT_INTERACTION_EXTENSION_NAME,
+    flowInputs: [],
+    flowOutputs: ["out"],
+    valueInputs: [],
+    valueOutputs: [],
+  },
+  {
+    op: XRIFT_INTERACTION_OPERATIONS.onRelease,
+    label: "On Release",
+    description:
+      "掴んでいたこのEntityを離すと実行します。同じEntityか親に「Grabbable」が必要です。",
+    category: "event",
+    extension: XRIFT_INTERACTION_EXTENSION_NAME,
+    flowInputs: [],
+    flowOutputs: ["out"],
+    valueInputs: [],
+    valueOutputs: [],
+  },
+  {
+    op: XRIFT_INTERACTION_OPERATIONS.onUseStart,
+    label: "On Use Start",
+    description:
+      "掴んでいる間に「使う」を押すと実行します。同じEntityか親に「Grabbable」が必要です。",
+    category: "event",
+    extension: XRIFT_INTERACTION_EXTENSION_NAME,
+    flowInputs: [],
+    flowOutputs: ["out"],
+    valueInputs: [],
+    valueOutputs: [],
+  },
+  {
+    op: XRIFT_INTERACTION_OPERATIONS.onUseEnd,
+    label: "On Use End",
+    description:
+      "「使う」を離すと実行します。押したまま置いたときにも実行します。同じEntityか親に「Grabbable」が必要です。",
+    category: "event",
+    extension: XRIFT_INTERACTION_EXTENSION_NAME,
+    flowInputs: [],
+    flowOutputs: ["out"],
+    valueInputs: [],
+    valueOutputs: [],
+  },
   {
     op: XRIFT_INTERACTION_OPERATIONS.setProperty,
     label: "Set Property",
@@ -1094,6 +1145,14 @@ const KHR_INTERACTIVITY_RUNTIME_NOTES: Readonly<Record<string, string>> = {
   "pointer/get": "glTFの値を読み取ります。",
   [XRIFT_INTERACTION_OPERATIONS.onInteract]:
     "Entityに「Interaction Trigger」と「Interactable」を追加すると、押されたときに実行できます。",
+  [XRIFT_INTERACTION_OPERATIONS.onGrab]:
+    "Entityに「Interaction Trigger」を追加し、同じEntityか親に「Grabbable」を付けると、掴んだ人の画面で実行できます。",
+  [XRIFT_INTERACTION_OPERATIONS.onRelease]:
+    "掴んでいたEntityを置いたときに、置いた人の画面で実行します。同じEntityか親に「Grabbable」が必要です。",
+  [XRIFT_INTERACTION_OPERATIONS.onUseStart]:
+    "掴んでいる人の「使う」操作で実行します。パソコンではクリック、スマートフォンでは「使う」ボタン、VRでは持っている手のトリガーです。",
+  [XRIFT_INTERACTION_OPERATIONS.onUseEnd]:
+    "「使う」を離したときに、掴んでいる人の画面で実行します。押したまま置いたときにも実行します。",
   [XRIFT_INTERACTION_OPERATIONS.setProperty]:
     "選んだ対象の設定を変更します。「Duration (s)」を指定すると、その秒数で目標値へ変わります。",
   [XRIFT_INTERACTION_OPERATIONS.toggleProperty]:
@@ -1294,19 +1353,28 @@ export {
 export type { InteractivityEasing } from "../../../packages/xrift-studio-runtime/src/interactivity-adapter";
 export type {
   InteractivityDryRun,
+  InteractivityDryRunEntry,
   InteractivityScheduleEntry,
 } from "../../../packages/xrift-studio-runtime/src/interactivity-adapter";
 export {
   collectXriftInteractionActions,
   collectXriftInteractionAssetIds,
+  collectXriftInteractionEventKinds,
   collectXriftInteractionIssues,
   collectXriftInteractionPrograms,
+  getXriftGrabEventUsage,
+  getXriftInteractionEventKind,
   getXriftInteractionProperties,
   getXriftInteractionProperty,
   hasXriftInteractionRuntimeWork,
   hasXriftInteractionTrigger,
   hasXriftSelfStartingEntry,
+  isXriftGrabEventKind,
+  resolveXriftGrabSources,
   xriftInteractionEnumIndex,
+  XRIFT_INTERACTION_EVENT_KINDS,
+  XRIFT_INTERACTION_EVENT_LABELS,
+  XRIFT_INTERACTION_EVENT_OPERATIONS,
   XRIFT_INTERACTION_EXTENSION_NAME,
   XRIFT_INTERACTION_OPERATIONS,
   XRIFT_INTERACTION_PROPERTIES,
@@ -1320,7 +1388,10 @@ export {
   XRIFT_INTERACTION_TARGET_LABELS,
 } from "../../../packages/xrift-studio-runtime/src/script/interaction-trigger";
 export type {
+  XriftGrabEventUsage,
+  XriftGrabSources,
   XriftInteractionAction,
+  XriftInteractionEventKind,
   XriftInteractionProgram,
   XriftInteractionPropertyDescriptor,
   XriftInteractionPropertyKind,

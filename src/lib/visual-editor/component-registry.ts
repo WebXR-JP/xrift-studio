@@ -12,7 +12,7 @@ import type {
 
 export const XRIFT_COMPONENT_MODULE = "@xrift/world-components" as const;
 /** npm package version used to verify the authoring registry. */
-export const XRIFT_COMPONENT_API_VERSION = "0.74.0" as const;
+export const XRIFT_COMPONENT_API_VERSION = "0.77.1" as const;
 export const XRIFT_COMPONENT_API_SOURCE =
   "https://github.com/WebXR-JP/xrift-world-components" as const;
 export const XRIFT_COMPONENT_SCHEMA_VERSION = "1.0.0" as const;
@@ -120,10 +120,18 @@ export type XriftRuntimeBindingDefinition = {
   kind: "callback" | "render-callback";
   required: boolean;
   description: string;
-  /** Fixed Studio adapter; authoring JSON never contains executable code. */
+  /**
+   * Fixed Studio adapter; authoring JSON never contains executable code.
+   *
+   * `graph-event` is a callback a Node Graph can listen to. It is emitted only
+   * when a graph asks for it, because passing the callback at all can be a
+   * statement to the platform: `Grabbable` offers「使う」on a held object only
+   * when `onUseStart` or `onUseEnd` is present.
+   */
   generation:
     | "none"
     | "noop-callback"
+    | "graph-event"
     | "managed-transform-state"
     | "managed-text-state";
 };
@@ -330,29 +338,29 @@ export const XRIFT_COMPONENT_REGISTRY: readonly XriftComponentDefinition[] = [
         "onUseStart",
         "callback",
         false,
-        "掴んでいる間に「使う」を押したときのコールバック。呼ばれるのは持っている本人の画面だけです。",
-        "none",
+        "掴んでいる間に「使う」を押したときのコールバック。呼ばれるのは持っている本人の画面だけです。Node Graphの「On Use Start」で受け取れます。",
+        "graph-event",
       ),
       runtimeBinding(
         "onUseEnd",
         "callback",
         false,
-        "「使う」を離したとき、置いたとき、物が消えたときのコールバック。",
-        "none",
+        "「使う」を離したとき、置いたとき、物が消えたときのコールバック。Node Graphの「On Use End」で受け取れます。",
+        "graph-event",
       ),
       runtimeBinding(
         "onGrab",
         "callback",
         false,
-        "誰かが持ち上げたときのコールバック。全員の画面で呼ばれます。",
-        "none",
+        "誰かが持ち上げたときのコールバック。全員の画面で呼ばれます。Node Graphの「On Grab」は掴んだ人の画面で動きます。",
+        "graph-event",
       ),
       runtimeBinding(
         "onRelease",
         "callback",
         false,
-        "手から離れたときのコールバック。全員の画面で呼ばれ、置いたときはonMoveの後になります。",
-        "none",
+        "手から離れたときのコールバック。全員の画面で呼ばれ、置いたときはonMoveの後になります。Node Graphの「On Release」は離した人の画面で動きます。",
+        "graph-event",
       ),
     ],
   }),

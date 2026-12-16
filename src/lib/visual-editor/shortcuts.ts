@@ -5,6 +5,7 @@ export type EditorCommandId =
   | "project.publish"
   | "edit.undo"
   | "edit.redo"
+  | "edit.cut"
   | "edit.copy"
   | "edit.paste"
   | "edit.duplicate"
@@ -95,6 +96,12 @@ export const EDITOR_COMMANDS: readonly EditorCommandDefinition[] = [
       { key: "z", primary: true, shift: true },
       { key: "y", primary: true },
     ],
+  },
+  {
+    id: "edit.cut",
+    label: "切り取り",
+    category: "edit",
+    bindings: [{ key: "x", primary: true }],
   },
   {
     id: "edit.copy",
@@ -333,15 +340,49 @@ export function commandForKeyboardEvent(
   ) {
     return null;
   }
-  const platformIsMac =
-    typeof navigator !== "undefined" &&
-    /mac|iphone|ipad|ipod/i.test(navigator.platform);
+  const platformIsMac = isMacPlatform();
   const matches = commands.filter((command) =>
     command.bindings.some((binding) =>
       matchesBinding(event, binding, platformIsMac),
     ),
   );
   return matches.length === 1 ? matches[0] : null;
+}
+
+/**
+ * Commands whose key is also the browser's clipboard key. When the editor
+ * has nothing to cut, copy or paste, the key stays with the browser so text
+ * selected on the page can still be copied.
+ */
+const CLIPBOARD_COMMAND_IDS: ReadonlySet<EditorCommandId> = new Set([
+  "edit.cut",
+  "edit.copy",
+  "edit.paste",
+]);
+
+/**
+ * Keys with a Ctrl/Cmd browser action that never helps while editing, even
+ * when the editor itself does not take the key (a text field has focus, or a
+ * dialog is open). Ctrl/Cmd+D adds a bookmark in every browser.
+ */
+const BROWSER_ONLY_PRIMARY_KEYS: ReadonlySet<string> = new Set(["d"]);
+
+/**
+ * Whether the browser's own action for this key must be stopped.
+ *
+ * A command can decline to run (nothing is selected, an asset has focus, an
+ * import is in progress). Before this, the key then fell through to the
+ * browser, so Ctrl+D opened the bookmark dialog and Ctrl+A selected every
+ * label on the page instead of doing nothing.
+ */
+export function shouldSuppressBrowserShortcut(
+  event: KeyboardEvent,
+  command: EditorCommandDefinition | null,
+): boolean {
+  if (event.isComposing || event.altKey) return false;
+  if (!isPrimaryModifierPressed(event, isMacPlatform())) return false;
+  if (command) return !CLIPBOARD_COMMAND_IDS.has(command.id);
+  return BROWSER_ONLY_PRIMARY_KEYS.has(eventKey(event));
 }
 
 export function shortcutForCommand(
@@ -351,11 +392,7 @@ export function shortcutForCommand(
 ): string | undefined {
   const binding = commands.find((command) => command.id === commandId)?.bindings[0];
   const resolvedPlatform =
-    platform ??
-    (typeof navigator !== "undefined" &&
-    /mac|iphone|ipad|ipod/i.test(navigator.platform)
-      ? "mac"
-      : "windows-linux");
+    platform ?? (isMacPlatform() ? "mac" : "windows-linux");
   return binding ? describeShortcut(binding, resolvedPlatform) : undefined;
 }
 
@@ -454,6 +491,42 @@ export function isEditableShortcutTarget(target: EventTarget | null): boolean {
   );
 }
 
+function isMacPlatform(): boolean {
+  return (
+    typeof navigator !== "undefined" &&
+    /mac|iphone|ipad|ipod/i.test(navigator.platform)
+  );
+}
+
+function isPrimaryModifierPressed(
+  event: KeyboardEvent,
+  platformIsMac: boolean,
+): boolean {
+  const primaryPressed = platformIsMac ? event.metaKey : event.ctrlKey;
+  const secondaryPressed = platformIsMac ? event.ctrlKey : event.metaKey;
+  return primaryPressed && !secondaryPressed;
+}
+
+/**
+ * The letter or digit of the physical key, for shortcut matching.
+ *
+ * `event.key` follows the keyboard layout and input mode, so the same key
+ * does not always report the Latin character a binding names: Shift+0 is ")"
+ * on a US layout and "" on a Japanese one, and kana input or a non-Latin
+ * layout reports its own character. When `event.key` is not a plain letter
+ * or digit, `event.code` (the physical key) decides instead.
+ */
+function eventKey(event: KeyboardEvent): string {
+  const key = normalizeKey(event.key);
+  if (key.length === 1 && /[a-z0-9]/.test(key)) return key;
+  const code = typeof event.code === "string" ? event.code : "";
+  const letter = /^Key([A-Z])$/.exec(code);
+  if (letter) return letter[1].toLowerCase();
+  const digit = /^Digit([0-9])$/.exec(code);
+  if (digit) return digit[1];
+  return key;
+}
+
 function matchesBinding(
   event: KeyboardEvent,
   binding: ShortcutBinding,
@@ -462,7 +535,7 @@ function matchesBinding(
   const primaryPressed = platformIsMac ? event.metaKey : event.ctrlKey;
   const secondaryPressed = platformIsMac ? event.ctrlKey : event.metaKey;
   return (
-    normalizeKey(event.key) === normalizeKey(binding.key) &&
+    eventKey(event) === normalizeKey(binding.key) &&
     primaryPressed === Boolean(binding.primary) &&
     secondaryPressed === false &&
     event.shiftKey === Boolean(binding.shift) &&

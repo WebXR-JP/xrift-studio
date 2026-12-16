@@ -8,6 +8,7 @@ import {
   canUseBrowserPasswordManager,
   readSavedXriftApiKey,
 } from "../lib/visual-editor/browser-api-key";
+import type { AssetManifest } from "../lib/visual-editor/asset-manifest";
 import type { PrototypeVisualProject } from "../lib/visual-editor/prototype-project";
 import type { XriftUploadResult } from "../lib/visual-editor/publish";
 import {
@@ -17,7 +18,8 @@ import {
   sortPublishProblems,
   type PublishProblem,
 } from "../lib/visual-editor/publish-problems";
-import type { PublishReviewRequest } from "../lib/visual-editor/publish-review";
+import type { PublishReviewRequest, PublishReviewResult } from "../lib/visual-editor/publish-review";
+import { listScriptAssets } from "../lib/visual-editor/scripting/script-files";
 import { usePublishReview } from "../lib/visual-editor/use-publish-review";
 import { PublishProblemList } from "./PublishProblemList";
 
@@ -47,6 +49,21 @@ function hasSampleMetadata(bundle: PrototypeVisualProject): boolean {
 
 function uploadedContentId(result: XriftUploadResult): string {
   return result.itemId ?? result.worldId ?? result.contentId ?? "";
+}
+
+/**
+ * Reads every Script Asset's source. One that cannot be read is left out, so
+ * the compiler reports it by name instead of this failing without context.
+ */
+async function readScriptSources(projectPath: string, assets: AssetManifest): Promise<Record<string, string>> {
+  const entries = await Promise.all(listScriptAssets(assets).map(async (asset) => {
+    try {
+      return [asset.id, await tauri.readTextFile(projectPath, asset.source.relativePath)] as const;
+    } catch {
+      return null;
+    }
+  }));
+  return Object.fromEntries(entries.filter((entry): entry is readonly [string, string] => entry !== null));
 }
 
 /** One publish attempt. The API key lives only in this mounted dialog. */
@@ -79,6 +96,12 @@ export function WebUploadDialog({ bundle, projectPath, thumbnailRefreshKey, thum
   const [thumbnailSaving, setThumbnailSaving] = useState(false);
   const [thumbnailError, setThumbnailError] = useState<string | null>(null);
   const running = state.phase === "running";
+  const scrollArea = useRef<HTMLDivElement>(null);
+  // スマートフォンでは入力欄だけで画面が埋まるため、送信結果が出たら見える位置まで移動する。
+  useEffect(() => {
+    if (state.phase === "done" || state.phase === "save-failed") scrollArea.current?.scrollTo({ top: 0 });
+    else if (state.phase === "failed" || state.phase === "needs-check") scrollArea.current?.querySelector("[data-upload-outcome]")?.scrollIntoView({ block: "nearest" });
+  }, [state.phase]);
   const credentialBusy = credentialAction !== null;
   const isWorld = bundle.project.projectKind === "world";
   const kind = bundle.project.projectKind;
@@ -89,19 +112,64 @@ export function WebUploadDialog({ bundle, projectPath, thumbnailRefreshKey, thum
   const complete = metadataReady(bundle);
   const sampleMetadata = hasSampleMetadata(bundle);
   const targetId = (isWorld ? bundle.project.lastPublication?.worldId : bundle.project.lastPublication?.itemId) ?? bundle.project.lastPublication?.contentId;
+  // Scripts are checked against their current sources, like the upload does.
+  const [scriptSources, setScriptSources] = useState<{ assets: AssetManifest; sources: Record<string, string> } | null>(null);
+  useEffect(() => {
+    let active = true;
+    void readScriptSources(projectPath, bundle.assets).then((sources) => {
+      if (active) setScriptSources({ assets: bundle.assets, sources });
+    });
+    return () => { active = false; };
+  }, [projectPath, bundle.assets]);
   // The check the upload runs, started as the dialog opens so the author sees
   // what will not work before entering a key. The upload checks again on its
   // own; a failed or unfinished check here never blocks it.
-  const reviewRequest = useMemo<PublishReviewRequest>(
-    () => ({ bundle, scriptSources: {}, outputMode: "classic-runtime" }),
-    [bundle],
+  const reviewRequest = useMemo<PublishReviewRequest | null>(
+    () => scriptSources?.assets === bundle.assets
+      ? { bundle, scriptSources: scriptSources.sources, outputMode: "classic-runtime" }
+      : null,
+    [bundle, scriptSources],
   );
   const review = usePublishReview(reviewRequest);
+  // The review worker only says which Scripts ship. Turning them into modules
+  // and running XRift's code check needs Play's transpiler, which lives on the
+  // page, so that part runs here once the review is back.
+  const [scriptReview, setScriptReview] = useState<{
+    result: PublishReviewResult;
+    problems?: PublishProblem[];
+    failed?: boolean;
+  } | null>(null);
+  useEffect(() => {
+    const result = review.result;
+    if (!result || !reviewRequest || result.scriptAssetIds.length === 0) return;
+    let active = true;
+    void import("../lib/visual-editor/web-script-review")
+      .then(({ reviewWebScripts }) => reviewWebScripts({
+        kind,
+        documents: {
+          project: reviewRequest.bundle.project,
+          scenes: { [reviewRequest.bundle.scene.sceneId]: reviewRequest.bundle.scene },
+          assets: reviewRequest.bundle.assets,
+          prefabs: reviewRequest.bundle.prefabs,
+          scriptSources: reviewRequest.scriptSources,
+        },
+        scriptAssetIds: result.scriptAssetIds,
+        permissions: result.permissions,
+      }))
+      .then((problems) => { if (active) setScriptReview({ result, problems }); })
+      .catch(() => { if (active) setScriptReview({ result, failed: true }); });
+    return () => { active = false; };
+  }, [review.result, reviewRequest, kind]);
+  const currentScriptReview = review.result && scriptReview?.result === review.result ? scriptReview : null;
+  const scriptReviewPending = Boolean(review.result && review.result.scriptAssetIds.length > 0 && !currentScriptReview);
+  const reviewChecking = review.checking || reviewRequest === null || scriptReviewPending;
+  const reviewFailed = review.failed || Boolean(currentScriptReview?.failed);
   const precheck = useMemo(() => {
-    if (!review.result) return null;
-    const problems = sortPublishProblems(
-      review.result.diagnostics.map(publishProblemFromDiagnostic),
-    );
+    if (!review.result || scriptReviewPending) return null;
+    const problems = sortPublishProblems([
+      ...review.result.diagnostics.map(publishProblemFromDiagnostic),
+      ...(currentScriptReview?.problems ?? []),
+    ]);
     return {
       problems,
       report: formatPublishProblemReport(problems, {
@@ -110,11 +178,9 @@ export function WebUploadDialog({ bundle, projectPath, thumbnailRefreshKey, thum
         channel: "browser",
         compilerVersion: review.result.compilerVersion,
       }),
-      // The upload names this one itself; a list would only repeat it.
-      hasScripts: problems.some((problem) => problem.code === "script-unsupported-runtime-output"),
       blocking: problems.some((problem) => problem.severity === "blocking"),
     };
-  }, [review.result, bundle, kind]);
+  }, [review.result, scriptReviewPending, currentScriptReview, bundle, kind]);
   const precheckBlocks = precheck?.blocking ?? false;
 
   useEffect(() => {
@@ -289,6 +355,13 @@ export function WebUploadDialog({ bundle, projectPath, thumbnailRefreshKey, thum
         setState({ phase: "running", label: "公開用ファイルを準備しています",
           percent: 4 + Math.floor(completed / Math.max(1, total) * 8), detail: `${completed} / ${total} ファイル` });
       });
+      // Read again at send time: what ships is what is saved now.
+      const sources = await readScriptSources(projectPath, bundle.assets);
+      // Play's transpiler and libraries turn the Scripts into modules; a
+      // project without Scripts never loads them.
+      const scriptCompiler = Object.keys(sources).length > 0
+        ? (await import("../lib/script-modules")).createWebScriptCompiler()
+        : undefined;
       result = await uploadVisualProjectFromWeb({
         kind,
         documents: {
@@ -296,9 +369,11 @@ export function WebUploadDialog({ bundle, projectPath, thumbnailRefreshKey, thum
           scenes: { [bundle.scene.sceneId]: bundle.scene },
           assets: bundle.assets,
           prefabs: bundle.prefabs,
+          scriptSources: sources,
         },
         token: submittedToken,
         shellFiles,
+        ...(scriptCompiler ? { scriptCompiler } : {}),
         thumbnail: thumbnail ?? undefined,
         ...(isWorld ? { worldId: targetId } : { itemId: targetId }),
         onRemoteCreated: (id) => writeBrowserUploadAttempt(projectPath, { ...attempt, targetId: id }),
@@ -367,7 +442,7 @@ export function WebUploadDialog({ bundle, projectPath, thumbnailRefreshKey, thum
     onCancel={(event) => { event.preventDefault(); if (!running && !credentialBusy) close(); }}
   >
     <h2 id="web-upload-title" className="shrink-0 border-b border-zinc-200 px-5 py-4 text-base font-semibold">XRiftへ公開</h2>
-    <div className="min-h-0 space-y-4 overflow-y-auto px-5 py-4 text-sm">
+    <div ref={scrollArea} className="min-h-0 space-y-4 overflow-y-auto px-5 py-4 text-sm">
       {state.phase !== "done" && state.phase !== "save-failed" ? <>
         <section aria-label="公開する作品" className="space-y-2 rounded-lg border border-zinc-200 bg-zinc-50 p-3">
           <p className="text-xs font-semibold text-zinc-500">公開する作品</p>
@@ -406,14 +481,12 @@ export function WebUploadDialog({ bundle, projectPath, thumbnailRefreshKey, thum
           </div> : null}
           {credentialMessage ? <p role="status" className="text-xs text-zinc-600">{credentialMessage}</p> : null}
         </section>
-        <p className="text-xs leading-relaxed text-zinc-500">スクリプトを含む作品はデスクトップ版から公開してください。</p>
         <section aria-label="公開前のチェック" className="space-y-2 border-t border-zinc-200 pt-4">
           <p className="text-xs font-semibold text-zinc-700">公開前のチェック</p>
-          {review.checking ? <p role="status" className="text-xs text-zinc-500">作品をチェックしています…</p> : null}
-          {review.failed ? <p className="text-xs leading-relaxed text-zinc-500">チェックを完了できませんでした。アップロード時にもう一度確認します。</p> : null}
-          {precheck?.hasScripts ? <p role="alert" className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-xs leading-relaxed text-rose-700">スクリプトを含む作品はブラウザ版から公開できません。デスクトップ版から公開してください。</p> : null}
-          {precheck && !precheck.hasScripts && precheck.problems.length === 0 ? <p className="text-xs text-zinc-600">問題は見つかりませんでした。</p> : null}
-          {precheck && !precheck.hasScripts && precheck.problems.length > 0 && !(state.phase === "failed" && state.problems?.length)
+          {reviewChecking ? <p role="status" className="text-xs text-zinc-500">作品をチェックしています…</p> : null}
+          {reviewFailed ? <p className="text-xs leading-relaxed text-zinc-500">チェックを完了できませんでした。アップロード時にもう一度確認します。</p> : null}
+          {precheck && precheck.problems.length === 0 && !reviewFailed ? <p className="text-xs text-zinc-600">問題は見つかりませんでした。</p> : null}
+          {precheck && precheck.problems.length > 0 && !(state.phase === "failed" && state.problems?.length)
             ? <PublishProblemList key={precheck.report} problems={precheck.problems} report={precheck.report} />
             : null}
         </section>
@@ -423,11 +496,6 @@ export function WebUploadDialog({ bundle, projectPath, thumbnailRefreshKey, thum
           <button type="button" onClick={onExport} disabled={running} className="preview-button preview-button-light min-h-10 text-xs disabled:opacity-50"><Download size={13} aria-hidden="true" />プロジェクトを書き出す</button>
         </section>
       </> : null}
-      {running ? <div role="status" className="space-y-2">
-        <p className="text-sm font-semibold">{state.label}</p>
-        <div role="progressbar" aria-valuenow={state.percent} aria-valuemin={0} aria-valuemax={100} aria-label="公開の進捗" className="h-2 overflow-hidden rounded-full bg-zinc-100"><div className="h-full bg-brand-600 transition-[width]" style={{ width: `${state.percent}%` }} /></div>
-        {state.detail ? <p className="break-all text-xs text-zinc-500">{state.detail}</p> : null}
-      </div> : null}
       {state.phase === "done" || state.phase === "save-failed" ? <div className="space-y-2 rounded-lg border border-zinc-200 bg-zinc-50 p-3">
         <p className="font-semibold">{state.phase === "done" ? "XRiftへのファイル送信が完了しました" : "ファイル送信は完了しました"}</p>
         <p className="break-all text-xs text-zinc-600">{contentLabel}ID: {uploadedContentId(state.result)}</p>
@@ -446,13 +514,18 @@ export function WebUploadDialog({ bundle, projectPath, thumbnailRefreshKey, thum
         <p className="text-xs text-zinc-500">この画面を閉じると制作画面に戻ります。</p>
         <a className="preview-button preview-button-light inline-flex min-h-10 text-xs" href={resultsUrl} target="_blank" rel="noreferrer">{resultsLabel} <ExternalLink size={13} aria-hidden="true" /></a>
       </div> : null}
-      {state.phase === "failed" ? <p role="alert" className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-xs leading-relaxed text-rose-700">{state.message}</p> : null}
+      {state.phase === "failed" ? <p data-upload-outcome role="alert" className="scroll-my-4 rounded-lg border border-rose-200 bg-rose-50 p-3 text-xs leading-relaxed text-rose-700">{state.message}</p> : null}
       {state.phase === "failed" && state.problems && state.problems.length > 0 && state.report
         ? <PublishProblemList key={state.report} problems={state.problems} report={state.report} />
         : null}
-      {state.phase === "needs-check" ? <div role="alert" className="space-y-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs leading-relaxed text-amber-900"><p>{state.message}</p><p>送信結果を確認できません。XRiftの{isWorld ? "マイワールド" : "マイアイテム"}で公開状態を確かめてください。結果が分かるまで再送しないでください。</p><a href={resultsUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 underline">{resultsLabel} <ExternalLink size={12} aria-hidden="true" /></a></div> : null}
+      {state.phase === "needs-check" ? <div data-upload-outcome role="alert" className="scroll-my-4 space-y-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs leading-relaxed text-amber-900"><p>{state.message}</p><p>送信結果を確認できません。XRiftの{isWorld ? "マイワールド" : "マイアイテム"}で公開状態を確かめてください。結果が分かるまで再送しないでください。</p><a href={resultsUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 underline">{resultsLabel} <ExternalLink size={12} aria-hidden="true" /></a></div> : null}
       {state.phase === "needs-check" ? <p className="text-xs leading-relaxed text-zinc-600">XRiftで公開されていないことを確認した場合だけ、送信保留を解除してやり直してください。</p> : null}
     </div>
+    {running ? <div role="status" className="shrink-0 space-y-2 border-t border-zinc-200 bg-white px-5 py-3">
+      <p className="text-sm font-semibold">{state.label}</p>
+      <div role="progressbar" aria-valuenow={state.percent} aria-valuemin={0} aria-valuemax={100} aria-label="公開の進捗" className="h-2 overflow-hidden rounded-full bg-zinc-100"><div className="h-full bg-brand-600 transition-[width]" style={{ width: `${state.percent}%` }} /></div>
+      {state.detail ? <p className="line-clamp-2 break-all text-xs text-zinc-500">{state.detail}</p> : null}
+    </div> : null}
     <div className="flex shrink-0 flex-wrap justify-end gap-2 border-t border-zinc-200 bg-white px-5 py-3">
       <button type="button" onClick={close} disabled={running || credentialBusy} className="preview-button preview-button-light min-h-11 disabled:opacity-50">{state.phase === "done" || complete ? "閉じる" : "編集に戻る"}</button>
       {state.phase === "save-failed" ? <button type="button" onClick={() => void retrySavingResult(state.result)} className="preview-button preview-button-primary min-h-11">公開結果を保存し直す</button> : null}

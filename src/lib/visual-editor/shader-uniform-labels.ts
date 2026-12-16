@@ -1,4 +1,5 @@
 import { FOLIAGE_SHADER_CATALOG } from "./foliage-shader-catalog";
+import { SUNSET_WINDOW_SHADER_CATALOG } from "./sunset-window-shader-catalog";
 import { SKY_SHADER_CATALOG } from "./sky-shader-catalog";
 import { WATER_SHADER_CATALOG } from "./water-shader-catalog";
 import { TERRAIN_SURFACE_CATALOG } from "./terrain-surface-catalog";
@@ -52,6 +53,7 @@ const CATALOG_LABELS: Map<string, Map<string, ShaderUniformLabel>> = new Map([
   ...collectCatalog(WATER_SHADER_CATALOG),
   ...collectCatalog(TERRAIN_SURFACE_CATALOG),
   ...collectCatalog(FOLIAGE_SHADER_CATALOG),
+  ...collectCatalog(SUNSET_WINDOW_SHADER_CATALOG),
 ]);
 
 /**

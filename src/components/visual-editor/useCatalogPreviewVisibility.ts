@@ -3,10 +3,14 @@ import { useEffect, useRef, useState } from "react";
 /**
  * Whether a catalog card is close enough to the viewport to be worth drawing.
  *
- * Cards capture their frame the first time they come near the screen rather
- * than all at once on open, so a shelf costs one render per card the author
- * actually scrolls to. `rootMargin` starts them just before they arrive, so
- * the frame is usually ready by the time the card is visible.
+ * Cards capture their frame when they come near the screen rather than all at
+ * once on open, so a shelf costs one render per card the author actually
+ * scrolls to. `rootMargin` starts them just before they arrive, so the frame
+ * is usually ready by the time the card is visible.
+ *
+ * The answer follows the card: one that has scrolled away again is no longer
+ * near the screen, which is how a card still waiting for its turn makes way
+ * for the ones the author is looking at now.
  */
 export function useCatalogPreviewVisibility<T extends HTMLElement>(): {
   ref: (node: T | null) => void;
@@ -36,8 +40,9 @@ export function useCatalogPreviewVisibility<T extends HTMLElement>(): {
     }
     const observer = new IntersectionObserver(
       (entries) => {
-        const entry = entries[0];
-        if (entry?.isIntersecting) setVisible(true);
+        // Several crossings can arrive together; the last is where the card is.
+        const entry = entries[entries.length - 1];
+        if (entry) setVisible(entry.isIntersecting);
       },
       { rootMargin: "160px" },
     );

@@ -9,7 +9,11 @@ import * as UikitCore from "@pmndrs/uikit";
 import * as XriftWorldComponents from "../../packages/xrift-studio-runtime/src/script/world-components";
 import * as XriftScript from "../../packages/xrift-studio-runtime/src/script/api";
 
-import { createScriptModuleBridgeSource } from "./script-module-bridge";
+import {
+  collectScriptModuleNamedExportNames,
+  createScriptModuleBridgeSource,
+} from "./script-module-bridge";
+import type { WebScriptCompiler } from "./visual-editor/web-script-modules";
 import {
   collectDynamicScriptImports,
   collectUnsupportedUseFrameImports,
@@ -225,6 +229,23 @@ async function transpileScriptModuleCached(
     transpiledScriptCache.delete(oldestKey);
   }
   return transpiled;
+}
+
+/**
+ * Play's transpiler and library exports, for a world published from the
+ * browser. Using Play's own pieces is the point: a Script that runs in Play
+ * becomes the same JavaScript and sees the same library bindings after upload.
+ */
+export function createWebScriptCompiler(): WebScriptCompiler {
+  return {
+    transpile: (source, fileName) =>
+      transpileScriptModuleCached(source, fileName),
+    exportNames: (specifier) => {
+      if (!isAllowedScriptSpecifier(specifier)) return null;
+      const namespace = ensureRegistry()[specifier];
+      return namespace ? collectScriptModuleNamedExportNames(namespace) : null;
+    },
+  };
 }
 
 /** @internal Exposed for the browser contract fixture. */

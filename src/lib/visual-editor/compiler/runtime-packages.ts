@@ -25,7 +25,7 @@ export const COMPILER_UIKIT_PACKAGE_SPECS = [
  * (scripts/check-world-components-alignment.mjs).
  */
 export const COMPILER_WORLD_COMPONENTS_PACKAGE_SPEC =
-  "@xrift/world-components@0.74.0";
+  "@xrift/world-components@0.77.1";
 export const COMPILER_SDK_PACKAGE_SPEC = "@xrift/sdk@0.2.1";
 
 // Resolve both packages in the same install, including for reused staging

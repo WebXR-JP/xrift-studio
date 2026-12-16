@@ -48,11 +48,14 @@ export function compileXriftComponent(
   targetKind: VisualProjectKind,
   source: Pick<CompilerDiagnostic, "sceneId" | "entityId" | "componentId">,
   /**
-   * Expressions replacing a registry callback that would otherwise be a no-op.
+   * Expressions for a registry callback: one replacing a callback that would
+   * otherwise be a no-op, or one a Node Graph listens to (`graph-event`), which
+   * is emitted only when it appears here.
    *
    * Only the compiler supplies these, and only from its own generated code —
-   * an Interaction Trigger wiring `onInteract`, for instance. Document data
-   * never reaches this map, so nothing authored can become executable here.
+   * an Interaction Trigger wiring `onInteract` or `onGrab`, for instance.
+   * Document data never reaches this map, so nothing authored can become
+   * executable here.
    */
   bindingOverrides: XriftComponentBindingOverrides = {},
 ): CompiledXriftComponent {
@@ -156,6 +159,18 @@ export function compileXriftComponent(
   const noopBindings = definition.runtimeBindings.filter(
     (binding) => binding.generation === "noop-callback",
   );
+  // A graph event is written only when the compiler asked for it. Passing
+  // `onUseStart` to a `Grabbable` no graph listens to would make the platform
+  // offer「使う」on an object that does nothing when used.
+  const graphEventProps = definition.runtimeBindings.flatMap((binding) => {
+    const expression =
+      binding.generation === "graph-event"
+        ? bindingOverrides[binding.name]
+        : undefined;
+    return expression === undefined
+      ? []
+      : [{ name: binding.name, source: `${binding.name}={${expression}}` }];
+  });
   if (transformBinding) {
     return compileManagedTransformWrapper(
       component,
@@ -163,6 +178,7 @@ export function compileXriftComponent(
       props,
       transformBinding.name,
       diagnostics,
+      graphEventProps,
     );
   }
   if (textBinding) {
@@ -175,16 +191,19 @@ export function compileXriftComponent(
     );
   }
 
-  const propText = renderProps(
-    props,
-    noopBindings.map(
+  const propText = renderProps(props, [
+    ...noopBindings.map(
       (binding) =>
         `${binding.name}={${bindingOverrides[binding.name] ?? "() => {}"}}`,
     ),
-  );
-  const appliedBindingOverrides = noopBindings
-    .map((binding) => binding.name)
-    .filter((name) => bindingOverrides[name] !== undefined);
+    ...graphEventProps.map((entry) => entry.source),
+  ]);
+  const appliedBindingOverrides = [
+    ...noopBindings
+      .map((binding) => binding.name)
+      .filter((name) => bindingOverrides[name] !== undefined),
+    ...graphEventProps.map((entry) => entry.name),
+  ];
   const wrapper = definition.attachBehavior.kind === "wrapper";
   return {
     definition,
@@ -207,6 +226,7 @@ function compileManagedTransformWrapper(
   props: Map<string, JsonValue>,
   callbackName: string,
   diagnostics: CompilerDiagnostic[],
+  graphEventProps: readonly { name: string; source: string }[] = [],
 ): CompiledXriftComponent {
   const transform = props.get("transform");
   if (transform === undefined) {
@@ -215,10 +235,11 @@ function compileManagedTransformWrapper(
   props.delete("transform");
   const helperName = generatedComponentName(definition.importName, component.id);
   const propText = renderProps(props);
+  const eventText = graphEventProps.map((entry) => ` ${entry.source}`).join("");
   const source = `const ${helperName}: FC<PropsWithChildren> = ({ children }) => {
   const [transform, setTransform] = useState(${JSON.stringify(transform)});
   return (
-    <${definition.importName}${propText} transform={transform} ${callbackName}={(next) => setTransform((previous) => ({ ...previous, ...next }))}>
+    <${definition.importName}${propText} transform={transform} ${callbackName}={(next) => setTransform((previous) => ({ ...previous, ...next }))}${eventText}>
       {children}
     </${definition.importName}>
   );
@@ -234,6 +255,7 @@ function compileManagedTransformWrapper(
     ],
     reactValueImports: ["useState"],
     reactTypeImports: ["PropsWithChildren"],
+    appliedBindingOverrides: graphEventProps.map((entry) => entry.name),
   };
 }
 

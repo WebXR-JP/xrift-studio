@@ -8,10 +8,18 @@ type SceneEntityModelNode = NonNullable<SceneEntity["modelNode"]>;
 
 export type MeshCollisionAction = "add" | "remove" | "exclusive";
 
-/** Both shared Model nodes and independently rendered imported nodes have a source mesh. */
+/**
+ * Both shared Model nodes and independently rendered imported nodes have a source mesh.
+ *
+ * A drawn Mesh Renderer is the source. One that is switched off is the source
+ * only while the Entity's Mesh Collider reads its shape from it.
+ */
 export function colliderModelNode(entity: SceneEntity): SceneEntityModelNode | undefined {
   if (entity.modelNode) return entity.modelNode;
-  const mesh = entity.components.find((c): c is MeshComponent => c.type === "mesh" && c.enabled);
+  const mesh = entity.components.find((c): c is MeshComponent => c.type === "mesh" && c.enabled) ??
+    (meshColliderUsesHiddenMesh(entity)
+      ? entity.components.find((c): c is MeshComponent => c.type === "mesh")
+      : undefined);
   if (mesh?.geometry?.kind !== "asset" || mesh.geometry.sourceNodeIndex === undefined) return;
   return {
     modelEntityId: entity.id, modelAssetId: mesh.geometry.assetId,
@@ -23,6 +31,51 @@ export function colliderModelNode(entity: SceneEntity): SceneEntityModelNode | u
 export function hasCollisionMesh(entity: SceneEntity): boolean {
   return entity.components.some((c) => c.type === "mesh" && c.enabled) ||
     entity.modelNode?.nodeType === "mesh" || entity.modelNode?.nodeType === "skinned-mesh";
+}
+
+/**
+ * Whether this Entity's Mesh Collider takes its shape from Mesh Renderers that
+ * are not drawn.
+ *
+ * Switching a Mesh Renderer off stops the drawing. The shape stays with the
+ * Entity for the Mesh Collider beside it, which is how an invisible wall is
+ * made from a mesh. Nothing else reads a Mesh Renderer that is off: not a
+ * parent's Mesh Collider, and not a Rigid Body's Auto Collider.
+ *
+ * A drawn Mesh Renderer on the same Entity is the shape by itself, as it was
+ * before this rule existed, so an old one left switched off beside it does not
+ * come back as collision.
+ */
+export function meshColliderUsesHiddenMesh(entity: SceneEntity): boolean {
+  if (entity.modelNode) return false;
+  let hidden = false;
+  let collider = false;
+  for (const component of entity.components) {
+    if (component.type === "mesh") {
+      if (component.enabled) return false;
+      hidden = true;
+    } else if (component.type === "collider" && component.shape === "mesh" && component.enabled) {
+      collider = true;
+    }
+  }
+  return hidden && collider;
+}
+
+/**
+ * The Mesh Renderers that are assembled without being drawn, so the Entity's
+ * Mesh Collider can read their shape.
+ *
+ * Empty when the Mesh Collider carries its own baked collision Model: that one
+ * is registered from the Model file and needs nothing mounted.
+ */
+export function collisionOnlyMeshComponents(entity: SceneEntity): MeshComponent[] {
+  if (!meshColliderUsesHiddenMesh(entity)) return [];
+  const collider = entity.components.find(
+    (c): c is Extract<ColliderComponent, { shape: "mesh" }> =>
+      c.type === "collider" && c.shape === "mesh" && c.enabled,
+  );
+  if (collider?.collisionModelAssetId && colliderModelNode(entity)) return [];
+  return entity.components.filter((c): c is MeshComponent => c.type === "mesh");
 }
 
 export function collisionAncestors(scene: SceneDocument, entityId: string): SceneEntity[] {
@@ -53,7 +106,12 @@ export function collisionSources(scene: SceneDocument) {
 /** One history transaction; untouched entities keep their identity. Never deletes authored settings. */
 export function setMeshCollision(scene: SceneDocument, entityId: string, action: MeshCollisionAction): SceneDocument {
   const selected = scene.entities[entityId];
-  if (!selected || !hasCollisionMesh(selected)) throw new Error("有効なMesh Rendererを選んでください。");
+  // The selected Entity's own Mesh Renderer may be switched off: its shape
+  // still serves the Mesh Collider this adds. Other Entities below are judged
+  // by what they draw, so a hidden mesh never gains collision it did not have.
+  if (!selected || !(hasCollisionMesh(selected) || selected.components.some((c) => c.type === "mesh"))) {
+    throw new Error("Mesh RendererのあるEntityを選んでください。");
+  }
   if (!collisionAncestors(scene, entityId).every((e) => e.enabled)) {
     throw new Error("このEntityと親を有効にしてからColliderを設定してください。");
   }

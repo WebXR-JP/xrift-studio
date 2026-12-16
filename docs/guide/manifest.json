@@ -1,6 +1,6 @@
 {
   "title": "XRift Studio 使い方ガイド",
-  "reviewedVersion": "1.0.22",
+  "reviewedVersion": "1.1.2",
   "reviewedOn": "2026-11-29",
   "siteUrl": "https://webxr-jp.github.io/xrift-studio/guide/",
   "groups": [
@@ -58,6 +58,8 @@
       "group": "learn",
       "file": "learning-course.md",
       "keywords": "講座 コース カリキュラム 初心者 学習 教材 公開まで 順番",
+      "reviewedVersion": "1.0.22",
+      "reviewedOn": "2026-12-07",
       "related": [
         "course-introduction",
         "video-tutorials",
@@ -328,6 +330,8 @@
       "group": "learn",
       "file": "lesson-03-04.md",
       "keywords": "動画 教材 03-04 03 プログラム テンプレートでBoxを回転させる",
+      "reviewedVersion": "1.0.22",
+      "reviewedOn": "2026-12-07",
       "related": [
         "learning-course",
         "video-tutorials",
@@ -394,6 +398,8 @@
       "group": "start",
       "file": "ipad.md",
       "keywords": "iPad タブレット Safari タッチ .xriftstudio ZIP 書き出し エクスポート ブラウザ パソコン 保存 引き継ぎ",
+      "reviewedVersion": "1.0.22",
+      "reviewedOn": "2026-12-07",
       "related": [
         "editor-basics",
         "save-and-open",
@@ -422,9 +428,9 @@
       "description": "Hierarchy、シーン、Inspector、Assetsの使い方と、Entityの編集や視点移動の操作を説明します。",
       "group": "start",
       "file": "editor-basics.md",
-      "keywords": "画面 視点 カメラ Inspector Hierarchy Assets Components 選択 F シーン設定 歯車 アイテム 原点 Grab Grabbable 掴む 持ち手 Fog 霧 風 影を落とす 影を受ける",
-      "reviewedVersion": "1.0.22",
-      "reviewedOn": "2026-12-04",
+      "keywords": "画面 視点 カメラ Inspector Hierarchy Assets Components 選択 F シーン設定 歯車 アイテム 原点 Grab Grabbable 掴む 持ち手 Interaction Trigger Fog 霧 風 影を落とす 影を受ける Skybox Ambient Light Post Processing",
+      "reviewedVersion": "1.1.0",
+      "reviewedOn": "2026-12-12",
       "related": [
         "shortcuts",
         "materials",
@@ -436,10 +442,12 @@
     {
       "slug": "objects",
       "title": "配置・移動・整理する",
-      "description": "Entityを配置し、位置、回転、大きさを調整できます。複製、コピー、親子関係、削除の操作も説明します。",
+      "description": "Entityを配置し、位置、回転、大きさを調整できます。複製、コピー、切り取り、親子関係、削除の操作も説明します。",
       "group": "basics",
       "file": "objects.md",
-      "keywords": "移動 回転 大きさ 拡大 縮小 複製 削除 親子 Transform Entity Item Item ID Placement ID world.items アイテム",
+      "keywords": "移動 回転 大きさ 拡大 縮小 複製 コピー 切り取り 貼り付け 削除 親子 Transform Entity Item Item ID Placement ID world.items アイテム",
+      "reviewedVersion": "1.0.22",
+      "reviewedOn": "2026-12-07",
       "related": [
         "assets",
         "prefabs",
@@ -527,10 +535,12 @@
     {
       "slug": "play-mode",
       "title": "Playで動作を確かめる",
-      "description": "Playで歩いたり仕掛けを試したりし、Stopで編集に戻れます。Play中に保存される変更も説明します。",
+      "description": "ワールドやアイテムをPlayで歩いて試し、Stopで編集に戻れます。アイテム用のサンプルフィールドと、Play中に保存される変更も説明します。",
       "group": "basics",
       "file": "play-mode.md",
-      "keywords": "Play Stop プレイ 動作確認 歩く 移動 Esc マウス固定 落ちる",
+      "keywords": "Play Stop プレイ 動作確認 歩く 移動 Esc マウス固定 落ちる 選択 Hierarchy Inspector クリック アイテム Item サンプルフィールド 掴む 離す 使う Grab インタラクト 操作方法 Vehicle Seat iPad スマートフォン タッチ 照準 ジャンプ",
+      "reviewedVersion": "1.0.22",
+      "reviewedOn": "2026-12-07",
       "related": [
         "collision",
         "interactivity",
@@ -545,7 +555,7 @@
       "description": "「アセットストア」でモデル、マテリアル、空、水、Particle、ギミックの見本を探し、設定して追加できます。",
       "group": "create",
       "file": "external-resources.md",
-      "keywords": "アセットストア Mirror 鏡 反射 LOD distance Skybox Creator 一日の空 時間帯 夜明け 夕暮れ Particle パーティクル テンプレート プリセット テクスチャ 自動割り当て 透明背景 花火 泡 霧 落ち葉 花びら 魔法 Burst 一括放出 放出数 寿命 重力 色 カタログ Poly Haven ambientCG AI LOWPOLY PROPS 素材庫 shared-material-library アニメーション PNG マスク ローポリ GLB CC0 音蔵 音声 楽曲 SFX BGM 効果音 環境音 音楽 素材 配布 モデル 3Dモデルを設定 選択Entity 差し替え Mesh Renderer Transform Collider さらに表示 透過画像 PNG うさぎ Rabbit 雲 花 同梱 木 樹木 広葉樹 庭木 低木 葉 風 そよぐ 揺れる 軽量版 森 私の住みたい家 終わらない夕方の窓辺 小屋 家具 街灯 バス停 ベンチ 線路 鉄塔 送電線 廃墟 崩れたビル 遠景",
+      "keywords": "アセットストア Mirror 鏡 反射 LOD distance Skybox Creator 一日の空 時間帯 夜明け 夕暮れ Particle パーティクル テンプレート プリセット テクスチャ 自動割り当て 透明背景 花火 泡 霧 落ち葉 花びら 魔法 Burst 一括放出 放出数 寿命 重力 色 カタログ Poly Haven ambientCG AI LOWPOLY PROPS 素材庫 shared-material-library アニメーション PNG マスク ローポリ GLB CC0 音蔵 音声 楽曲 SFX BGM 効果音 環境音 音楽 素材 配布 モデル 3Dモデルを設定 選択Entity 差し替え Mesh Renderer Transform Collider さらに表示 透過画像 PNG うさぎ Rabbit 雲 花 同梱 木 樹木 広葉樹 庭木 低木 葉 風 そよぐ 揺れる 軽量版 森 私の住みたい家 終わらない夕方の窓辺 小屋 家具 街灯 バス停 ベンチ 線路 鉄塔 送電線 廃墟 崩れたビル 遠景 カラス 光の筋 点滅 風鈴 カモメ 星 流れ星",
       "related": [
         "assets",
         "materials",
@@ -615,7 +625,9 @@
       "description": "床のColliderとプレイヤーの開始位置を設定し、Playで歩けるか確認します。",
       "group": "create",
       "file": "collision.md",
-      "keywords": "床 Plane すり抜ける 落ちる 衝突判定 Box Collider Mesh Collider SpawnPoint スポーン 開始位置",
+      "keywords": "床 Plane すり抜ける 落ちる 衝突判定 Box Collider Mesh Collider SpawnPoint スポーン 開始位置 見えない壁 透明な壁 非表示 Mesh Renderer",
+      "reviewedVersion": "1.0.22",
+      "reviewedOn": "2026-12-07",
       "related": [
         "play-mode",
         "objects",
@@ -655,7 +667,7 @@
       "description": "煙、雪、光の粒を配置し、放出数や大きさを調整します。時間がたったあとの負荷も確認します。",
       "group": "create",
       "file": "particles.md",
-      "keywords": "パーティクル Particle 煙 雪 桜 火花 エフェクト",
+      "keywords": "パーティクル Particle 煙 雪 桜 火花 エフェクト 星 流れ星 ほこり 夜空",
       "related": [
         "interactivity",
         "external-resources",
@@ -682,9 +694,12 @@
       "description": "音が鳴るボタンの見本から始め、Node Graphで操作と処理をつなぎます。",
       "group": "behavior",
       "file": "interactivity.md",
-      "keywords": "Node Graph ノード グラフ Interactivity On Interact On Start Sequence Out Done ボタン 音 仕掛け 同期",
+      "keywords": "Node Graph ノード グラフ Interactivity On Interact On Start On Grab On Release On Use Start On Use End Sequence Out Done ボタン 音 仕掛け 同期 掴む 掴んだら 離す 使う 持つ アイテム Grabbable Interactable 届く範囲 イベント Fog Skybox",
+      "reviewedVersion": "1.1.0",
+      "reviewedOn": "2026-12-12",
       "related": [
         "audio",
+        "play-mode",
         "external-resources",
         "ai-connection",
         "video-tutorials"
@@ -735,7 +750,7 @@
       "description": "作品の情報、保存状態、ログインを確認し、XRiftへ送信します。送信後は審査と公開状況を確認します。",
       "group": "publish",
       "file": "publishing.md",
-      "keywords": "公開 アップロード ログイン セットアップ 審査 更新 URL 送信保留 APIキー ブラウザ Item アイテム write:items write:worlds パスワード 保存済みキーを確認 変換できない 問題 注意 公開前のチェック 一覧 コピー 報告 書き出し バックアップ xriftstudio",
+      "keywords": "公開 アップロード ログイン セットアップ 審査 更新 URL 送信保留 APIキー ブラウザ Item アイテム write:items write:worlds パスワード 保存済みキーを確認 変換できない 問題 注意 公開前のチェック 一覧 コピー 報告 書き出し バックアップ xriftstudio スクリプト コード検査 Vehicle Seat ライトマップ",
       "reviewedVersion": "1.0.22",
       "reviewedOn": "2026-12-07",
       "related": [
@@ -812,10 +827,12 @@
     {
       "slug": "shortcuts",
       "title": "よく使うショートカット",
-      "description": "保存、取り消し、視点合わせ、Playのキーを確認できます。",
+      "description": "保存、取り消し、コピー・切り取り・複製、視点合わせ、Playのキーを確認できます。",
       "group": "support",
       "file": "shortcuts.md",
-      "keywords": "ショートカット キーボード Ctrl Cmd F6 F 保存 取り消し",
+      "keywords": "ショートカット キーボード Ctrl Cmd F6 F 保存 取り消し コピー 切り取り 貼り付け 複製 Ctrl+C Ctrl+X Ctrl+V Ctrl+D",
+      "reviewedVersion": "1.0.22",
+      "reviewedOn": "2026-12-07",
       "related": [
         "editor-basics",
         "play-mode"
@@ -836,13 +853,13 @@
     },
     {
       "slug": "world-items",
-      "reviewedVersion": "1.0.22",
-      "reviewedOn": "2026-12-04",
+      "reviewedVersion": "1.1.0",
+      "reviewedOn": "2026-12-12",
       "title": "ワールドにItemを配置する",
       "description": "ビジュアル編集とコード編集でItemを配置し、world.itemsの設定とプレビューを確認します。",
       "group": "create",
       "file": "world-items.md",
-      "keywords": "Item アイテム Item ID Placement ID world.items コード TSX xriftDev DevEnvironment ライブラリ 宣言",
+      "keywords": "Item アイテム Item ID Placement ID world.items コード TSX xriftDev DevEnvironment ライブラリ 宣言 読み込みエラー 公開し直す",
       "related": [
         "objects",
         "play-mode",
@@ -902,6 +919,8 @@
       "group": "learn",
       "file": "course-test-world.md",
       "keywords": "テスト 動作確認 Play Stop 再確認 公開前 音",
+      "reviewedVersion": "1.0.22",
+      "reviewedOn": "2026-12-07",
       "related": [
         "learning-course",
         "play-mode",
@@ -932,6 +951,8 @@
       "group": "learn",
       "file": "course-publish-prepare.md",
       "keywords": "公開 準備 タイトル 説明 サムネイル 利用条件",
+      "reviewedVersion": "1.0.22",
+      "reviewedOn": "2026-12-07",
       "related": [
         "learning-course",
         "publishing",
@@ -961,6 +982,8 @@
       "group": "learn",
       "file": "course-publish-upload.md",
       "keywords": "公開 アップロード 送信 結果不明 再送 保存",
+      "reviewedVersion": "1.0.22",
+      "reviewedOn": "2026-12-07",
       "related": [
         "learning-course",
         "publishing",

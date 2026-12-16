@@ -36,6 +36,7 @@ import {
   runWaterShaderFixtureAssertions,
   runUnityPackageImportFixture,
 } from "../src/lib/visual-editor/fixtures.ts";
+import { compilePlacedItemProject } from "../src/lib/visual-editor/compiler/fixture.ts";
 import { runFoliageShaderFixtureAssertions } from "../src/lib/visual-editor/foliage-shader.fixture.ts";
 import { runSceneLoadStateFixtureAssertions } from "../src/components/visual-editor/scene-load-state.fixture.ts";
 import { runMeshColliderGeometryFixtureAssertions } from "../src/lib/visual-editor/mesh-collider-geometry.fixture.ts";
@@ -129,6 +130,7 @@ import { runScriptMaterialUniformFixtureAssertions } from "../packages/xrift-stu
 import { runScriptTrustFixtureAssertions } from "../src/lib/visual-editor/scripting/script-trust.fixture.ts";
 import { runScriptRuntimeReportFixtureAssertions } from "../src/lib/visual-editor/scripting/runtime-report.fixture.ts";
 import { runScriptEmitFixtureAssertions } from "../src/lib/visual-editor/compiler/script-emit.fixture.ts";
+import { runWebScriptSecurityFixtureAssertions } from "../src/lib/visual-editor/web-script-security.fixture.ts";
 import { runBasisTranscoderFixtureAssertions } from "../src/lib/visual-editor/basis-transcoder.fixture.ts";
 import { runTerrainSurfaceFixtureAssertions } from "../src/lib/visual-editor/terrain-surface.fixture.ts";
 import { runTextureProcessingFixtureAssertions } from "../src/lib/visual-editor/texture-processing.fixture.ts";
@@ -145,6 +147,7 @@ import { runSceneViewCaptureFixtureAssertions } from "../src/components/visual-e
 import { runSceneVramEstimateFixtureAssertions } from "../src/components/visual-editor/scene-vram-estimate.fixture.ts";
 import { runVramEstimateFixtureAssertions } from "../src/lib/visual-editor/vram-estimate.fixture.ts";
 import { runWorldPlaySpawnFixtureAssertions } from "../src/components/visual-editor/world-play-spawn.fixture.ts";
+import { runItemPlaySampleFieldFixtureAssertions } from "../src/components/visual-editor/item-play-sample-field.fixture.ts";
 import { runEditorLibraryDragFixture } from "../src/components/visual-editor/editor-library-drag.fixture.ts";
 import { runMaterialDragFixtureAssertions } from "../src/components/visual-editor/material-drag.fixture.ts";
 import { runProjectModelMaterialPreviewFixtureAssertions } from "../src/components/visual-editor/ProjectModelVisual.fixture.ts";
@@ -152,6 +155,7 @@ import { runProjectModelPoseControllerFixtureAssertions } from "../src/component
 import { runScriptExecutionScopeFixtureAssertions } from "../src/components/visual-editor/script-execution-scope.fixture.ts";
 import { runXriftComponentRegistryFixtureAssertions } from "../src/lib/visual-editor/compiler/xrift-component-registry.fixture.ts";
 import { runEntityClipboardFixtureAssertions } from "../src/lib/visual-editor/entity-clipboard.fixture.ts";
+import { runEditorShortcutFixtureAssertions } from "../src/lib/visual-editor/shortcuts.fixture.ts";
 import { runSceneEntityTreeStoreFixtureAssertions } from "../src/components/visual-editor/scene-entity-tree-store.fixture.ts";
 import { runRenderIsolationFixtureAssertions } from "../src/components/visual-editor/render-isolation.fixture.ts";
 import { runSceneClickSelectionFixtureAssertions } from "../src/lib/visual-editor/scene-click-selection.fixture.ts";
@@ -181,7 +185,7 @@ import { runSceneRecipeRuntimeFixtureAssertions } from "../src/lib/visual-editor
 import { runInteractableLayerFixtureAssertions } from "../packages/xrift-studio-runtime/src/script/interactable.fixture.ts";
 import { runSceneRecipeCatalogFixtureAssertions } from "../src/lib/visual-editor/scene-recipe-catalog.fixture.ts";
 import { runMaterialShowcaseCatalogFixtureAssertions } from "../src/lib/visual-editor/material-showcase-catalog.fixture.ts";
-import { runInteractionTriggerFixtureAssertions } from "../src/lib/visual-editor/interaction-trigger.fixture.ts";
+import { compileBehaviorProject, runInteractionTriggerFixtureAssertions } from "../src/lib/visual-editor/interaction-trigger.fixture.ts";
 import { runInteractionTriggerApplierFixtureAssertions } from "../packages/xrift-studio-runtime/src/script/interaction-trigger-applier.fixture.ts";
 import { runBrowserPublicationFixtureAssertions } from "../src/preview/browser-project-session.fixture.ts";
 import { runSceneSettingsCompatFixtureAssertions } from "../src/lib/visual-editor/scene-settings-compat.fixture.ts";
@@ -321,7 +325,7 @@ try {
     "Classic package must not depend on the unpublished runtime package",
   );
   assert(
-    packageJson.dependencies?.["@xrift/world-components"] === "0.74.0",
+    packageJson.dependencies?.["@xrift/world-components"] === "0.77.1",
     "Classic package must pin @xrift/world-components to the compiler's version when the template has none",
   );
   assert(packageJson.dependencies?.["@xrift/sdk"] === "0.2.1", "Classic package must install the SDK that provides xriftDev()");
@@ -455,6 +459,7 @@ try {
     ["script trust", runScriptTrustFixtureAssertions],
     ["script runtime report", runScriptRuntimeReportFixtureAssertions],
     ["script emit", runScriptEmitFixtureAssertions],
+    ["web Script code check", runWebScriptSecurityFixtureAssertions],
     ["basis transcoder", runBasisTranscoderFixtureAssertions],
     ["starter templates", runStarterTemplateFixtureAssertions],
     ["prepared official starter", verifyPreparedOfficialStarter],
@@ -467,6 +472,7 @@ try {
     ["document asset creation", runDocumentAssetCreationFixtureAssertions],
     ["editor session hierarchy", runEditorSessionHierarchyFixtureAssertions],
     ["entity clipboard and mirror paste", runEntityClipboardFixtureAssertions],
+    ["editor shortcuts", runEditorShortcutFixtureAssertions],
     ["editor UI defaults", runEditorUiDefaultsFixtureAssertions],
     ["scene entity tree store", runSceneEntityTreeStoreFixtureAssertions],
     ["Scene View render isolation", runRenderIsolationFixtureAssertions],
@@ -476,6 +482,7 @@ try {
     ["Scene View capture without editing helpers", runSceneViewCaptureFixtureAssertions],
     ["scene VRAM estimate", runSceneVramEstimateFixtureAssertions],
     ["world play spawn", runWorldPlaySpawnFixtureAssertions],
+    ["item play sample field", runItemPlaySampleFieldFixtureAssertions],
     ["script execution scope", runScriptExecutionScopeFixtureAssertions],
     ["model hierarchy", runModelHierarchyFixtureAssertions],
     ["model reimport impact", runModelReimportImpactFixtureAssertions],
@@ -864,6 +871,25 @@ async function runStagedWorldTypecheck() {
       'export { World } from "./World";\nexport type { WorldProps } from "./World";\n',
     );
   }
+  // An Item with a graph and a Script is wrapped in a root of its own, and
+  // carries the bridges without the Scene bridge a World mounts beside them.
+  const behaviorItem = compileBehaviorProject("item");
+  assert(behaviorItem.canStage, "the Item with a graph and a Script must be stageable");
+  await typecheckWithTemplateOptions(
+    "item-behavior",
+    behaviorItem.overlayFiles,
+    'export { Item } from "./Item";\nexport type { ItemProps } from "./Item";\n',
+  );
+  // An Item with no graph still has to be told apart from its other
+  // placements: its Grabbable goes through the placement module, which then
+  // ships without the trigger runtime beside it, and its Wind holds a ref.
+  const placedItem = compilePlacedItemProject();
+  assert(placedItem.canStage, "the Item starter with Wind must be stageable");
+  await typecheckWithTemplateOptions(
+    "item-placement",
+    placedItem.overlayFiles,
+    'export { Item } from "./Item";\nexport type { ItemProps } from "./Item";\n',
+  );
   const compiled = compileStagedTypecheckWorld();
   const blocking = compiled.diagnostics.filter(
     (diagnostic) => diagnostic.severity === "blocking",

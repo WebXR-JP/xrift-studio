@@ -16,19 +16,25 @@ import type {
  * Per-instance attributes of `EXT_mesh_gpu_instancing`, delivered per instance.
  *
  * three.js builds an InstancedMesh from TRANSLATION / ROTATION / SCALE and turns
- * `_COLOR_0` into `instanceColor`, but it puts every other instance attribute
- * (an application's own, such as `_AOFFSET`) on the geometry as a plain
- * per-vertex BufferAttribute. A shader reading it then receives the values of
- * the first few instances as if they belonged to the first few vertices.
+ * `_COLOR_0` into `instanceColor`. What it does with every other instance
+ * attribute (an application's own, such as `_AOFFSET`) depends on its release.
+ * Up to r185 it put them on the geometry as plain per-vertex BufferAttributes,
+ * on the one geometry every node of that mesh shares, so a shader reading one
+ * received the values of the first few instances as if they belonged to the
+ * first few vertices. From r186 it gives the instanced Mesh a geometry of its
+ * own and delivers them per instance, under the glTF spelling only.
  *
- * This plugin gives the instanced Mesh InstancedBufferAttributes instead, one
- * value per instance. Which attribute belongs to which Mesh is read from the
- * glTF JSON through the parser's associations, never guessed from counts, so a
- * model that declares no such attribute is returned before any object is read.
+ * This plugin gives the instanced Mesh InstancedBufferAttributes, one value
+ * per instance, under the glTF spelling and the lower-cased one, whichever of
+ * the two loaders built the Mesh. Which attribute belongs to which Mesh is
+ * read from the glTF JSON through the parser's associations, never guessed
+ * from counts, so a model that declares no such attribute is returned before
+ * any object is read.
  *
  * The Editor, the Runtime loader and the generated world all register it, so
- * one GLB draws the same way in Edit, Play and a published world. The GLB
- * bytes are never rewritten.
+ * one GLB draws the same way in Edit, Play and a published world. A generated
+ * world is built with the official template's three, which is older than the
+ * editor's, so both loaders stay in use. The GLB bytes are never rewritten.
  */
 export function registerGltfInstanceAttributes<T extends GLTFLoader>(loader: T): T {
   // GLTFLoader ignores a callback it already holds, so a loader shared by
@@ -127,20 +133,24 @@ async function bindDeclaredInstanceAttributes(
           continue;
         }
         // glTF requires one value per instance. A shorter accessor would make
-        // the draw call read past its buffer, so it stays as three.js loads it.
+        // the draw call read past its buffer, so it is read per vertex instead.
         console.warn(
           `[XRift Studio] ${GPU_INSTANCING_EXTENSION}のノード${nodeIndex}は${mesh.count}個のインスタンスを描きますが、${semantic}の値は${count}個です。頂点ごとの属性のまま読み込みました。`,
         );
       }
-      if (usable.size === 0) continue;
+      if (usable.size === 0) {
+        keepShortAccessorsPerVertex(mesh, accessorIndices, sources);
+        continue;
+      }
       const key = `${nodeIndex}:${[...usable].join(",")}`;
       let derived = geometriesBySource.get(mesh.geometry);
       if (!derived) geometriesBySource.set(mesh.geometry, (derived = new Map()));
       let geometry = derived.get(key);
       if (!geometry) {
         geometry = shareGeometry(mesh.geometry);
-        // three.js wrote every node's instance accessors onto the one geometry
-        // these nodes share. Only this node's own belong on its copy.
+        // Up to r185 three.js wrote every node's instance accessors onto the
+        // one geometry these nodes share. Only this node's own belong on its
+        // copy.
         for (const [name, attribute] of Object.entries(geometry.attributes)) {
           if (semantics.has(name) && loaded.has(attribute)) geometry.deleteAttribute(name);
         }
@@ -168,6 +178,26 @@ async function bindDeclaredInstanceAttributes(
         derived.set(key, geometry);
       }
       mesh.geometry = geometry;
+    }
+  }
+}
+
+/**
+ * Keeps what the warning above says: an accessor too short for the instance
+ * count is read per vertex.
+ *
+ * Up to r185 that is how three.js loaded it and there is nothing to do. From
+ * r186 three.js makes it an instanced attribute on a geometry only this Mesh
+ * uses, so the accessor is put back there.
+ */
+function keepShortAccessorsPerVertex(
+  mesh: InstancedMesh,
+  accessorIndices: InstanceAccessorIndices,
+  sources: ReadonlyMap<number, SourceAttribute>,
+): void {
+  for (const [semantic, accessorIndex] of accessorIndices) {
+    if (mesh.geometry.getAttribute(semantic) instanceof InstancedBufferAttribute) {
+      mesh.geometry.setAttribute(semantic, sources.get(accessorIndex)!);
     }
   }
 }

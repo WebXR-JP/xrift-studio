@@ -1,4 +1,5 @@
-import { colliderModelNode, collisionSources, setMeshCollision } from "./mesh-collision-actions";
+import { colliderModelNode, collisionOnlyMeshComponents, collisionSources, meshColliderUsesHiddenMesh, setMeshCollision } from "./mesh-collision-actions";
+import { inspectColliderConfiguration } from "./collider-diagnostics";
 import { createPrototypeProject } from "./prototype-project";
 import { getBuiltinPrimitiveCreation } from "./creation-catalog";
 import { createBuiltinPrimitiveMeshComponent, createBoxColliderComponent, createMeshColliderComponent, createRigidBodyComponent, createTransformComponent, type SceneDocument, type SceneEntity } from "./scene-document";
@@ -105,5 +106,59 @@ export function runMeshCollisionActionsFixtureAssertions() {
     { ...createBuiltinPrimitiveMeshComponent("enabled-source", cube, []), geometry: { kind: "asset", assetId: "right", sourceNodeIndex: 3 } },
   ];
   assert(colliderModelNode(imported)?.modelAssetId === "right" && colliderModelNode(imported)?.sourceNodeIndex === 3, "baked collider picks enabled source, not a disabled old Mesh Renderer");
+
+  // An invisible wall made from a mesh: the Mesh Renderer is switched off and
+  // the Mesh Collider on the same Entity keeps its shape.
+  const hiddenMesh = (id: string) => ({ ...createBuiltinPrimitiveMeshComponent(id, cube, []), enabled: false });
+  const withoutMesh = (id: string, parentId: string | null = null): SceneEntity => ({ ...entity(id, parentId), components: [createTransformComponent(`${id}:transform`)] });
+  const meshIssues = (target: SceneDocument) => inspectColliderConfiguration(target).diagnostics.filter((d) => d.code === "mesh-collider-without-mesh");
+  const wall = withoutMesh("wall");
+  wall.components.push(hiddenMesh("wall:mesh"), createMeshColliderComponent("wall:c"));
+  assert(meshColliderUsesHiddenMesh(wall), "a Mesh Renderer that is off still shapes the Mesh Collider beside it");
+  assert(collisionOnlyMeshComponents(wall).map((c) => c.id).join() === "wall:mesh", "the hidden Mesh Renderer is the one assembled for collision");
+  assert(meshIssues(sceneOf(wall)).length === 0, "an invisible wall is not reported as a Mesh Collider without a mesh");
+  const wallWithoutCollider = { ...wall, components: wall.components.filter((c) => c.type !== "collider") };
+  assert(!meshColliderUsesHiddenMesh(wallWithoutCollider) && collisionOnlyMeshComponents(wallWithoutCollider).length === 0, "without a Mesh Collider a hidden Mesh Renderer is left out entirely");
+  const wallColliderOff = { ...wall, components: wall.components.map((c) => c.type === "collider" ? { ...c, enabled: false } : c) };
+  assert(!meshColliderUsesHiddenMesh(wallColliderOff), "a Mesh Collider that is off reads nothing");
+  const wallBox = { ...wallWithoutCollider, components: [...wallWithoutCollider.components, createBoxColliderComponent("wall:box")] };
+  assert(!meshColliderUsesHiddenMesh(wallBox), "a Box Collider does not read a hidden Mesh Renderer");
+  const wallDrawn = { ...wall, components: [...wall.components, createBuiltinPrimitiveMeshComponent("wall:drawn", cube, [])] };
+  assert(!meshColliderUsesHiddenMesh(wallDrawn) && collisionOnlyMeshComponents(wallDrawn).length === 0, "a drawn Mesh Renderer on the same Entity is the shape by itself");
+  assert(!meshColliderUsesHiddenMesh({ ...wall, modelNode: p1.modelNode }), "a shared Model node never carries a hidden shape");
+  const emptyCollider = withoutMesh("empty-collider");
+  emptyCollider.components.push(createMeshColliderComponent("empty-collider:c"));
+  assert(meshIssues(sceneOf(emptyCollider)).map((d) => d.entityId).join() === emptyCollider.id, "a Mesh Collider with no Mesh Renderer at all is still reported");
+  // The hidden shape belongs to its own Entity: a Mesh Collider above it has nothing to read.
+  const sweeper = withoutMesh("sweeper"), sweptChild = withoutMesh("swept-child", sweeper.id);
+  sweeper.components.push(createMeshColliderComponent("sweeper:c")); sweeper.children = [sweptChild.id];
+  sweptChild.components.push(hiddenMesh("swept-child:mesh"));
+  assert(meshIssues(sceneOf(sweeper, sweptChild)).map((d) => d.entityId).join() === sweeper.id, "a parent Mesh Collider does not read a child's hidden Mesh Renderer");
+
+  const hiddenNode = withoutMesh("hidden-node");
+  hiddenNode.components.push({ ...hiddenMesh("hidden-node:mesh"), geometry: { kind: "asset", assetId: "wall-model", sourceNodeIndex: 2 } });
+  assert(colliderModelNode(hiddenNode) === undefined, "a hidden imported node names no collision source by itself");
+  const hiddenNodeCollider = { ...hiddenNode, components: [...hiddenNode.components, createMeshColliderComponent("hidden-node:c")] };
+  assert(colliderModelNode(hiddenNodeCollider)?.modelAssetId === "wall-model" && colliderModelNode(hiddenNodeCollider)?.sourceNodeIndex === 2, "its Mesh Collider reads the hidden imported node");
+  assert(collisionOnlyMeshComponents(hiddenNodeCollider).length === 1, "an unbaked Mesh Collider assembles the hidden node mesh");
+  const hiddenNodeBaked = { ...hiddenNode, components: [...hiddenNode.components, { ...createMeshColliderComponent("hidden-node:c"), collisionModelAssetId: "baked-collision" }] };
+  assert(meshColliderUsesHiddenMesh(hiddenNodeBaked) && collisionOnlyMeshComponents(hiddenNodeBaked).length === 0, "a baked collision Model is registered from its file and mounts nothing");
+
+  const hiddenFloor = withoutMesh("hidden-floor");
+  hiddenFloor.components.push(hiddenMesh("hidden-floor:mesh"));
+  scene = setMeshCollision(sceneOf(hiddenFloor, other), hiddenFloor.id, "add");
+  assert(activeMeshes(scene, hiddenFloor.id).length === 1 && meshColliderUsesHiddenMesh(scene.entities[hiddenFloor.id]!), "add works on an Entity whose Mesh Renderer is off");
+  assert(scene.entities[hiddenFloor.id]!.components.some((c) => c.type === "mesh" && !c.enabled), "add does not switch the drawing back on");
+  assert(meshIssues(scene).length === 0, "the added collider reads the hidden shape");
+  rejectWithoutMutation(sceneOf(withoutMesh("bare")), "bare", "add");
+  // Splitting a parent's sweep gives a collider to each drawn mesh, never to a hidden one.
+  const splitParent = withoutMesh("split-parent");
+  splitParent.components.push(createRigidBodyComponent("split-parent:b", { autoColliders: "trimesh" }));
+  const drawnChild = entity("drawn-child", splitParent.id), otherDrawnChild = entity("other-drawn-child", splitParent.id), hiddenChild = withoutMesh("hidden-child", splitParent.id);
+  hiddenChild.components.push(hiddenMesh("hidden-child:mesh"));
+  splitParent.children = [drawnChild.id, otherDrawnChild.id, hiddenChild.id];
+  scene = setMeshCollision(sceneOf(splitParent, drawnChild, otherDrawnChild, hiddenChild), drawnChild.id, "remove");
+  assert(activeMeshes(scene, otherDrawnChild.id).length === 1, "the split keeps the drawn sibling's collision");
+  assert(scene.entities[hiddenChild.id] === hiddenChild, "a hidden mesh never gains collision it did not have");
   return { assertions };
 }

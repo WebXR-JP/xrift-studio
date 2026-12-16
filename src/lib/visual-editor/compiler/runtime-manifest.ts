@@ -29,10 +29,13 @@ import type {
 import { OPEN_BRUSH_BRUSH_BASE_URL } from "../open-brush";
 import { extensionOfPath } from "../asset-format-registry";
 import { collectModelInstancingEntities } from "../model-instancing";
+import { meshColliderUsesHiddenMesh } from "../mesh-collision-actions";
 import { isPublishedAsKtx2 } from "../texture-conversion";
 import { resolveRenderedTextFontId } from "../../../../packages/xrift-studio-runtime/src/text-font-catalog";
 import { isXriftExtrudeProfile } from "../../../../packages/xrift-studio-runtime/src/extrude-profile";
+import { normalizeXriftCylinderGeometryOptions } from "../../../../packages/xrift-studio-runtime/src/cylinder-geometry";
 import { publishedSceneClassicShader } from "./classic-shader-publish";
+import { createScriptAssetRuntimeDescriptor } from "../scripting/asset-runtime";
 
 /**
  * Reported by the classic pass for an enabled trigger whose graph is gone.
@@ -144,6 +147,9 @@ function compileRuntimeEntity(
 ): XriftRuntimeEntity {
   const transform = entity.components.find((component) => component.type === "transform");
   const components: XriftRuntimeComponent[] = [];
+  // The runtime does not read a baked collision Model, so a Mesh Renderer that
+  // is switched off is kept for the Mesh Collider whenever no other is drawn.
+  const collisionOnly = meshColliderUsesHiddenMesh(entity);
   for (const component of entity.components) {
     if (component.type === "transform" || component.type === "prefab-instance") continue;
     if (component.type === "mesh") {
@@ -184,6 +190,7 @@ function compileRuntimeEntity(
         ...(component.maxDistance === undefined
           ? {}
           : { maxDistance: component.maxDistance }),
+        ...(collisionOnly ? { collisionOnly: true } : {}),
         modelPose: component.modelPose
           ? JSON.parse(JSON.stringify(component.modelPose))
           : undefined,
@@ -227,6 +234,34 @@ function compileRuntimeEntity(
         graph: JSON.parse(JSON.stringify(asset.extension)),
         entityReferences: [...component.entityReferences],
         assetReferences: [...component.assetReferences],
+      });
+      continue;
+    }
+    if (component.type === "script") {
+      // Which Script Asset runs here and with which values; never the code.
+      // The browser upload ships each script as a module the world's entry
+      // imports statically, and the shell hands those to the runtime by id.
+      const assetTextureDefaults = Object.fromEntries(
+        [...new Set(component.assetReferences)].sort().flatMap((assetId) => {
+          const defaults = createScriptAssetRuntimeDescriptor(
+            assets,
+            assetId,
+            assetId,
+          )?.textureDefaults;
+          return defaults ? [[assetId, { ...defaults }]] : [];
+        }),
+      );
+      components.push({
+        id: component.id,
+        type: "script",
+        enabled: component.enabled,
+        scriptAssetId: component.scriptAssetId,
+        properties: JSON.parse(JSON.stringify(component.properties)),
+        assetReferences: [...component.assetReferences],
+        entityReferences: [...component.entityReferences],
+        ...(Object.keys(assetTextureDefaults).length > 0
+          ? { assetTextureDefaults }
+          : {}),
       });
       continue;
     }
@@ -424,7 +459,14 @@ function runtimeRigidBodySupport(
       { type: "collider" }
     > => candidate.enabled && candidate.type === "collider",
   );
-  if (colliders.some((candidate) => candidate.shape === "mesh") && !hasMeshInBody) {
+  // A Mesh Collider also has a shape when it reads the Entity's own Mesh
+  // Renderers that are switched off. Auto Collider below does not: it sweeps
+  // what is drawn.
+  if (
+    colliders.some((candidate) => candidate.shape === "mesh") &&
+    !hasMeshInBody &&
+    !meshColliderUsesHiddenMesh(entity)
+  ) {
     return "metadata-only";
   }
   const hasDescendantCollider = Object.values(allEntities).some(
@@ -461,7 +503,8 @@ function runtimeLegacyDynamicColliderSupport(
 ): "supported" | "metadata-only" {
   if (entity.parentId !== null) return "metadata-only";
   if (component.shape === "box") return "supported";
-  return hasEnabledMeshInSubtree(entity.id, allEntities)
+  return hasEnabledMeshInSubtree(entity.id, allEntities) ||
+    meshColliderUsesHiddenMesh(entity)
     ? "supported"
     : "metadata-only";
 }
@@ -515,7 +558,15 @@ function resolveRuntimeGeometry(
     };
   }
   if (component.geometry?.kind === "builtin-primitive") {
-    return { kind: "primitive", primitive: component.geometry.primitive };
+    const cylinder =
+      component.geometry.primitive === "cylinder"
+        ? normalizeXriftCylinderGeometryOptions(component.cylinder)
+        : undefined;
+    return {
+      kind: "primitive",
+      primitive: component.geometry.primitive,
+      ...(cylinder ? { cylinder } : {}),
+    };
   }
   const assetId =
     component.geometry?.kind === "asset"
@@ -533,7 +584,15 @@ function resolveRuntimeGeometry(
     };
   }
   if (geometry?.kind === "primitive") {
-    return { kind: "primitive", primitive: geometry.primitive };
+    const cylinder =
+      geometry.primitive === "cylinder"
+        ? normalizeXriftCylinderGeometryOptions(component.cylinder)
+        : undefined;
+    return {
+      kind: "primitive",
+      primitive: geometry.primitive,
+      ...(cylinder ? { cylinder } : {}),
+    };
   }
   return null;
 }

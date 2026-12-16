@@ -1,6 +1,7 @@
 import { catalogMaterialTextures } from "../../lib/visual-editor/catalog-material-dependencies";
 import { getMaterialShowcaseAsset } from "../../lib/visual-editor/material-showcase-catalog";
 import { getFoliageMaterialAsset } from "../../lib/visual-editor/foliage-shader-catalog";
+import { getSunsetWindowMaterialAsset } from "../../lib/visual-editor/sunset-window-shader-catalog";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   CheckCircle2,
@@ -34,7 +35,7 @@ function usesTextures(recipe: SceneRecipe): boolean {
 function shaderMaterialOf(recipe: SceneRecipe): { name: string; textures: number } | null {
   for (const part of recipe.parts) {
     if ((part.kind !== "primitive" && part.kind !== "model") || !part.materialAssetId) continue;
-    const material = getFoliageMaterialAsset(part.materialAssetId);
+    const material = getFoliageMaterialAsset(part.materialAssetId) ?? getSunsetWindowMaterialAsset(part.materialAssetId);
     if (!material) continue;
     return {
       name: material.name,
@@ -186,7 +187,7 @@ export function SceneRecipeStore({
               </p>
               {shelf === "gimmicks" && projectKind === "item" ? (
                 <p className="mt-1 text-xs leading-5 text-slate-500">
-                  アイテムにも追加できます。移動・乗車・同期など、プレイヤーやルームが必要な動作は配置先のワールドで確認してください。
+                  アイテムにも追加できます。移動や乗車はPlayのサンプルフィールドで試せます。複数人での同期は配置先のワールドで確認してください。
                 </p>
               ) : null}
             </div>

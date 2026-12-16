@@ -6,7 +6,9 @@ const errorsByPage = new WeakMap<Page, string[]>();
 test.beforeEach(({ page }) => {
   const errors: string[] = [];
   errorsByPage.set(page, errors);
-  page.on("pageerror", error => errors.push(error.message));
+  // Monaco rejects a pending word-highlight request with "Canceled" when its
+  // editor closes, and nothing awaits that promise. It is not an app error.
+  page.on("pageerror", error => { if (error.message !== "Canceled") errors.push(error.message); });
   page.on("console", message => { if (message.type() === "error") errors.push(message.text()); });
 });
 test.afterEach(({ page }) => { expect(errorsByPage.get(page)).toEqual([]); });

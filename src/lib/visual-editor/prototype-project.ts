@@ -18,6 +18,7 @@ import {
 } from "./glow-material-catalog";
 import { getMaterialShowcaseAsset } from "./material-showcase-catalog";
 import { getFoliageMaterialAsset } from "./foliage-shader-catalog";
+import { getSunsetWindowMaterialAsset } from "./sunset-window-shader-catalog";
 import { createDocumentId } from "./document-id";
 import {
   VISUAL_PROJECT_SCHEMA_VERSION,
@@ -121,8 +122,10 @@ export function ensureBuiltinMaterialAsset(
     // thirteen extension demonstrations do not lengthen every new project's
     // Asset panel.
     getMaterialShowcaseAsset(materialAssetId) ??
-    // The foliage Material arrives the same way, with the first tree.
-    getFoliageMaterialAsset(materialAssetId);
+    // The foliage Material arrives the same way, with the first tree, and so
+    // do the moving things of 終わらない夕方の窓辺.
+    getFoliageMaterialAsset(materialAssetId) ??
+    getSunsetWindowMaterialAsset(materialAssetId);
   if (!builtin) return assets;
   return {
     ...assets,

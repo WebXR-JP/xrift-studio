@@ -507,6 +507,34 @@ export const PARTICLE_AUTHORING_PRESETS: readonly ParticleAuthoringPreset[] = [
   ...createAdditionalParticlePresets(),
 ];
 
+/**
+ * When the shooting stars fall: bursts of one, each repeating through a
+ * 10-minute loop at an interval of its own, so that one falls every 8 s or so
+ * somewhere in the sky -- the pace of 終わらない夕方の窓辺 -- and one time in
+ * five a second one follows right behind. Each repeat is a particle of its
+ * own, so it falls in a place of its own.
+ */
+function shootingStarBursts(): ParticleBurst[] {
+  let state = 0x2f6b;
+  const next = () => {
+    state = (state * 1103515245 + 12345) & 0x7fffffff;
+    return state / 0x80000000;
+  };
+  const round = (value: number) => Math.round(value * 100) / 100;
+  const bursts: ParticleBurst[] = [];
+  for (let index = 0; index < 16; index += 1) {
+    const interval = round(130 + next() * 12);
+    const time = round(next() * interval);
+    const cycles = Math.floor((599 - time) / interval) + 1;
+    bursts.push({ time, count: 1, cycles, interval });
+    if (next() < 0.22) {
+      const after = round(time + 0.3 + next() * 0.6);
+      bursts.push({ time: after, count: 1, cycles: Math.floor((599 - after) / interval) + 1, interval });
+    }
+  }
+  return bursts;
+}
+
 function createAdditionalParticlePresets(): ParticleAuthoringPreset[] {
   // Resolve every preset independently so no settings leak from the previously
   // selected Inspector preset. These use the shared runtime's existing features.
@@ -540,6 +568,20 @@ function createAdditionalParticlePresets(): ParticleAuthoringPreset[] {
     } },
     { id: "dust", name: "ほこり", category: "nature", description: "室内の光に浮かぶゆっくりした白い微粒子", properties: {
       maxParticles: 120, prewarm: true, startLifetime: { min: 5, max: 9 }, startSpeed: { min: 0, max: 0.015 }, startSize: { min: 0.008, max: 0.02 }, gravity: [0, -0.002, 0], emission: { rateOverTime: 10 }, shape: { type: "box", size: [3, 3, 3] }, velocityOverLifetime: { linear: [0.015, 0, 0] }, colorOverLifetime: { start: [1, 0.96, 0.85, 0.35], end: [1, 0.96, 0.85, 0] }, renderer: { blending: "normal" },
+    } },
+    // The sky and the light of 終わらない夕方の窓辺. Stars and shooting stars lie on a
+    // thin layer 1000 m across, centred on the emitter: placed 200 m above where
+    // people stand, it is a sky from overhead down to about 20 degrees above the
+    // horizon, and no star comes near enough to look large. Each star keeps its
+    // place and dims and brightens there.
+    { id: "twinkling-stars", name: "またたく星", category: "weather", description: "夜空や夕方の空で、1つずつ明るさを変えながらまたたく星。エミッターは人が立つ所の真上、高さ200mほどに置きます", properties: {
+      maxParticles: 300, prewarm: true, startLifetime: { min: 3.5, max: 5 }, startSpeed: { min: 0, max: 0 }, startSize: { min: 4, max: 4 }, sizeOverLifetime: { min: 1, max: 1 }, gravity: [0, 0, 0], emission: { rateOverTime: 70 }, shape: { type: "box", size: [1000, 20, 1000] }, colorOverLifetime: { start: [0.92, 0.95, 1, 1], end: [0.92, 0.95, 1, 0.2] }, renderer: { blending: "additive" },
+    } },
+    { id: "shooting-stars", name: "流れ星", category: "weather", description: "空のどこかを、ときどき細い尾を引いて流れる星。エミッターは人が立つ所の真上、高さ200mほどに置きます", properties: {
+      maxParticles: 120, duration: 600, looping: true, startLifetime: { min: 0.7, max: 1.3 }, startSpeed: { min: 0, max: 0 }, startSize: { min: 24, max: 24 }, sizeOverLifetime: { min: 1, max: 1 }, gravity: [0, 0, 0], emission: { rateOverTime: 0, bursts: shootingStarBursts() }, shape: { type: "box", size: [1000, 20, 1000] }, velocityOverLifetime: { linear: [-25, -75, 0] }, colorOverLifetime: { start: [1, 0.98, 0.94, 1], end: [0.7, 0.82, 1, 0] }, renderer: { blending: "additive" },
+    } },
+    { id: "sunbeam-dust", name: "光の中を漂うほこり", category: "nature", description: "窓から差す光の中で、ゆっくり漂いながら小さく光るほこり", properties: {
+      maxParticles: 90, prewarm: true, startLifetime: { min: 3, max: 6 }, startSpeed: { min: 0, max: 0.01 }, startSize: { min: 0.006, max: 0.006 }, sizeOverLifetime: { min: 1, max: 1 }, gravity: [0, 0, 0], emission: { rateOverTime: 15 }, shape: { type: "box", size: [1.4, 0.9, 3] }, velocityOverLifetime: { linear: [0.01, 0, -0.012] }, colorOverLifetime: { start: [1, 0.66, 0.36, 0.9], end: [1, 0.66, 0.36, 0] }, renderer: { blending: "additive" },
     } },
     { id: "fireworks", name: "花火", category: "effect", description: "一点から球状に広がる一度きりの光の破裂", properties: {
       maxParticles: 260, duration: 3, looping: false, startLifetime: { min: 1.2, max: 2.4 }, startSpeed: { min: 2, max: 4 }, startSize: { min: 0.025, max: 0.06 }, gravity: [0, -1, 0], emission: { rateOverTime: 0, bursts: [{ time: 0, count: 240, cycles: 1, interval: 0 }] }, shape: { type: "sphere", radius: 0.02 }, colorOverLifetime: { start: [1, 0.7, 0.25, 1], end: [1, 0.1, 0.3, 0] }, renderer: { mode: "stretched-billboard" },

@@ -116,6 +116,18 @@ export type SceneRecipePart =
       modelId: string;
       /** Override all slots of a sample GLB with an ordinary editable Material. */
       materialAssetId?: string;
+      /**
+       * Limits `materialAssetId` to the slots whose glTF material has one of
+       * these names; the other slots keep the GLB's own. A flickering lamp
+       * changes its lens and keeps its painted steel.
+       */
+      materialSlotNames?: readonly string[];
+      /**
+       * `false` for a part whose shader draws it away from where the file has
+       * it (a flock in the sky, a beam of light): its shadow would be cast from
+       * the file's shape, where nothing is seen.
+       */
+      castShadow?: false;
       position: Vec3;
       rotation: Vec3;
       scale: Vec3;
@@ -329,6 +341,11 @@ export type SceneRecipe = {
      * at the same height z-fight.
      */
     ground?: boolean;
+    /**
+     * The card's background, for a set that is seen against the sky: black
+     * crows on the card's night blue would not show.
+     */
+    background?: string;
     /**
      * Lights the card with the studio environment the material cards use.
      * Bare metal shows what it reflects: a steel lattice under the card's two
@@ -3007,11 +3024,15 @@ export async function instantiateSceneRecipe(
       const importedModel = withModel.assets[definition.assetId];
       if (importedModel.kind !== "model") return null;
       const overrideMaterialId = part.materialAssetId;
+      const slotNames = part.materialSlotNames;
       components.push(
         createMeshComponent(createDocumentId("component-mesh"), definition.assetId,
-          overrideMaterialId ? importedModel.materialSlots.map((slot) => ({
-            slot: slot.slot, materialAssetId: overrideMaterialId,
-          })) : []),
+          overrideMaterialId ? importedModel.materialSlots
+            .filter((slot) => !slotNames || slotNames.includes(slot.name))
+            .map((slot) => ({
+              slot: slot.slot, materialAssetId: overrideMaterialId,
+            })) : [],
+          part.castShadow === false ? { castShadow: false, receiveShadow: false } : {}),
       );
       if (part.collider === "trimesh") {
         components.push(

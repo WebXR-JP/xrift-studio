@@ -1,10 +1,14 @@
 import {
   InstancedBufferAttribute,
+  InstancedMesh,
+  Matrix4,
+  Object3D,
+  Quaternion,
+  Vector3,
   type BufferAttribute,
   type BufferGeometry,
-  type InstancedMesh,
+  type Group,
   type Mesh,
-  type Object3D,
 } from "three";
 import { GLTFLoader, type GLTF } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { clone as cloneSkeleton } from "three/examples/jsm/utils/SkeletonUtils.js";
@@ -331,7 +335,7 @@ export function assertGpuInstancingFixtureLoaded(root: Object3D, label: string):
         `${label}: ${name} must keep its normalized byte attribute per instance`,
       );
     } else {
-      // three.js alone leaves the last loaded node's accessor on every user.
+      // three.js up to r185 left the last loaded node's accessor on every user.
       assert(
         !tint && !geometry.hasAttribute("_ATINT"),
         `${label}: ${name} received another node's _ATINT`,
@@ -361,50 +365,141 @@ export function assertGpuInstancingFixtureLoaded(root: Object3D, label: string):
   );
 }
 
+type ParseGlb = (bytes: Uint8Array) => Promise<GLTF>;
+
 /** Loads through the shared helper exactly as every Model path registers it. */
 function parseWithHelper(bytes: Uint8Array): Promise<GLTF> {
   return registerGltfInstanceAttributes(new GLTFLoader()).parseAsync(toArrayBuffer(bytes), "");
+}
+
+/** The same, on a loader that builds instanced nodes as three.js did up to r185. */
+function parseWithHelperOnOlderLoader(bytes: Uint8Array): Promise<GLTF> {
+  return registerGltfInstanceAttributes(useOlderGpuInstancing(new GLTFLoader()))
+    .parseAsync(toArrayBuffer(bytes), "");
+}
+
+/**
+ * Makes `loader` build instanced nodes the way GLTFLoader did up to three r185:
+ * a custom instance attribute goes onto the mesh's own geometry as the plain
+ * accessor, where every node of that mesh shares it.
+ *
+ * A generated world still loads its Models this way, because it is built with
+ * the official template's three. The installed three no longer does, so this
+ * keeps that loader under test.
+ */
+function useOlderGpuInstancing<T extends GLTFLoader>(loader: T): T {
+  const extension = "EXT_mesh_gpu_instancing";
+  // A plugin registered under the built-in's name takes its place.
+  return loader.register((parser) => ({
+    name: extension,
+    createNodeMesh: (nodeIndex) => {
+      const node = (parser.json as {
+        nodes: Array<{ mesh?: number; extensions?: Record<string, { attributes: Record<string, number> }> }>;
+      }).nodes[nodeIndex]!;
+      const declared = node.extensions?.[extension]?.attributes;
+      if (!declared || node.mesh === undefined) return null;
+      const names = Object.keys(declared);
+      return Promise.all([
+        parser.createNodeMesh(nodeIndex),
+        ...names.map((name) => parser.getDependency("accessor", declared[name]!) as Promise<BufferAttribute>),
+      ]).then(([nodeObject, ...accessors]) => {
+        const attributes = Object.fromEntries(names.map((name, index) => [name, accessors[index]!]));
+        const count = accessors[0]!.count;
+        const position = new Vector3();
+        const rotation = new Quaternion();
+        const scale = new Vector3(1, 1, 1);
+        const matrix = new Matrix4();
+        const instance = (mesh: Mesh): InstancedMesh => {
+          const instanced = new InstancedMesh(mesh.geometry, mesh.material, count);
+          for (let index = 0; index < count; index += 1) {
+            if (attributes.TRANSLATION) position.fromBufferAttribute(attributes.TRANSLATION, index);
+            if (attributes.ROTATION) rotation.fromBufferAttribute(attributes.ROTATION, index);
+            if (attributes.SCALE) scale.fromBufferAttribute(attributes.SCALE, index);
+            instanced.setMatrixAt(index, matrix.compose(position, rotation, scale));
+          }
+          for (const [name, attribute] of Object.entries(attributes)) {
+            if (name === "_COLOR_0") {
+              instanced.instanceColor = new InstancedBufferAttribute(
+                attribute.array,
+                attribute.itemSize,
+                attribute.normalized,
+              );
+            } else if (name !== "TRANSLATION" && name !== "ROTATION" && name !== "SCALE") {
+              mesh.geometry.setAttribute(name, attribute);
+            }
+          }
+          Object3D.prototype.copy.call(instanced, mesh);
+          parser.assignFinalMaterial(instanced);
+          return instanced;
+        };
+        if (!(nodeObject as Group).isGroup) return instance(nodeObject as Mesh);
+        const instanced = nodeObject.children.map((child) => instance(child as Mesh));
+        nodeObject.clear();
+        nodeObject.add(...instanced);
+        return nodeObject;
+      });
+    },
+  }));
 }
 
 export async function runGltfInstanceAttributesFixtureAssertions(): Promise<void> {
   const bytes = createGpuInstancingFixtureGlb();
   const before = bytes.slice();
 
-  // three.js alone: the defect this helper exists for.
+  // three.js alone. From r186 a custom instance attribute arrives per
+  // instance, under the glTF spelling only.
   const stock = await new GLTFLoader().parseAsync(toArrayBuffer(bytes), "");
   const stockTufts = stock.scene.getObjectByName("Tufts") as InstancedMesh;
-  const stockOffset = stockTufts.geometry.getAttribute("_AOFFSET");
   assert(
-    stockTufts.isInstancedMesh && stockOffset && !(stockOffset instanceof InstancedBufferAttribute) &&
+    stockTufts.isInstancedMesh &&
+      stockTufts.geometry.getAttribute("_AOFFSET") instanceof InstancedBufferAttribute &&
       !stockTufts.geometry.hasAttribute("_aoffset"),
-    "three.js no longer loads custom instance attributes per vertex; revisit the helper",
+    "three.js changed how it loads custom instance attributes; revisit the helper",
+  );
+  // Up to r185 it stayed on the shared geometry per vertex, the defect this
+  // helper was written for.
+  const older = await useOlderGpuInstancing(new GLTFLoader()).parseAsync(toArrayBuffer(bytes), "");
+  const olderTufts = older.scene.getObjectByName("Tufts") as InstancedMesh;
+  const olderOffset = olderTufts.geometry.getAttribute("_AOFFSET");
+  assert(
+    olderTufts.isInstancedMesh && olderOffset && !(olderOffset instanceof InstancedBufferAttribute) &&
+      !olderTufts.geometry.hasAttribute("_aoffset") &&
+      olderTufts.geometry === (older.scene.getObjectByName(GPU_INSTANCING_FIXTURE.plainNodeName) as Mesh).geometry,
+    "the older loader of this fixture must leave custom instance attributes per vertex on the shared geometry",
   );
 
-  const gltf = await parseWithHelper(bytes);
-  assertGpuInstancingFixtureLoaded(gltf.scene, "shared helper");
-  assert(sameNumbers(bytes, before), "loading must not rewrite the source GLB bytes");
-  const tufts = gltf.scene.getObjectByName("Tufts") as InstancedMesh;
-  const accessorIndex = (gltf.parser.json as {
-    nodes: Array<{ extensions?: { EXT_mesh_gpu_instancing?: { attributes: Record<string, number> } } }>;
-  }).nodes[0]!.extensions!.EXT_mesh_gpu_instancing!.attributes._AOFFSET!;
-  const accessor = (await gltf.parser.getDependency("accessor", accessorIndex)) as BufferAttribute;
-  assert(
-    tufts.geometry.getAttribute("_aoffset").array === accessor.array,
-    "a plain accessor must be shared with the instanced attribute, not copied",
-  );
+  // The helper gives one result on both.
+  for (const [label, parse] of [
+    ["shared helper", parseWithHelper],
+    ["shared helper on a loader up to r185", parseWithHelperOnOlderLoader],
+  ] as const) {
+    const gltf = await parse(bytes);
+    assertGpuInstancingFixtureLoaded(gltf.scene, label);
+    assert(sameNumbers(bytes, before), `${label}: loading must not rewrite the source GLB bytes`);
+    const tufts = gltf.scene.getObjectByName("Tufts") as InstancedMesh;
+    const accessorIndex = (gltf.parser.json as {
+      nodes: Array<{ extensions?: { EXT_mesh_gpu_instancing?: { attributes: Record<string, number> } } }>;
+    }).nodes[0]!.extensions!.EXT_mesh_gpu_instancing!.attributes._AOFFSET!;
+    const accessor = (await gltf.parser.getDependency("accessor", accessorIndex)) as BufferAttribute;
+    assert(
+      tufts.geometry.getAttribute("_aoffset").array === accessor.array,
+      `${label}: a plain accessor must be shared with the instanced attribute, not copied`,
+    );
 
-  // Clones made by Edit, Play and the Runtime keep the per-instance data.
-  const drawn = cloneSkeleton(gltf.scene).getObjectByName("Tufts") as InstancedMesh;
-  assert(
-    drawn.isInstancedMesh && drawn.count === 5 && drawn.geometry === tufts.geometry,
-    "a cloned Scene must keep the InstancedMesh and its geometry",
-  );
-  const copied = tufts.geometry.clone().getAttribute("_aoffset");
-  assert(
-    copied instanceof InstancedBufferAttribute && copied.meshPerAttribute === 1 &&
-      sameNumbers(copied.array, GPU_INSTANCING_FIXTURE.nodes.Tufts.offsets),
-    "a cloned geometry must keep the attribute per instance",
-  );
+    // Clones made by Edit, Play and the Runtime keep the per-instance data.
+    const drawn = cloneSkeleton(gltf.scene).getObjectByName("Tufts") as InstancedMesh;
+    assert(
+      drawn.isInstancedMesh && drawn.count === 5 && drawn.geometry === tufts.geometry,
+      `${label}: a cloned Scene must keep the InstancedMesh and its geometry`,
+    );
+    const copied = tufts.geometry.clone().getAttribute("_aoffset");
+    assert(
+      copied instanceof InstancedBufferAttribute && copied.meshPerAttribute === 1 &&
+        sameNumbers(copied.array, GPU_INSTANCING_FIXTURE.nodes.Tufts.offsets),
+      `${label}: a cloned geometry must keep the attribute per instance`,
+    );
+    await assertInstancingVariants(parse, label);
+  }
 
   // A loader shared by several loads registers the plugin once.
   const shared = new GLTFLoader();
@@ -422,7 +517,6 @@ export async function runGltfInstanceAttributesFixtureAssertions(): Promise<void
   }
 
   await assertOrdinaryModelsStayUntouched();
-  await assertInstancingVariants();
   await assertRuntimeLoaderDeliversInstanceAttributes(bytes);
 }
 
@@ -466,40 +560,40 @@ async function assertOrdinaryModelsStayUntouched(): Promise<void> {
   );
 }
 
-async function assertInstancingVariants(): Promise<void> {
+async function assertInstancingVariants(parse: ParseGlb, label: string): Promise<void> {
   const offsets = [1, 2, 3, 4, 5, 6, 7, 8, 9];
 
-  const group = (await parseWithHelper(createInstancingVariantGlb("two-primitives")))
+  const group = (await parse(createInstancingVariantGlb("two-primitives")))
     .scene.getObjectByName("Instances")!;
   const primitives = group.children as InstancedMesh[];
   assert(
     primitives.length === 2 && primitives.every((mesh) => mesh.isInstancedMesh && mesh.count === 3),
-    "a mesh with two primitives must load as two InstancedMeshes",
+    `${label}: a mesh with two primitives must load as two InstancedMeshes`,
   );
   const [first, second] = primitives.map((mesh) => mesh.geometry.getAttribute("_aoffset"));
   assert(
     first instanceof InstancedBufferAttribute && first === second && sameNumbers(first.array, offsets) &&
       primitives[0]!.geometry !== primitives[1]!.geometry,
-    "both primitives must read the node's one instance attribute",
+    `${label}: both primitives must read the node's one instance attribute`,
   );
 
-  const interleaved = (await parseWithHelper(createInstancingVariantGlb("interleaved")))
+  const interleaved = (await parse(createInstancingVariantGlb("interleaved")))
     .scene.getObjectByName("Instances") as InstancedMesh;
   const deinterleaved = interleaved.geometry.getAttribute("_aoffset");
   assert(
     deinterleaved instanceof InstancedBufferAttribute && deinterleaved.count === 3 &&
       sameNumbers(deinterleaved.array, offsets),
-    `an interleaved accessor must arrive as its own values, got ${Array.from(deinterleaved?.array ?? []).join(",")}`,
+    `${label}: an interleaved accessor must arrive as its own values, got ${Array.from(deinterleaved?.array ?? []).join(",")}`,
   );
 
-  const taken = (await parseWithHelper(createInstancingVariantGlb("vertex-name-taken")))
+  const taken = (await parse(createInstancingVariantGlb("vertex-name-taken")))
     .scene.getObjectByName("Instances") as InstancedMesh;
   const vertexOwned = taken.geometry.getAttribute("_aoffset");
   const instanceOwned = taken.geometry.getAttribute("_AOFFSET");
   assert(
     !(vertexOwned instanceof InstancedBufferAttribute) && vertexOwned.count === GPU_INSTANCING_FIXTURE.vertexCount &&
       instanceOwned instanceof InstancedBufferAttribute && sameNumbers(instanceOwned.array, offsets),
-    "a vertex attribute that already owns the lower-cased name must keep it",
+    `${label}: a vertex attribute that already owns the lower-cased name must keep it`,
   );
 
   const warnings: string[] = [];
@@ -507,7 +601,7 @@ async function assertInstancingVariants(): Promise<void> {
   console.warn = (...values: unknown[]) => { warnings.push(values.join(" ")); };
   let short: InstancedMesh;
   try {
-    short = (await parseWithHelper(createInstancingVariantGlb("short-accessor")))
+    short = (await parse(createInstancingVariantGlb("short-accessor")))
       .scene.getObjectByName("Instances") as InstancedMesh;
   } finally {
     console.warn = warn;
@@ -515,11 +609,11 @@ async function assertInstancingVariants(): Promise<void> {
   assert(
     short.count === 3 && !short.geometry.hasAttribute("_aoffset") &&
       !(short.geometry.getAttribute("_AOFFSET") instanceof InstancedBufferAttribute),
-    "an accessor shorter than the instance count must be left as three.js loaded it",
+    `${label}: an accessor shorter than the instance count must stay a per-vertex attribute`,
   );
   assert(
     warnings.length === 1 && warnings[0]!.includes("_AOFFSET") && warnings[0]!.includes("ノード0"),
-    `a too-short instance accessor must be reported once, got ${JSON.stringify(warnings)}`,
+    `${label}: a too-short instance accessor must be reported once, got ${JSON.stringify(warnings)}`,
   );
 }
 

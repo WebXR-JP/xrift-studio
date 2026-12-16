@@ -1,4 +1,8 @@
 import { withStableHandlers } from "./stable-panel";
+import {
+  normalizeXriftCylinderGeometryOptions,
+  validateXriftCylinderGeometryOptions,
+} from "../../../packages/xrift-studio-runtime/src/cylinder-geometry";
 import { useStableMap } from "./content-equal";
 import type { ChatgptAssetOptions } from "../../lib/tauri";
 import { createDesktopAssetImportPlan } from "../../lib/visual-editor/blender-source";
@@ -101,6 +105,7 @@ import {
   getXriftComponentDefinition,
   normalizeMaterialProperties,
   commandForKeyboardEvent,
+  shouldSuppressBrowserShortcut,
   copyEntityHierarchy,
   deleteEntityHierarchy,
   deleteAssetIfUnreferenced,
@@ -178,6 +183,8 @@ import {
   collectInteractionTriggerTargets,
   createInteractionTriggerGraphExtension,
   createModelAnimationGraphExtension,
+  findGrabSourceEntityId,
+  hasEnabledInteractable,
   syncInteractionTriggerReferences,
   XRIFT_COMPONENT_SCHEMA_IDS,
   updateInteractionTriggerComponent,
@@ -1938,6 +1945,11 @@ export function VisualEditorPrototype({
 
   useEffect(() => {
     if (editorMode !== "edit" || playPreparing || !scriptExecutionScopeRenderCurrent) return;
+    // `playPreparing` is state, so an effect left over from the render before
+    // Play was pressed can still run once Play has started compiling. The
+    // newer compile wins, and this one would replace the Play scripts with
+    // the edit preview's - usually none, so Play ran without its Scripts.
+    if (playPreparationActiveRef.current) return;
     let current = true;
     void scriptRuntime.compile({ scene: editPreviewScene }).then(errors => {
       if (current && errors.length) setNotice(`編集中のスクリプト表示を更新できません: ${errors[0].message}`);
@@ -7447,6 +7459,20 @@ export function VisualEditorPrototype({
                   patch.maxDistance <= MESH_MAX_DISTANCE_MAX
                 ? { maxDistance: patch.maxDistance }
                 : {}),
+            ...(patch.cylinder === null
+              ? { cylinder: undefined }
+              : patch.cylinder !== undefined &&
+                  validateXriftCylinderGeometryOptions({
+                    ...component.cylinder,
+                    ...patch.cylinder,
+                  }) === null
+                ? {
+                    cylinder: normalizeXriftCylinderGeometryOptions({
+                      ...component.cylinder,
+                      ...patch.cylinder,
+                    }),
+                  }
+                : {}),
             ...(patch.modelPose
               ? {
                   modelPose: {
@@ -7495,6 +7521,10 @@ export function VisualEditorPrototype({
           ? patch.maxDistance === null
             ? "メッシュ固有の描画距離を解除しました"
             : "メッシュ固有の描画距離をシーンへ反映しました"
+          : patch.cylinder !== undefined
+          ? patch.cylinder === null
+            ? "Cylinderの形状設定を既定値へ戻しました"
+            : "Cylinderの形状設定をシーンへ反映しました"
           : "メッシュのマテリアルスロットと影の設定をシーンへ反映しました",
       );
     },
@@ -10462,10 +10492,18 @@ export function VisualEditorPrototype({
             folderId: null,
           });
           if (added.added) {
+            // An Entity a player picks up is an item, and a held object cannot
+            // be pressed: its graph starts from「掴んだとき」. One that is also a
+            // button keeps the press, which is what its Interactable is for.
+            const heldByGrabbable =
+              findGrabSourceEntityId(current.scene, entityId) !== null &&
+              !hasEnabledInteractable(current.scene.entities[entityId]);
             assets = updateInteractivityAsset(
               added.manifest,
               added.assetId,
-              createInteractionTriggerGraphExtension(),
+              createInteractionTriggerGraphExtension(
+                heldByGrabbable ? "grab" : "interact",
+              ),
             );
             createdGraph = true;
           }
@@ -11764,6 +11802,22 @@ export function VisualEditorPrototype({
           if (!handleCopy(payload.entityId)) return false;
           hierarchyTransfer.copy(payload.entityId);
           return true;
+        case "edit.cut": {
+          if (!payload.entityId && assetSelection) return false;
+          if (importBusy || editorMode !== "edit") return false;
+          // Copy into this window's clipboard first: deleting before the copy
+          // succeeds would lose the Entity. The cross-window clipboard is not
+          // used here because it reads the Scene after the Entity is gone.
+          if (!handleCopy(payload.entityId)) return false;
+          const clipboard = clipboardRef.current;
+          handleDelete(payload.entityId);
+          if (clipboard) {
+            setNotice(clipboard.rootEntityIds.length === 1
+              ? `「${clipboard.scene.entities[clipboard.rootEntityIds[0]]?.name ?? "Entity"}」を切り取りました`
+              : `${clipboard.rootEntityIds.length}件のEntityを切り取りました`);
+          }
+          return true;
+        }
         case "edit.paste":
           // The context menu is an explicit Scene action, even when Assets
           // was the last focused panel. Keyboard paste still respects Assets.
@@ -12028,6 +12082,17 @@ export function VisualEditorPrototype({
 
   useEffect(() => {
     const handleShortcut = (event: KeyboardEvent) => {
+      const command = commandForKeyboardEvent(event, resolvedCommands);
+      const suppressBrowserShortcut = (
+        matched: typeof command = command,
+      ) => {
+        if (
+          !event.defaultPrevented &&
+          shouldSuppressBrowserShortcut(event, matched)
+        ) {
+          event.preventDefault();
+        }
+      };
       if (
         deleteDialog ||
         pendingMaterialAssignment ||
@@ -12039,12 +12104,19 @@ export function VisualEditorPrototype({
         (interactivityEditorAssetId !== null && graphTabActive) ||
         (scriptEditor.state.openAssetId !== null && scriptTabActive)
       ) {
+        // The editor's command is not run here, but Ctrl/Cmd+D must still
+        // not open the browser's bookmark dialog over the dialog or tab.
+        suppressBrowserShortcut(null);
         return;
       }
-      if (event.repeat) return;
-      const command = commandForKeyboardEvent(event, resolvedCommands);
-      if (!command) return;
+      // Holding a key repeats the browser action, not the command: a held
+      // Ctrl+D would otherwise duplicate once and then open the bookmark.
+      if (event.repeat || !command) {
+        suppressBrowserShortcut();
+        return;
+      }
       if (executeCommand(command.id)) event.preventDefault();
+      else suppressBrowserShortcut();
     };
     window.addEventListener("keydown", handleShortcut);
     return () => window.removeEventListener("keydown", handleShortcut);
@@ -12178,13 +12250,11 @@ export function VisualEditorPrototype({
               {
                 entityId: entity.id,
                 name: entity.name,
-                hasInteractable: entity.components.some(
-                  (component) =>
-                    component.type === "xrift-component" &&
-                    component.schemaId ===
-                      XRIFT_COMPONENT_SCHEMA_IDS.interactable &&
-                    component.enabled,
-                ),
+                hasInteractable: hasEnabledInteractable(entity),
+                // The `Grabbable` that picks this Entity up may be on a parent,
+                // so this asks the Scene rather than the Entity alone.
+                hasGrabbable:
+                  findGrabSourceEntityId(bundle.scene, entity.id) !== null,
                 // A graph that plays clips is attached to the Entity that has
                 // them, and「Modelを間違えた」looks exactly like「グラフが壊れて
                 // いる」in Play. Counted here because the canvas cannot see it.
@@ -13211,6 +13281,11 @@ export function VisualEditorPrototype({
                   handleAddComponent(
                     entityId,
                     XRIFT_COMPONENT_SCHEMA_IDS.interactable,
+                  ),
+                onAddGrabbable: (entityId) =>
+                  handleAddComponent(
+                    entityId,
+                    XRIFT_COMPONENT_SCHEMA_IDS.grabbable,
                   ),
                 onSelectEntity: (entityId) =>
                   handleEntitySelectionChange([entityId], entityId),

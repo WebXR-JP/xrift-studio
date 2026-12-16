@@ -1,6 +1,7 @@
 import { isRecord } from "../json-guards";
 import { isR3fSceneAuthoring } from "./r3f-scene-source";
 import { validateXriftExtrudeProfile } from "../../../packages/xrift-studio-runtime/src/extrude-profile";
+import { validateXriftCylinderGeometryOptions } from "../../../packages/xrift-studio-runtime/src/cylinder-geometry";
 import {
   ASSET_MANIFEST_SCHEMA_VERSION,
   isValidAssetFolderName,
@@ -2098,6 +2099,10 @@ function validatePrefabComponentShape(
     if (isRecord(component.geometry) && component.geometry.kind === "extrude") {
       const error = validateXriftExtrudeProfile(component.geometry.extrude);
       if (error) issues.push(issue(`${path}.geometry.extrude`, "range", error));
+    }
+    if (component.cylinder !== undefined) {
+      const error = validateXriftCylinderGeometryOptions(component.cylinder);
+      if (error) issues.push(issue(`${path}.cylinder`, "range", error));
     }
     // Grass is validated here rather than inside isTerrainGeometry so the
     // terrain module keeps a type-only dependency on the grass module and the

@@ -9,6 +9,10 @@
 import { InteractivityEngine } from "./engine.js";
 import { dryRunInteractivityGraph } from "./schedule.js";
 import { walkOnStart } from "../interactivity-adapter.js";
+import {
+  XRIFT_INTERACTION_EVENT_KINDS,
+  XRIFT_INTERACTION_EVENT_OPERATIONS,
+} from "../script/interaction-trigger.js";
 import type { InteractivityHost } from "./host.js";
 import { asNumber, type InteractivityValue } from "./value.js";
 
@@ -540,6 +544,75 @@ export function runInteractivityEngineFixtureAssertions(): void {
       interacted.entries.some((entry) => entry.kind === "property"),
       "an interaction graph did nothing when interacted with",
     );
+  }
+
+  // Everything a player does to an Entity has its own entry point, and firing
+  // one leaves the others alone. The dry run names an entry by what the player
+  // did and the trigger module names it by the node an author placed, so this
+  // also holds those two tables to each other:「掴んだとき」must not run the
+  // chain under `xrift/onRelease`.
+  {
+    const builder = new GraphBuilder();
+    const writeByKind = new Map<string, number>();
+    for (const kind of XRIFT_INTERACTION_EVENT_KINDS) {
+      const entry = builder.node(XRIFT_INTERACTION_EVENT_OPERATIONS[kind]);
+      const write = builder.node("xrift/setProperty", {
+        configuration: {
+          entity: { value: [`entity-${kind}`] },
+          component: { value: [""] },
+          targetKind: { value: ["entity"] },
+          property: { value: ["enabled"] },
+        },
+        values: { value: { type: 0, value: [true] } },
+      });
+      builder.connect(entry, "out", write);
+      writeByKind.set(kind, write);
+    }
+    const extension = builder.build();
+    assert(
+      dryRunInteractivityGraph(extension).entries.length === 0,
+      "a graph of player entries acted before a player did anything",
+    );
+    for (const kind of XRIFT_INTERACTION_EVENT_KINDS) {
+      const written = dryRunInteractivityGraph(extension, {
+        entry: kind,
+      }).entries.filter((entry) => entry.kind === "property");
+      assert(
+        written.length === 1 && written[0]?.nodeIndex === writeByKind.get(kind),
+        `the "${kind}" entry did not run its own chain and only that one`,
+      );
+    }
+
+    // A host reports the entry by its operation, and nothing else gets in that
+    // way: an Interaction Trigger must not be able to restart `event/onStart`
+    // or jump into the middle of a chain.
+    const touched: string[] = [];
+    const engine = new InteractivityEngine(extension, {
+      writeProperty: (target) => {
+        touched.push(target.entityId);
+        return true;
+      },
+    });
+    engine.start();
+    engine.runEntry("xrift/onGrab");
+    assert(
+      touched.join() === "entity-grab",
+      `xrift/onGrab reached ${touched.join() || "nothing"} instead of its own chain`,
+    );
+    engine.runEntry("xrift/onRelease");
+    engine.runEntry("xrift/onUseStart");
+    engine.runEntry("xrift/onUseEnd");
+    assert(
+      touched.join() === "entity-grab,entity-release,entity-use-start,entity-use-end",
+      `the grab entries ran out of order or more than once: ${touched.join()}`,
+    );
+    engine.runEntry("event/onStart");
+    engine.runEntry("xrift/setProperty");
+    assert(
+      touched.length === 4,
+      "runEntry ran an operation that is not a player entry",
+    );
+    engine.dispose();
   }
 
   // Every scheduled entry names the node that produced it, so the timeline can

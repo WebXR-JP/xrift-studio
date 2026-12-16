@@ -95,6 +95,9 @@ export class XriftImageQuadObject extends Group {
   dispose(): void {
     this.plate.geometry.dispose();
     this.plate.material.dispose();
+    // three r186 gave Object3D its own dispose() and asks subclasses to call
+    // it. A host on an older three has none, so it runs only where it exists.
+    (Group.prototype as unknown as { dispose?: () => void }).dispose?.call(this);
   }
 
   private applyMaterial(

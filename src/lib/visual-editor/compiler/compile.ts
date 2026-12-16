@@ -2,6 +2,12 @@ import meshColliderStatusSource from "../../../../packages/xrift-studio-runtime/
 import meshColliderGeometrySource from "../../../../packages/xrift-studio-runtime/src/mesh-collider-geometry.ts?raw";
 import meshCollidersSource from "../../../../packages/xrift-studio-runtime/src/mesh-colliders.tsx?raw";
 import primitiveGeometrySource from "../../../../packages/xrift-studio-runtime/src/primitive-geometry.tsx?raw";
+import cylinderGeometrySource from "../../../../packages/xrift-studio-runtime/src/cylinder-geometry.ts?raw";
+import {
+  normalizeXriftCylinderGeometryOptions,
+  validateXriftCylinderGeometryOptions,
+  type XriftCylinderGeometryOptions,
+} from "../../../../packages/xrift-studio-runtime/src/cylinder-geometry";
 import stableModelCloneSource from "../../../../packages/xrift-studio-runtime/src/stable-model-clone.tsx?raw";
 import gltfInstanceAttributesSource from "../../../../packages/xrift-studio-runtime/src/gltf-instance-attributes.ts?raw";
 import extrudeGeometrySource from "../../../../packages/xrift-studio-runtime/src/extrude-geometry.ts?raw";
@@ -15,7 +21,7 @@ import modelInstancingSource from "../../../../packages/xrift-studio-runtime/src
 import modelInstancingHostSource from "../../../../packages/xrift-studio-runtime/src/script/model-instancing.tsx?raw";
 import { collectPublishedAssetIds, planModelDownload } from "./download-plan";
 import publishedAssetBaseSource from "./published-asset-base.ts?raw";
-import { colliderModelNode } from "../mesh-collision-actions";
+import { colliderModelNode, collisionOnlyMeshComponents } from "../mesh-collision-actions";
 import {
   getGeometryAsset,
   getAudioAsset,
@@ -53,13 +59,16 @@ import {
   planInteractivityAnimationCues,
   hasXriftInteractionRuntimeWork,
   hasXriftSelfStartingEntry,
+  isXriftGrabEventKind,
   XRIFT_INTERACTION_SELF_ENTITY_ID,
+  type XriftGrabSources,
 } from "../interactivity-graph";
 import {
   validateSerializedXriftComponents,
   validateXriftComponents,
   XRIFT_COMPONENT_SCHEMA_IDS,
 } from "../component-registry";
+import { resolveSceneGrabSources } from "../interaction-trigger-grab";
 import type { PrototypeVisualProject } from "../prototype-project";
 import { normalizeParticleProperties } from "../particle-system";
 import {
@@ -144,6 +153,8 @@ import {
   createLightmapOverlayFiles,
   createInteractableOverlayFiles,
   createInteractionTriggerOverlayFiles,
+  createPlacementHostOverlayFiles,
+  createPlacementOverlayFile,
   createRuntimeBridgeOverlayFiles,
   createScriptAudioSourceOverlayFile,
   createScriptLightOverlayFile,
@@ -270,6 +281,14 @@ type CompileContext = {
    * the published world can do what Play does.
    */
   interactionTriggerTargetEntityIds: ReadonlySet<string>;
+  /**
+   * Which `Grabbable` each trigger's grab events come from, and which callbacks
+   * each `Grabbable` has to report.
+   *
+   * Resolved for the whole Scene before the walk: the `Grabbable` is usually on
+   * a parent, which is rendered before the Entity holding the graph is reached.
+   */
+  grabSources: XriftGrabSources;
   /** 焼いた陰影を貼るEntity。Meshに印を付け、公開物でも同じMeshへ貼る。 */
   lightmappedEntityIds: ReadonlySet<string>;
   /** ライトマップへ直接光まで焼いてあり、公開物でも描画から消すLight。 */
@@ -343,16 +362,10 @@ export function compileVisualProject(
     (asset) => documents.scriptSources?.[asset.id] ?? null,
     diagnostics,
   );
-  if (scriptAssetIds.length > 0 && outputMode === "classic-runtime") {
-    // runtime.json is data; an unhandled component would otherwise be passed
-    // straight through and produce a silently broken manifest.
-    diagnostics.push({
-      severity: "blocking",
-      code: "script-unsupported-runtime-output",
-      message:
-        "Runtime JSON出力ではスクリプトを表現できません。Classic JSX出力を選んでください。",
-    });
-  }
+  // In Runtime JSON output, runtime.json names which Entity runs which Script;
+  // the code itself ships as modules the world's entry imports statically. A
+  // Script that wraps its Entity's children, such as Vehicle, is nested by the
+  // runtime around the Entity's content and children, as this JSX nests it.
   if (
     outputMode === "classic-runtime" &&
     resolvedEntryScene &&
@@ -374,9 +387,10 @@ export function compileVisualProject(
   // graph, but nothing on the runtime side read it, so a published world's
   // buttons would have gone quiet. `XriftRuntimeInteractionTriggers` now runs
   // them through the same component Studio's Play uses, so Runtime JSON and
-  // Classic JSX answer a press the same way. Scripts are still blocked above,
-  // and stay blocked for a different reason: a graph is data the interpreter
-  // walks, and a Script is source that has to be evaluated.
+  // Classic JSX answer a press the same way. Scripts differ from a graph:
+  // a graph is data the interpreter walks, while a Script is code, so the
+  // manifest only names it and the browser upload ships the code as modules
+  // the world's entry imports statically (see web-script-modules.ts).
 
   // Decided once, from the Assets that actually reach staging: the same fact
   // decides which decoder files are copied and which paths the Runtime JSON
@@ -561,6 +575,13 @@ export function compileVisualProject(
   }
   if (outputMode === "classic-jsx" && generated.includes('from "./xrift-studio/interactable"')) {
     overlayFiles.push(...createInteractableOverlayFiles().filter(file => !overlayFiles.some(existing => existing.relativePath === file.relativePath)));
+  }
+  if (outputMode === "classic-jsx" && generated.includes('from "./xrift-studio/placement"')) {
+    const placement = createPlacementOverlayFile();
+    if (!overlayFiles.some(existing => existing.relativePath === placement.relativePath)) overlayFiles.push(placement);
+  }
+  if (outputMode === "classic-jsx" && generated.includes('from "./xrift-studio/placement-host"')) {
+    overlayFiles.push(...createPlacementHostOverlayFiles().filter(file => !overlayFiles.some(existing => existing.relativePath === file.relativePath)));
   }
   if (
     outputMode === "classic-jsx" &&
@@ -1293,6 +1314,8 @@ type ResolvedInteractionTrigger = {
   actionCount: number;
   /** How many `xrift/onInteract` entry points the graph has. */
   interactPrograms: number;
+  /** How many entry points wait for the Entity to be held, released or used. */
+  grabPrograms: number;
 };
 
 function collectInteractionTriggerTargetEntityIds(
@@ -1370,11 +1393,38 @@ function resolveInteractionTriggers(
       });
       continue;
     }
+    // An Item cannot change the picture of the world it is placed in: it
+    // carries no Scene bridge, so a Scene action in its graph finds nothing to
+    // write to. The Item's own Play still has a Scene to show it against, where
+    // the same action works, so this is the one place the author is told. The
+    // rest of the graph runs, so the Item publishes.
+    if (
+      context.projectKind === "item" &&
+      collectXriftInteractionActions(asset.extension).some(
+        (action) => action.target === "scene",
+      )
+    ) {
+      addDiagnostic(context, {
+        severity: "warning",
+        code: "interaction-trigger-scene-action-in-item",
+        message:
+          "アイテムは置いた先のワールドの見え方を変えられないため、Node Graphの「シーン」を対象にしたアクションは公開先では動きません",
+        sceneId: context.scene.sceneId,
+        entityId: entity.id,
+        componentId: component.id,
+        assetId: asset.id,
+      });
+    }
     resolved.push({
       component,
       extension: asset.extension,
       actionCount,
-      interactPrograms: programs.length,
+      interactPrograms: programs.filter(
+        (program) => program.event === "interact",
+      ).length,
+      grabPrograms: programs.filter((program) =>
+        isXriftGrabEventKind(program.event),
+      ).length,
     });
   }
   if (
@@ -1396,6 +1446,24 @@ function resolveInteractionTriggers(
       sceneId: context.scene.sceneId,
       entityId: entity.id,
       componentId: resolved.find((candidate) => candidate.interactPrograms > 0)
+        ?.component.id,
+    });
+  }
+  if (
+    // The same reasoning for a graph that waits to be picked up: the official
+    // `Grabbable` is what reports a grab, and it may sit on a parent, which is
+    // how Studio's own item is built.
+    resolved.some((candidate) => candidate.grabPrograms > 0) &&
+    !context.grabSources.sourceByEntity.has(entity.id)
+  ) {
+    addDiagnostic(context, {
+      severity: "warning",
+      code: "interaction-trigger-without-grabbable",
+      message:
+        "このEntityにも親にもGrabbableがないため、公開先では掴んだときの動きが始まりません",
+      sceneId: context.scene.sceneId,
+      entityId: entity.id,
+      componentId: resolved.find((candidate) => candidate.grabPrograms > 0)
         ?.component.id,
     });
   }
@@ -1424,12 +1492,23 @@ function renderInteractionTrigger(
     `interaction-trigger:${resolved.component.interactivityAssetId}`,
     `const ${identifier} = ${JSON.stringify(resolved.extension)};`,
   );
+  // Written only when the `Grabbable` is on another Entity. The runtime listens
+  // to its own Entity by default, which is the common case of a graph on the
+  // Entity that is itself picked up.
+  const grabEntityId = context.grabSources.sourceByEntity.get(entity.id);
+  const grabSource =
+    grabEntityId && grabEntityId !== entity.id
+      ? ` grabEntityId=${JSON.stringify(grabEntityId)}`
+      : "";
   return `<XriftInteractionTriggerRuntime entityId=${JSON.stringify(
     entity.id,
-  )} componentId=${JSON.stringify(
+  )}${grabSource} componentId=${JSON.stringify(
     resolved.component.id,
   )} order={${order}} graph={${identifier}} />`;
 }
+
+/** The key an official Component rendered as one placement of an Item is declared under. */
+const PLACED_COMPONENT_DECLARATION_PREFIX = "xrift-placed:";
 
 function generateComponentSource(
   projectKind: VisualProjectKind,
@@ -1478,6 +1557,7 @@ function generateComponentSource(
       scene,
       assets,
     ),
+    grabSources: resolveSceneGrabSources(scene, assets),
     lightmappedEntityIds: lightmappedEntityIds(scene, assets),
     bakedLightComponentIds: suppressedBakedLightComponentIds(scene, assets),
   };
@@ -1527,6 +1607,36 @@ function generateComponentSource(
     }
   }
   diagnoseReferencedUnsupportedAssets(context);
+
+  // An Item's graphs and Scripts start from the Item's own root. They are
+  // mounted in place, so the renderer would hand them the scene of the world
+  // the Item was placed in: that world's Entities, its bridges, and every
+  // event sent under the same name, shared with each other Item there. The
+  // Item published from the browser starts from its own root as well.
+  const usesItemRuntimeScope =
+    projectKind === "item" && sceneRunsBehavior(scene, assets);
+  if (usesItemRuntimeScope) {
+    context.extraImports.add(
+      'import { XriftRuntimeScopeRoot } from "./xrift-studio/scene-runtime";',
+    );
+  }
+  // An Item set out twice in one world is this component twice, with the same
+  // Entity and Component ids in both. Whatever XRift or the room keys by an id
+  // asks the Item's root which placement it is: an official Component rendered
+  // as a placement, a graph listening for its own presses and grabs, and the
+  // room's state. An Item with none of them is not wrapped.
+  const tellsPlacementsApart =
+    projectKind === "item" &&
+    ([...context.supportDeclarations.keys()].some((key) =>
+      key.startsWith(PLACED_COMPONENT_DECLARATION_PREFIX),
+    ) ||
+      sceneUsesInteractionTriggerRuntime(scene, assets) ||
+      sceneSharesActions(scene, assets));
+  if (tellsPlacementsApart) {
+    context.extraImports.add(
+      'import { XriftPlacement } from "./xrift-studio/placement-host";',
+    );
+  }
 
   const worldImports = [...context.imports].sort();
   if (worldImports.includes("Item")) {
@@ -1593,16 +1703,25 @@ function generateComponentSource(
     : context.usesScriptRuntime
       ? "        {null}"
       : "      {null}";
-  const body = context.usesScriptRuntime
+  const scriptBody = context.usesScriptRuntime
     ? `      <XriftPublishedScriptRoot>\n${sceneBody}\n      </XriftPublishedScriptRoot>`
     : sceneBody;
-  const scriptScopeProperty = context.usesScriptRuntime
-    ? " userData={{ xriftScriptScope: true }}"
-    : "";
   if (projectKind === "world") {
-    return `${imports.join("\n")}\n\nexport interface WorldProps {\n  position?: [number, number, number];\n  scale?: number;\n}\n\nexport const World: FC<WorldProps> = ({ position = [0, 0, 0], scale = 1 }) => (\n  <group position={position} scale={scale}${scriptScopeProperty}>\n${body}\n  </group>\n);\n`;
+    // A world's graphs and Scripts start from the scene it is mounted in, which
+    // is where its Scene bridge is. The mark says where this world starts
+    // there, so a Script's `ctx.find` stays out of whatever else shares it.
+    const scriptScopeProperty = context.usesScriptRuntime
+      ? " userData={{ xriftScriptScope: true }}"
+      : "";
+    return `${imports.join("\n")}\n\nexport interface WorldProps {\n  position?: [number, number, number];\n  scale?: number;\n}\n\nexport const World: FC<WorldProps> = ({ position = [0, 0, 0], scale = 1 }) => (\n  <group position={position} scale={scale}${scriptScopeProperty}>\n${scriptBody}\n  </group>\n);\n`;
   }
-  return `${imports.join("\n")}\n\nexport interface ItemProps {\n  position?: [number, number, number];\n  scale?: number;\n}\n\nexport const Item: FC<ItemProps> = ({ position = [0, 0, 0], scale = 1 }) => (\n  <group position={position} scale={scale}${scriptScopeProperty}>\n${body}\n  </group>\n);\n\nexport default Item;\n`;
+  const scopedBody = usesItemRuntimeScope
+    ? `    <XriftRuntimeScopeRoot>\n${scriptBody}\n    </XriftRuntimeScopeRoot>`
+    : scriptBody;
+  const body = tellsPlacementsApart
+    ? `    <XriftPlacement>\n${scopedBody}\n    </XriftPlacement>`
+    : scopedBody;
+  return `${imports.join("\n")}\n\nexport interface ItemProps {\n  position?: [number, number, number];\n  scale?: number;\n}\n\nexport const Item: FC<ItemProps> = ({ position = [0, 0, 0], scale = 1 }) => (\n  <group position={position} scale={scale}>\n${body}\n  </group>\n);\n\nexport default Item;\n`;
 }
 
 const PROJECTED_SKYBOX_VERTEX_SHADER = `
@@ -2007,13 +2126,26 @@ function registerVegetationWindSupport(
   context.reactValueImports.add("useLayoutEffect");
   context.reactValueImports.add("useState");
   context.fiberImports.add("useFrame");
-  context.fiberImports.add("useThree");
+  // A world looks for its plants in the scene it is mounted in. An Item looks
+  // under its own root: the scene is the world it was placed in, and another
+  // placement of the same Item names its Entities the same way, so searching
+  // the scene found every placement's plants and swayed each of them once for
+  // every placement there.
+  const ownRoot = context.projectKind === "item";
+  if (ownRoot) context.reactValueImports.add("useRef");
+  else context.fiberImports.add("useThree");
+  const searchRoot = ownRoot
+    ? "  const anchor = useRef<any>(null);"
+    : "  const { scene } = useThree();";
+  const searchStart = ownRoot
+    ? "\n    const scene = anchor.current?.parent;\n    if (!scene) return;"
+    : "";
   context.supportDeclarations.set(
     "scene-environment:vegetation",
     `const XRiftStudioWind: FC<{ settings: ${JSON.stringify(settings)}; targets: ReadonlyArray<{ entityId: string; enabled: boolean }> }> = ({ settings, targets: windTargets }) => {
-  const { scene } = useThree();
+${searchRoot}
   const [targets, setTargets] = useState<Array<{ object: any; position: any; rotation: any; phase: number; componentEnabled: boolean }>>([]);
-  useLayoutEffect(() => {
+  useLayoutEffect(() => {${searchStart}
     const targetSettings = new Map(windTargets.map((target) => [target.entityId, target]));
     const seen = new Set<any>();
     const found: Array<{ object: any; position: any; rotation: any; phase: number; componentEnabled: boolean }> = [];
@@ -2027,7 +2159,7 @@ function registerVegetationWindSupport(
       });
     });
     setTargets(found);
-  }, [scene, windTargets]);
+  }, [${ownRoot ? "" : "scene, "}windTargets]);
   useFrame(({ clock }) => {
     if (!settings.enabled || targets.length === 0) return;
     const elapsed = clock.getElapsedTime();
@@ -2043,7 +2175,7 @@ function registerVegetationWindSupport(
       target.object.rotation.x += wave * settings.windStrength * 0.16;
     }
   });
-  return null;
+  return ${ownRoot ? "<group ref={anchor} />" : "null"};
 };`,
   );
 }
@@ -2137,13 +2269,20 @@ function renderSceneEnvironment(
   context: CompileContext,
 ): string[] {
   const content: string[] = [];
-  if (sceneUsesLightRuntime(context.scene)) {
+  // An Item is placed in somebody else's world, next to that world's own
+  // content. The Scene settings it was authored under stay behind: the shadow
+  // map, the ambient light, tone mapping with the compositor, the sky with its
+  // lighting, and fog all belong to the world. Emitting them rewrote that world
+  // for everyone in it the moment the Item appeared. What an Item's own graph
+  // or Script asks for while it runs is the Item's behavior and stays below.
+  const ownsWorldSettings = context.projectKind === "world";
+  if (ownsWorldSettings && sceneUsesLightRuntime(context.scene)) {
     context.extraImports.add('import { XriftShadowMapSettings } from "./xrift-studio/light-runtime";');
     content.push(`<XriftShadowMapSettings type=${JSON.stringify(settings.shadowMapType)} />`);
   }
   // Only when the Scene asks for it: a flat fill lifts every surface with no
   // direction, which is what made an unlit floor read as its own colour.
-  if (settings.ambient.enabled) {
+  if (ownsWorldSettings && settings.ambient.enabled) {
     content.push(
       `<ambientLight color={${JSON.stringify(settings.ambient.color)}} intensity={${formatNumber(settings.ambient.intensity)}} />`,
     );
@@ -2158,12 +2297,14 @@ function renderSceneEnvironment(
     context.scene,
     context.assets,
   );
-  if (settings.postprocessing.enabled || behaviorNeedsSceneRuntime) {
+  // Neither branch is an Item's: the world's compositor draws the frame, and
+  // the world's tone mapping grades it.
+  if (ownsWorldSettings && (settings.postprocessing.enabled || behaviorNeedsSceneRuntime)) {
     registerScenePostprocessingSupport(context);
     content.push(
       `<ScenePostprocessing settings={${JSON.stringify(settings.postprocessing)}} />`,
     );
-  } else {
+  } else if (ownsWorldSettings) {
     // The compositor is off, but its colour handling is not: dropping ACES and
     // the exposure would shift every material in the scene. Only the passes go
     // away, so a world that never asked for bloom or AO stops paying for an HDR
@@ -2173,7 +2314,14 @@ function renderSceneEnvironment(
   }
   // Scene-wide behavior writes. Emitted only where something can send them, so
   // a world with no behavior never carries the overlay or the extra frame work.
-  if (behaviorNeedsSceneRuntime) {
+  //
+  // Never for an Item. The bridge sits on the scene the Item was placed in, so
+  // an Item that mounted one replaced the world's own: the world's graphs then
+  // wrote to the Item's bridge, and its fog, sky and camera went with the Item
+  // when the Item was taken away. A Scene action in an Item's graph, and
+  // `ctx.viewer` in its Script, find no bridge and change nothing, which is
+  // what the Item published from the browser does.
+  if (ownsWorldSettings && behaviorNeedsSceneRuntime) {
     context.extraImports.add(
       'import { XriftSceneRuntime } from "./xrift-studio/scene-runtime";',
     );
@@ -2181,7 +2329,9 @@ function renderSceneEnvironment(
   }
   // The player bridge, for graphs that move whoever pressed the button. Play
   // mounts the same component against the same `useTeleport()`, so a teleport
-  // that works in the editor works after upload.
+  // that works in the editor works after upload. The player and the room's
+  // shared state are not the world's settings, so an Item keeps both; they
+  // hang from the Item's own root, where its graphs look for them.
   if (sceneMovesPlayer(context.scene, context.assets)) {
     context.extraImports.add(
       'import { XriftPlayerRuntime } from "./xrift-studio/player-runtime-host";',
@@ -2216,6 +2366,10 @@ function renderSceneEnvironment(
       `<XRiftStudioWind settings={${JSON.stringify(settings.vegetation)} } targets={${JSON.stringify(vegetationTargets)} } />`,
     );
   }
+
+  // The sky, image-based lighting and fog are all that is left, and none of
+  // them is an Item's.
+  if (!ownsWorldSettings) return content;
 
   const skyShader = resolveSkyShaderMaterial(
     context.assets,
@@ -2480,13 +2634,36 @@ function renderEntity(
   const wrappers: RenderedXriftWrapper[] = [];
   const scriptWrappers: string[] = [];
   const interactionTriggers = resolveInteractionTriggers(entity, context);
-  const interactionBindings: Record<string, string> =
-    interactionTriggers.length > 0
+  const interactionBindings: Record<string, string> = {
+    ...(interactionTriggers.length > 0
       ? {
           onInteract: `() => emitXriftInteraction(${JSON.stringify(entity.id)})`,
         }
-      : {};
+      : {}),
+    // The graph may sit on a child, so what this Entity's `Grabbable` reports
+    // comes from the Scene-wide pairing rather than from its own triggers.
+    ...renderGrabEventBindings(
+      entity.id,
+      context.grabSources.usageBySource.get(entity.id),
+    ),
+  };
+  // Mesh Renderers that are switched off while this Entity's Mesh Collider
+  // reads their shape. They are emitted by the same code as a drawn one, inside
+  // a group that is not drawn, so the world collides with exactly the shape the
+  // editor and Play showed.
+  const collisionOnlyMeshIds = new Set(
+    collisionOnlyMeshComponents(entity).map((mesh) => mesh.id),
+  );
   for (const component of entity.components as RegisteredSceneComponent[]) {
+    if (component.type === "mesh" && collisionOnlyMeshIds.has(component.id)) {
+      const rendered = renderMesh(entity, component, context);
+      if (rendered) {
+        localContent.push(
+          `<group visible={false} userData={{ xriftCollisionOnlyMesh: true }}>\n${indent(rendered, 1)}\n</group>`,
+        );
+      }
+      continue;
+    }
     if (
       (!component.enabled &&
         component.type !== "audio-source" &&
@@ -2754,7 +2931,7 @@ function renderOwnedColliderContent(
 
   const bakedOnly = meshCollider?.collisionModelAssetId && colliderModelNode(entity);
   let renderedChildren = bakedOnly ? "" : children;
-  if (meshCollider && (!entityHasEnabledMesh(entity) || bakedOnly)) {
+  if (meshCollider && (!entityHasColliderMesh(entity) || bakedOnly)) {
     const nodeColliderGeometry = renderModelNodeColliderGeometry(
       entity,
       meshCollider,
@@ -2768,7 +2945,7 @@ function renderOwnedColliderContent(
       addDiagnostic(context, {
         severity: "warning",
         code: "mesh-collider-without-local-mesh",
-        message: "Mesh ColliderのEntityに有効なMesh Rendererがありません",
+        message: "Mesh ColliderのEntityにMesh Rendererがありません",
         sceneId: context.scene.sceneId,
         entityId: entity.id,
         componentId: meshCollider.id,
@@ -2828,9 +3005,15 @@ function renderOwnedColliderContent(
     .join("\n");
 }
 
-function entityHasEnabledMesh(entity: SceneEntity): boolean {
-  return entity.components.some(
-    (component) => component.type === "mesh" && component.enabled,
+/**
+ * Whether the Entity carries a mesh its Mesh Collider reads: one that is
+ * drawn, or one that is switched off while the collider keeps its shape.
+ */
+function entityHasColliderMesh(entity: SceneEntity): boolean {
+  return (
+    entity.components.some(
+      (component) => component.type === "mesh" && component.enabled,
+    ) || collisionOnlyMeshComponents(entity).length > 0
   );
 }
 
@@ -3005,7 +3188,7 @@ function renderColliderBody(
 
   const meshCollider = meshes[0];
   let nodeColliderGeometry: string | null = null;
-  if (meshCollider && !entityHasEnabledMesh(entity)) {
+  if (meshCollider && !entityHasColliderMesh(entity)) {
     nodeColliderGeometry = renderModelNodeColliderGeometry(
       entity,
       meshCollider,
@@ -3015,7 +3198,7 @@ function renderColliderBody(
       addDiagnostic(context, {
         severity: "warning",
         code: "mesh-collider-without-local-mesh",
-        message: "Mesh ColliderのEntityに有効なMesh Rendererがありません",
+        message: "Mesh ColliderのEntityにMesh Rendererがありません",
         sceneId: context.scene.sceneId,
         entityId: entity.id,
         componentId: meshCollider.id,
@@ -3118,7 +3301,7 @@ function renderMesh(
     : extrudeConstant
       ? renderExtrudeGeometry(extrudeConstant, context)
       : geometry.kind === "primitive"
-        ? geometryJsx(geometry.primitive, context)
+        ? geometryJsx(geometry.primitive, context, geometry.cylinder)
         : "";
   const grassJsx =
     geometry.kind === "terrain" && terrainConstant
@@ -3204,10 +3387,31 @@ const XriftMeshRenderOrder: FC<XriftMeshRenderOrderProps> = ({ renderOrder, chil
 }
 
 type ResolvedMeshGeometry =
-  | { kind: "primitive"; primitive: PrimitiveGeometry }
+  | { kind: "primitive"; primitive: PrimitiveGeometry; cylinder?: XriftCylinderGeometryOptions }
   | { kind: "terrain"; terrain: TerrainGeometry }
   | { kind: "extrude"; extrude: ExtrudeGeometryData }
   | { kind: "model"; asset: ModelAsset };
+
+function resolveCylinderOptionsForCompile(
+  primitive: PrimitiveGeometry,
+  mesh: MeshComponent,
+  context: CompileContext,
+): XriftCylinderGeometryOptions | undefined {
+  if (primitive !== "cylinder" || mesh.cylinder === undefined) return undefined;
+  const error = validateXriftCylinderGeometryOptions(mesh.cylinder);
+  if (error) {
+    addDiagnostic(context, {
+      severity: "blocking",
+      code: "cylinder-geometry-invalid",
+      message: error,
+      sceneId: context.scene.sceneId,
+      componentId: mesh.id,
+      fieldPath: "cylinder",
+    });
+    return undefined;
+  }
+  return normalizeXriftCylinderGeometryOptions(mesh.cylinder);
+}
 
 function resolveMeshGeometry(
   mesh: MeshComponent,
@@ -3225,12 +3429,16 @@ function resolveMeshGeometry(
     return { kind: "extrude", extrude: mesh.geometry.extrude };
   }
   if (mesh.geometry?.kind === "builtin-primitive") {
-    return { kind: "primitive", primitive: mesh.geometry.primitive };
+    const cylinder = resolveCylinderOptionsForCompile(mesh.geometry.primitive, mesh, context);
+    return { kind: "primitive", primitive: mesh.geometry.primitive, ...(cylinder ? { cylinder } : {}) };
   }
   const geometryAssetId =
     mesh.geometry?.kind === "asset" ? mesh.geometry.assetId : mesh.geometryAssetId;
   const catalog = getBuiltinPrimitiveCreation(geometryAssetId);
-  if (catalog) return { kind: "primitive", primitive: catalog.primitive };
+  if (catalog) {
+    const cylinder = resolveCylinderOptionsForCompile(catalog.primitive, mesh, context);
+    return { kind: "primitive", primitive: catalog.primitive, ...(cylinder ? { cylinder } : {}) };
+  }
   const asset = getGeometryAsset(context.assets, geometryAssetId);
   context.referencedAssetIds.add(geometryAssetId);
   if (!asset) {
@@ -3245,9 +3453,11 @@ function resolveMeshGeometry(
     });
     return undefined;
   }
-  return asset.kind === "model"
-    ? { kind: "model", asset }
-    : { kind: "primitive", primitive: asset.primitive };
+  if (asset.kind === "model") {
+    return { kind: "model", asset };
+  }
+  const cylinder = resolveCylinderOptionsForCompile(asset.primitive, mesh, context);
+  return { kind: "primitive", primitive: asset.primitive, ...(cylinder ? { cylinder } : {}) };
 }
 
 /**
@@ -5456,6 +5666,9 @@ function appendPhysicalMaterialProps(
 
   const iridescence = extensions.KHR_materials_iridescence;
   if (iridescence) {
+    // The generated world is built with the official template's three (0.183),
+    // which only has the range. three r187 maps the range onto the minimum and
+    // maximum that the editor sets directly.
     props.push(
       `iridescence={${formatNumber(iridescence.iridescenceFactor)}}`,
       `iridescenceIOR={${formatNumber(iridescence.iridescenceIor)}}`,
@@ -6430,6 +6643,46 @@ function renderSpawnPoint(
   return `<SpawnPoint yaw={${formatNumber(yaw)}} />`;
 }
 
+/**
+ * The `Grabbable` callbacks a Node Graph listens to, as generated expressions.
+ *
+ * These are the same four lines the Runtime JSON adapter passes, so both
+ * publish paths report a grab to the graph the same way. `onGrab` and
+ * `onRelease` go through `emitXriftGrabHold`, which keeps the graph on the
+ * screen of the player holding the object.
+ */
+function renderGrabEventBindings(
+  entityId: string,
+  usage: { hold: boolean; use: boolean } | undefined,
+): Record<string, string> {
+  const id = JSON.stringify(entityId);
+  return {
+    ...(usage?.hold
+      ? {
+          onGrab: `(event) => emitXriftGrabHold(${id}, "grab", event)`,
+          onRelease: `(event) => emitXriftGrabHold(${id}, "release", event)`,
+        }
+      : {}),
+    ...(usage?.use
+      ? {
+          onUseStart: `() => emitXriftInteraction(${id}, "use-start")`,
+          onUseEnd: `() => emitXriftInteraction(${id}, "use-end")`,
+        }
+      : {}),
+  };
+}
+
+/** Registry callbacks whose generated expression calls each bus function. */
+const EMIT_INTERACTION_BINDINGS: ReadonlySet<string> = new Set([
+  "onInteract",
+  "onUseStart",
+  "onUseEnd",
+]);
+const EMIT_GRAB_HOLD_BINDINGS: ReadonlySet<string> = new Set([
+  "onGrab",
+  "onRelease",
+]);
+
 function renderRegisteredXriftComponent(
   entity: SceneEntity,
   component: XRiftComponent,
@@ -6450,19 +6703,45 @@ function renderRegisteredXriftComponent(
     bindingOverrides,
   );
   compiled.diagnostics.forEach((diagnostic) => addDiagnostic(context, diagnostic));
+  // An Item placed twice is the same code twice, with every authored id in
+  // both, and XRift keys a grab, a seat, a screen and a board's state by them.
+  // So an Item renders such a Component through `withXriftPlacement`, which
+  // puts the placement's id in front and has its callbacks report as that
+  // placement. A world is not placed, and its code is left as it was.
+  const placedIdField =
+    context.projectKind === "item"
+      ? compiled.definition?.fields.find(
+          (field) => field.kind === "string" && field.uniqueWithinScene,
+        )?.name
+      : undefined;
   const register = () => {
     // `emitXriftInteraction` is imported only once a registry callback actually
     // takes the override. An Entity whose Trigger has no Interactable renders
     // no `onInteract`, and an unused import fails the published world's `tsc`.
-    if (compiled.appliedBindingOverrides?.includes("onInteract")) {
+    const applied = compiled.appliedBindingOverrides ?? [];
+    if (applied.some((name) => EMIT_INTERACTION_BINDINGS.has(name))) {
       context.extraImports.add(
         'import { emitXriftInteraction } from "./xrift-studio/interaction-trigger-runtime";',
       );
     }
-    if (compiled.importName === "Interactable") {
-      context.extraImports.add('import { XriftInteractable as Interactable } from "./xrift-studio/interactable";');
-    } else if (compiled.importName) {
-      context.imports.add(compiled.importName);
+    if (applied.some((name) => EMIT_GRAB_HOLD_BINDINGS.has(name))) {
+      context.extraImports.add(
+        'import { emitXriftGrabHold } from "./xrift-studio/interaction-trigger-runtime";',
+      );
+    }
+    const importName = compiled.importName;
+    const localName = placedIdField && importName ? `Unplaced${importName}` : importName;
+    if (importName === "Interactable") {
+      context.extraImports.add(`import { XriftInteractable as ${localName} } from "./xrift-studio/interactable";`);
+    } else if (importName) {
+      context.imports.add(localName === importName ? importName : `${importName} as ${localName}`);
+    }
+    if (placedIdField && importName) {
+      context.extraImports.add('import { withXriftPlacement } from "./xrift-studio/placement";');
+      context.supportDeclarations.set(
+        `${PLACED_COMPONENT_DECLARATION_PREFIX}${importName}`,
+        `const ${importName} = withXriftPlacement(${localName}, ${JSON.stringify(placedIdField)});`,
+      );
     }
     compiled.reactValueImports.forEach((name) => context.reactValueImports.add(name));
     compiled.reactTypeImports.forEach((name) => context.reactTypeImports.add(name));
@@ -6773,14 +7052,26 @@ function unsupportedAssetDiagnostic(
   return { severity, code, message, assetId: asset.id };
 }
 
-function geometryJsx(geometry: PrimitiveGeometry, context: CompileContext): string {
+function geometryJsx(
+  geometry: PrimitiveGeometry,
+  context: CompileContext,
+  cylinder?: XriftCylinderGeometryOptions,
+): string {
   context.extraImports.add('import { XriftPrimitiveGeometry } from "./xrift-studio/primitive-geometry";');
   includePrimitiveGeometry(context);
+  if (geometry === "cylinder" && cylinder) {
+    return `<XriftPrimitiveGeometry primitive="cylinder" cylinder={${JSON.stringify(cylinder)}} />`;
+  }
   return `<XriftPrimitiveGeometry primitive=${JSON.stringify(geometry)} />`;
 }
 
 function includePrimitiveGeometry(context: CompileContext): void {
-  for (const [name, source] of [["primitive-geometry.tsx", primitiveGeometrySource], ["extrude-geometry.ts", extrudeGeometrySource], ["extrude-profile.ts", extrudeProfileSource]]) {
+  for (const [name, source] of [
+    ["primitive-geometry.tsx", primitiveGeometrySource],
+    ["cylinder-geometry.ts", cylinderGeometrySource],
+    ["extrude-geometry.ts", extrudeGeometrySource],
+    ["extrude-profile.ts", extrudeProfileSource],
+  ]) {
     const path = `src/xrift-studio/${name}`;
     context.runtimeOverlayFiles.set(path, compilerFile(path, source!));
   }

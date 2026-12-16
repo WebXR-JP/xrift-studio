@@ -281,10 +281,8 @@ function MaterialPreviewScene({
             ior={ior?.ior === 0 ? 1000 : (ior?.ior ?? 1.5)}
             iridescence={iridescence?.iridescenceFactor ?? 0}
             iridescenceIOR={iridescence?.iridescenceIor ?? 1.3}
-            iridescenceThicknessRange={[
-              iridescence?.iridescenceThicknessMinimum ?? 100,
-              iridescence?.iridescenceThicknessMaximum ?? 400,
-            ]}
+            iridescenceThicknessMinimum={iridescence?.iridescenceThicknessMinimum ?? 100}
+            iridescenceThicknessMaximum={iridescence?.iridescenceThicknessMaximum ?? 400}
             iridescenceMap={textures.iridescenceMap}
             iridescenceThicknessMap={textures.iridescenceThicknessMap}
             sheen={sheen ? 1 : 0}
