@@ -2852,7 +2852,7 @@ const LuminosityHighPassShader = {
 
 };
 
-const {AdditiveBlending: AdditiveBlending$3,Color: Color$9,HalfFloatType: HalfFloatType$6,MeshBasicMaterial: MeshBasicMaterial$3,ShaderMaterial: ShaderMaterial$4,UniformsUtils: UniformsUtils$2,Vector2: Vector2$5,Vector3: Vector3$5,WebGLRenderTarget: WebGLRenderTarget$2} = await importShared('three');
+const {AdditiveBlending: AdditiveBlending$4,Color: Color$9,HalfFloatType: HalfFloatType$6,MeshBasicMaterial: MeshBasicMaterial$3,ShaderMaterial: ShaderMaterial$4,UniformsUtils: UniformsUtils$2,Vector2: Vector2$5,Vector3: Vector3$5,WebGLRenderTarget: WebGLRenderTarget$2} = await importShared('three');
 
 /**
  * This pass is inspired by the bloom pass of Unreal Engine. It creates a
@@ -3029,7 +3029,7 @@ class UnrealBloomPass extends Pass {
 			vertexShader: CopyShader.vertexShader,
 			fragmentShader: CopyShader.fragmentShader,
 			premultipliedAlpha: true,
-			blending: AdditiveBlending$3,
+			blending: AdditiveBlending$4,
 			depthTest: false,
 			depthWrite: false,
 			transparent: true
@@ -17500,12 +17500,12 @@ function resolveClassicShaderTimeUniforms(shader) {
     return specs;
 }
 
-const {AdditiveBlending: AdditiveBlending$2,BackSide: BackSide$3,ClampToEdgeWrapping: ClampToEdgeWrapping$2,Color: Color$5,CubeTexture,Data3DTexture,DoubleSide: DoubleSide$2,FloatType: FloatType$1,FrontSide: FrontSide$1,HalfFloatType: HalfFloatType$1,LinearFilter: LinearFilter$1,LinearMipmapLinearFilter,Matrix3: Matrix3$1,Matrix4: Matrix4$1,MultiplyBlending: MultiplyBlending$1,NearestFilter,NearestMipmapLinearFilter,NoColorSpace: NoColorSpace$2,NormalBlending: NormalBlending$2,RGBAFormat,RepeatWrapping: RepeatWrapping$1,SRGBColorSpace: SRGBColorSpace$4,ShaderMaterial: ShaderMaterial$2,SubtractiveBlending: SubtractiveBlending$1,UVMapping,UniformsLib,UniformsUtils,UnsignedByteType,Vector2: Vector2$2,Vector3: Vector3$2,Vector4: Vector4$1} = await importShared('three');
+const {AdditiveBlending: AdditiveBlending$3,BackSide: BackSide$3,ClampToEdgeWrapping: ClampToEdgeWrapping$2,Color: Color$5,CubeTexture,Data3DTexture,DoubleSide: DoubleSide$2,FloatType: FloatType$1,FrontSide: FrontSide$1,HalfFloatType: HalfFloatType$1,LinearFilter: LinearFilter$1,LinearMipmapLinearFilter,Matrix3: Matrix3$1,Matrix4: Matrix4$1,MultiplyBlending: MultiplyBlending$2,NearestFilter,NearestMipmapLinearFilter,NoColorSpace: NoColorSpace$2,NormalBlending: NormalBlending$3,RGBAFormat,RepeatWrapping: RepeatWrapping$1,SRGBColorSpace: SRGBColorSpace$4,ShaderMaterial: ShaderMaterial$2,SubtractiveBlending: SubtractiveBlending$2,UVMapping,UniformsLib,UniformsUtils,UnsignedByteType,Vector2: Vector2$2,Vector3: Vector3$2,Vector4: Vector4$1} = await importShared('three');
 const CLASSIC_SHADER_BLENDING = {
-    normal: NormalBlending$2,
-    additive: AdditiveBlending$2,
-    multiply: MultiplyBlending$1,
-    subtractive: SubtractiveBlending$1,
+    normal: NormalBlending$3,
+    additive: AdditiveBlending$3,
+    multiply: MultiplyBlending$2,
+    subtractive: SubtractiveBlending$2,
 };
 const TIME_UNIFORMS_USER_DATA_KEY = "xriftTimeUniforms";
 const FRUSTUM_CULLING_USER_DATA_KEY = "xriftClassicShaderFrustumCulled";
@@ -17541,7 +17541,7 @@ function createClassicShaderMaterial(shader, options = {}) {
                 : FrontSide$1,
         transparent: variant?.transparent ?? false,
         depthWrite: variant?.depthWrite ?? true,
-        blending: CLASSIC_SHADER_BLENDING[blending] ?? NormalBlending$2,
+        blending: CLASSIC_SHADER_BLENDING[blending] ?? NormalBlending$3,
         // three.js draws multiply and subtractive only with premultiplied colour:
         // without it the renderer reports an error and leaves the previous blend
         // function in place. The two modes read the colour as it is written, so
@@ -18154,7 +18154,7 @@ const MTOON_DEFAULTS = Object.freeze({
     uvAnimationRotationSpeedFactor: 0,
 });
 
-const {AdditiveBlending: AdditiveBlending$1,BackSide: BackSide$2,BufferGeometry: BufferGeometry$3,Color: Color$4,DoubleSide: DoubleSide$1,FrontSide,InstancedMesh,Material,Matrix3,Mesh: Mesh$2,MultiplyBlending,NormalBlending: NormalBlending$1,SkinnedMesh,SubtractiveBlending,Vector2: Vector2$1} = await importShared('three');
+const {AdditiveBlending: AdditiveBlending$2,BackSide: BackSide$2,BufferGeometry: BufferGeometry$3,Color: Color$4,DoubleSide: DoubleSide$1,FrontSide,InstancedMesh,Material,Matrix3,Mesh: Mesh$2,MultiplyBlending: MultiplyBlending$1,NormalBlending: NormalBlending$2,SkinnedMesh,SubtractiveBlending: SubtractiveBlending$1,Vector2: Vector2$1} = await importShared('three');
 const opacityBindings = new WeakMap();
 /** Three r185 uses a vec4 varying even for RGB color attributes. */
 function prepareMToonVertexColorShader(material) {
@@ -18251,7 +18251,7 @@ function createMToonMaterial(properties, textures = {}, doubleSided = properties
         depthWrite,
         alphaTest: properties.alphaMode === "MASK" ? properties.alphaCutoff : 0,
         alphaToCoverage: properties.alphaToCoverage ?? false,
-        blending: { normal: NormalBlending$1, additive: AdditiveBlending$1, multiply: MultiplyBlending, subtractive: SubtractiveBlending }[properties.blending ?? "normal"],
+        blending: { normal: NormalBlending$2, additive: AdditiveBlending$2, multiply: MultiplyBlending$1, subtractive: SubtractiveBlending$1 }[properties.blending ?? "normal"],
         side: doubleSided ? DoubleSide$1 : FrontSide,
         ...(textures.baseColorMap ? { map: textures.baseColorMap } : {}),
         ...(textures.normalMap ? { normalMap: textures.normalMap } : {}),
@@ -21145,7 +21145,7 @@ function isRecord$1(value) {
     return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-const {AmbientLight: AmbientLight$1,BackSide: BackSide$1,BoxGeometry: BoxGeometry$1,BufferGeometry: BufferGeometry$1,ClampToEdgeWrapping,Color: Color$3,ConeGeometry,CylinderGeometry,DirectionalLight,DoubleSide,EquirectangularReflectionMapping: EquirectangularReflectionMapping$1,Float32BufferAttribute,Group: Group$1,HemisphereLight,LoadingManager,Mesh: Mesh$1,MeshBasicMaterial,MeshStandardMaterial,MirroredRepeatWrapping,NoColorSpace,PlaneGeometry,PointLight,RectAreaLight,RepeatWrapping,SphereGeometry: SphereGeometry$1,SpotLight,ShaderMaterial: ShaderMaterial$1,SRGBColorSpace: SRGBColorSpace$3,Texture,TextureLoader} = await importShared('three');
+const {AdditiveBlending: AdditiveBlending$1,AmbientLight: AmbientLight$1,BackSide: BackSide$1,BoxGeometry: BoxGeometry$1,BufferGeometry: BufferGeometry$1,ClampToEdgeWrapping,Color: Color$3,ConeGeometry,CylinderGeometry,DirectionalLight,DoubleSide,EquirectangularReflectionMapping: EquirectangularReflectionMapping$1,Float32BufferAttribute,Group: Group$1,HemisphereLight,LoadingManager,Mesh: Mesh$1,MeshBasicMaterial,MeshStandardMaterial,MirroredRepeatWrapping,MultiplyBlending,NoColorSpace,NormalBlending: NormalBlending$1,PlaneGeometry,PointLight,RectAreaLight,RepeatWrapping,SphereGeometry: SphereGeometry$1,SpotLight,ShaderMaterial: ShaderMaterial$1,SRGBColorSpace: SRGBColorSpace$3,SubtractiveBlending,Texture,TextureLoader} = await importShared('three');
 const DEFAULT_KTX2_TRANSCODER_PATH = "https://cdn.jsdelivr.net/gh/pmndrs/drei-assets@master/basis/";
 const DEFAULT_DRACO_DECODER_PATH = "https://www.gstatic.com/draco/versioned/decoders/1.5.7/";
 class XriftThreeLoader {
@@ -21419,11 +21419,19 @@ class XriftThreeLoader {
       const pbr = asRecord$1(properties.pbrMetallicRoughness);
       const baseColor = asNumberArray(pbr?.baseColorFactor, 4) ?? [1, 1, 1, 1];
       const [red = 1, green = 1, blue = 1, alpha = 1] = baseColor;
+      const alphaMode = properties.alphaMode === "MASK" || properties.alphaMode === "BLEND" ? properties.alphaMode : "OPAQUE";
+      const blendMode = properties.blending === "additive" || properties.blending === "multiply" || properties.blending === "subtractive" ? properties.blending : "normal";
+      const blending = blendMode === "additive" ? AdditiveBlending$1 : blendMode === "multiply" ? MultiplyBlending : blendMode === "subtractive" ? SubtractiveBlending : NormalBlending$1;
+      const transparent = alphaMode === "BLEND" || blendMode !== "normal";
+      const depthWrite = properties.depthWrite === "on" ? true : properties.depthWrite === "off" ? false : !transparent;
       const commonParameters = {
         color: new Color$3(red, green, blue),
-        opacity: alpha,
-        transparent: properties.alphaMode === "BLEND" || alpha < 1,
-        alphaTest: properties.alphaMode === "MASK" && typeof properties.alphaCutoff === "number" ? properties.alphaCutoff : 0,
+        opacity: alphaMode === "OPAQUE" && blendMode === "normal" ? 1 : alpha,
+        transparent,
+        depthWrite,
+        blending,
+        alphaTest: alphaMode === "MASK" && typeof properties.alphaCutoff === "number" ? properties.alphaCutoff : 0,
+        alphaToCoverage: properties.alphaToCoverage === true,
         ...properties.doubleSided === true ? { side: DoubleSide } : {}
       };
       const material = asRecord$1(properties.extensions)?.KHR_materials_unlit !== void 0 ? new MeshBasicMaterial(commonParameters) : new MeshStandardMaterial({
@@ -21432,13 +21440,15 @@ class XriftThreeLoader {
         roughness: typeof pbr?.roughnessFactor === "number" ? pbr.roughnessFactor : 1
       });
       const baseColorTexture = asRecord$1(pbr?.baseColorTexture);
-      const resolveTexture = (textureInfo) => {
+      const resolveTexture = (textureInfo, colorSpace = "linear") => {
         const textureId = textureInfo?.textureAssetId;
         if (typeof textureId !== "string" || !textureInfo)
           return null;
         const sourceTexture = textures.get(textureId);
         const resolved = sourceTexture ? configureMaterialTexture(sourceTexture, textureInfo) : null;
-        if (!resolved) {
+        if (resolved) {
+          resolved.colorSpace = colorSpace === "srgb" ? SRGBColorSpace$3 : NoColorSpace;
+        } else {
           diagnostics.push({
             severity: "warning",
             code: "texture-not-loaded",
@@ -21448,30 +21458,41 @@ class XriftThreeLoader {
         }
         return resolved;
       };
-      material.map = resolveTexture(baseColorTexture);
+      material.map = resolveTexture(baseColorTexture, "srgb");
+      const opacityTexture = asRecord$1(properties.opacityTexture);
+      const alphaMap = resolveTexture(opacityTexture, "linear");
+      if (alphaMap) {
+        material.alphaMap = alphaMap;
+        const opacityChannel = properties.opacityChannel === "r" || properties.opacityChannel === "g" || properties.opacityChannel === "b" || properties.opacityChannel === "a" ? properties.opacityChannel : "a";
+        if (opacityChannel !== "g") {
+          material.onBeforeCompile = (shader) => {
+            shader.fragmentShader = shader.fragmentShader.replace("#include <alphamap_fragment>", `#ifdef USE_ALPHAMAP
+ diffuseColor.a *= texture2D( alphaMap, vAlphaMapUv ).${opacityChannel};
+#endif`);
+          };
+          material.customProgramCacheKey = () => `xrift-opacity-${opacityChannel}`;
+        }
+      }
       if (material instanceof MeshBasicMaterial) {
-        material.opacity = properties.alphaMode === "OPAQUE" ? 1 : alpha;
-        material.transparent = properties.alphaMode === "BLEND";
-        material.depthWrite = properties.alphaMode !== "BLEND";
         material.name = asset.name;
         materials.set(asset.id, material);
         continue;
       }
       const metallicRoughnessTexture = asRecord$1(pbr?.metallicRoughnessTexture);
-      const resolvedMetallicRoughness = resolveTexture(metallicRoughnessTexture);
+      const resolvedMetallicRoughness = resolveTexture(metallicRoughnessTexture, "linear");
       material.metalnessMap = resolvedMetallicRoughness;
       material.roughnessMap = resolvedMetallicRoughness;
       const normalTexture = asRecord$1(properties.normalTexture);
-      material.normalMap = resolveTexture(normalTexture);
+      material.normalMap = resolveTexture(normalTexture, "linear");
       if (typeof normalTexture?.scale === "number") {
         material.normalScale.set(normalTexture.scale, normalTexture.scale);
       }
       const occlusionTexture = asRecord$1(properties.occlusionTexture);
-      material.aoMap = resolveTexture(occlusionTexture);
+      material.aoMap = resolveTexture(occlusionTexture, "linear");
       if (typeof occlusionTexture?.strength === "number") {
         material.aoMapIntensity = occlusionTexture.strength;
       }
-      material.emissiveMap = resolveTexture(asRecord$1(properties.emissiveTexture));
+      material.emissiveMap = resolveTexture(asRecord$1(properties.emissiveTexture), "srgb");
       const emissive = asNumberArray(properties.emissiveFactor, 3);
       if (emissive) {
         const [red2 = 0, green2 = 0, blue2 = 0] = emissive;
@@ -21902,6 +21923,8 @@ function runtimeAuthoredSurfaceMaterial(component, input) {
     return source;
   const material = source.clone();
   material.color.set(asset.properties.color);
+  material.onBeforeCompile = source.onBeforeCompile;
+  material.customProgramCacheKey = source.customProgramCacheKey;
   return material;
 }
 function configureMaterialTexture(source, textureInfo) {

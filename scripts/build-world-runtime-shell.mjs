@@ -203,6 +203,7 @@ async function main() {
       force: true,
     });
     await fs.rm(path.join(projectDir, "src", "constants.ts"), { force: true });
+    await fs.rm(path.join(projectDir, "src", "dev.tsx"), { force: true });
     await fs.rm(path.join(projectDir, "public", "tokyo-station.jpg"), { force: true });
     await removeDtsPlugin(path.join(projectDir, "vite.config.ts"));
     // Use the same pinned upstream code as Classic publication. This changes

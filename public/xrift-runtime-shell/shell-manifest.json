@@ -1,5 +1,5 @@
 {
-  "version": "969976aa1acc",
+  "version": "3dbe9479bf9b",
   "runtimeContract": "2026-12-01-mesh-collider-registration-v1",
   "cliVersion": "0.26.0",
   "worldComponentsVersion": "0.74.0",
@@ -10,8 +10,8 @@
   ],
   "files": [
     "GLTFLoader-DYixZ5En.js",
-    "__federation_expose_Item-BXrWAd1v.js",
-    "__federation_expose_World-hQF_JFRB.js",
+    "__federation_expose_Item-CDplvo41.js",
+    "__federation_expose_World-C5E3DrIP.js",
     "__federation_fn_import-DoFQjxz0.js",
     "__federation_shared_three/addons/loaders/DRACOLoader.js-QdchcLj6.js",
     "__federation_shared_three/addons/loaders/KTX2Loader.js-dV-64M-I.js",
@@ -22,7 +22,7 @@
     "draco_decoder-fzg4nYZr.js",
     "draco_wasm_wrapper-DxJM36Ib.js",
     "draco_wasm_wrapper-fZCQGLGb.js",
-    "index-DpoDLuDw.js",
+    "index-Fg5nJ148.js",
     "material-extension-DmVo13iB.js",
     "preload-helper-Dea3Szod.js",
     "rapier-BEkZi1Ii.js",
@@ -34,13 +34,13 @@
     "GLTFLoader-DYixZ5En.js": [
       "__federation_fn_import-DoFQjxz0.js"
     ],
-    "__federation_expose_Item-BXrWAd1v.js": [
+    "__federation_expose_Item-CDplvo41.js": [
       "__federation_fn_import-DoFQjxz0.js",
-      "index-DpoDLuDw.js"
+      "index-Fg5nJ148.js"
     ],
-    "__federation_expose_World-hQF_JFRB.js": [
+    "__federation_expose_World-C5E3DrIP.js": [
       "__federation_fn_import-DoFQjxz0.js",
-      "index-DpoDLuDw.js"
+      "index-Fg5nJ148.js"
     ],
     "__federation_fn_import-DoFQjxz0.js": [],
     "__federation_shared_three/addons/loaders/DRACOLoader.js-QdchcLj6.js": [
@@ -53,7 +53,7 @@
     "draco_decoder-fzg4nYZr.js": [],
     "draco_wasm_wrapper-DxJM36Ib.js": [],
     "draco_wasm_wrapper-fZCQGLGb.js": [],
-    "index-DpoDLuDw.js": [
+    "index-Fg5nJ148.js": [
       "GLTFLoader-DYixZ5En.js",
       "__federation_fn_import-DoFQjxz0.js",
       "__federation_shared_three/addons/loaders/DRACOLoader.js-QdchcLj6.js",
