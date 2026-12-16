@@ -2883,7 +2883,7 @@ const LuminosityHighPassShader = {
 
 };
 
-const {AdditiveBlending: AdditiveBlending$2,Color: Color$6,HalfFloatType: HalfFloatType$4,MeshBasicMaterial: MeshBasicMaterial$3,ShaderMaterial: ShaderMaterial$4,UniformsUtils: UniformsUtils$2,Vector2: Vector2$5,Vector3: Vector3$4,WebGLRenderTarget: WebGLRenderTarget$2} = await importShared('three');
+const {AdditiveBlending: AdditiveBlending$3,Color: Color$6,HalfFloatType: HalfFloatType$4,MeshBasicMaterial: MeshBasicMaterial$3,ShaderMaterial: ShaderMaterial$4,UniformsUtils: UniformsUtils$2,Vector2: Vector2$5,Vector3: Vector3$4,WebGLRenderTarget: WebGLRenderTarget$2} = await importShared('three');
 
 /**
  * This pass is inspired by the bloom pass of Unreal Engine. It creates a
@@ -3060,7 +3060,7 @@ class UnrealBloomPass extends Pass {
 			vertexShader: CopyShader.vertexShader,
 			fragmentShader: CopyShader.fragmentShader,
 			premultipliedAlpha: true,
-			blending: AdditiveBlending$2,
+			blending: AdditiveBlending$3,
 			depthTest: false,
 			depthWrite: false,
 			transparent: true
@@ -3613,7 +3613,7 @@ const MAX_EXTRUDE_PROFILE_POINTS = 128;
 const MAX_EXTRUDE_LOCAL_COORDINATE = 1000;
 const MIN_EXTRUDE_DEPTH = 0.0001;
 const MAX_EXTRUDE_DEPTH = 1000;
-const EPSILON = 1e-9;
+const EPSILON$1 = 1e-9;
 /** Returns an actionable error before triangulation allocates any geometry. */
 function validateXriftExtrudeProfile(value) {
     if (typeof value !== "object" || value === null || Array.isArray(value)) {
@@ -3644,7 +3644,7 @@ function validateXriftExtrudeProfile(value) {
         area += (a[0] - points[0][0]) * (b[1] - points[0][1]) - (b[0] - points[0][0]) * (a[1] - points[0][1]);
         for (let j = i + 1; j < points.length; j += 1) {
             const c = points[j];
-            if (Math.abs(a[0] - c[0]) <= EPSILON && Math.abs(a[1] - c[1]) <= EPSILON) {
+            if (Math.abs(a[0] - c[0]) <= EPSILON$1 && Math.abs(a[1] - c[1]) <= EPSILON$1) {
                 return `Extrude points[${i}] and points[${j}] repeat a vertex; closure is implicit`;
             }
             const d = points[(j + 1) % points.length];
@@ -3655,11 +3655,11 @@ function validateXriftExtrudeProfile(value) {
         }
         // Adjacent collinear edges may continue straight, but cannot double back.
         const c = points[(i + 2) % points.length];
-        if (Math.abs(cross(a, b, c)) <= EPSILON && (b[0] - a[0]) * (c[0] - b[0]) + (b[1] - a[1]) * (c[1] - b[1]) < 0) {
+        if (Math.abs(cross(a, b, c)) <= EPSILON$1 && (b[0] - a[0]) * (c[0] - b[0]) + (b[1] - a[1]) * (c[1] - b[1]) < 0) {
             return `Extrude edges at points[${(i + 1) % points.length}] overlap`;
         }
     }
-    return Math.abs(area) <= EPSILON ? "Extrude profile must enclose a nonzero area" : null;
+    return Math.abs(area) <= EPSILON$1 ? "Extrude profile must enclose a nonzero area" : null;
 }
 function isXriftExtrudeProfile(value) {
     return validateXriftExtrudeProfile(value) === null;
@@ -3668,11 +3668,11 @@ function cross(a, b, c) {
     return (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
 }
 function onSegment(a, b, p) {
-    return Math.abs(cross(a, b, p)) <= EPSILON && p[0] >= Math.min(a[0], b[0]) - EPSILON && p[0] <= Math.max(a[0], b[0]) + EPSILON && p[1] >= Math.min(a[1], b[1]) - EPSILON && p[1] <= Math.max(a[1], b[1]) + EPSILON;
+    return Math.abs(cross(a, b, p)) <= EPSILON$1 && p[0] >= Math.min(a[0], b[0]) - EPSILON$1 && p[0] <= Math.max(a[0], b[0]) + EPSILON$1 && p[1] >= Math.min(a[1], b[1]) - EPSILON$1 && p[1] <= Math.max(a[1], b[1]) + EPSILON$1;
 }
 function segmentsMeet(a, b, c, d) {
     const ac = cross(a, b, c), ad = cross(a, b, d), ca = cross(c, d, a), cb = cross(c, d, b);
-    return (((ac > EPSILON && ad < -EPSILON) || (ac < -EPSILON && ad > EPSILON)) && ((ca > EPSILON && cb < -EPSILON) || (ca < -EPSILON && cb > EPSILON))) || onSegment(a, b, c) || onSegment(a, b, d) || onSegment(c, d, a) || onSegment(c, d, b);
+    return (((ac > EPSILON$1 && ad < -EPSILON$1) || (ac < -EPSILON$1 && ad > EPSILON$1)) && ((ca > EPSILON$1 && cb < -EPSILON$1) || (ca < -EPSILON$1 && cb > EPSILON$1))) || onSegment(a, b, c) || onSegment(a, b, d) || onSegment(c, d, a) || onSegment(c, d, b);
 }
 
 const {ExtrudeGeometry,Shape: Shape$1,Vector2: Vector2$3} = await importShared('three');
@@ -3683,6 +3683,156 @@ function createXriftExtrudeGeometry(profile) {
         throw new Error(error);
     const shape = new Shape$1(profile.points.map(([x, y]) => new Vector2$3(x, y)));
     return new ExtrudeGeometry(shape, { depth: profile.depth, steps: 1, bevelEnabled: false, curveSegments: 1 });
+}
+
+const XRIFT_CYLINDER_RADIUS_MIN = 0;
+const XRIFT_CYLINDER_RADIUS_MAX = 1000;
+const XRIFT_CYLINDER_HEIGHT_MIN = 0.001;
+const XRIFT_CYLINDER_HEIGHT_MAX = 1000;
+const XRIFT_CYLINDER_RADIAL_SEGMENTS_MIN = 3;
+const XRIFT_CYLINDER_RADIAL_SEGMENTS_MAX = 256;
+const XRIFT_CYLINDER_HEIGHT_SEGMENTS_MIN = 1;
+const XRIFT_CYLINDER_HEIGHT_SEGMENTS_MAX = 128;
+const XRIFT_CYLINDER_THETA_LENGTH_MIN = 1e-3;
+const XRIFT_CYLINDER_THETA_LENGTH_MAX = Math.PI * 2;
+const DEFAULT_XRIFT_CYLINDER_GEOMETRY = {
+    radiusTop: 0.5,
+    radiusBottom: 0.5,
+    height: 1,
+    radialSegments: 32,
+    heightSegments: 1,
+    openEnded: false,
+    thetaStart: 0,
+    thetaLength: Math.PI * 2,
+};
+const EPSILON = 1e-6;
+function validateXriftCylinderGeometryOptions(value) {
+    if (typeof value !== "object" || value === null || Array.isArray(value)) {
+        return "Cylinderの形状設定はオブジェクトで指定してください";
+    }
+    const candidate = value;
+    const radiusTop = candidate.radiusTop === undefined
+        ? DEFAULT_XRIFT_CYLINDER_GEOMETRY.radiusTop
+        : candidate.radiusTop;
+    const radiusBottom = candidate.radiusBottom === undefined
+        ? DEFAULT_XRIFT_CYLINDER_GEOMETRY.radiusBottom
+        : candidate.radiusBottom;
+    if (typeof radiusTop !== "number" ||
+        !Number.isFinite(radiusTop) ||
+        radiusTop < XRIFT_CYLINDER_RADIUS_MIN ||
+        radiusTop > XRIFT_CYLINDER_RADIUS_MAX) {
+        return `radiusTopは${XRIFT_CYLINDER_RADIUS_MIN}以上${XRIFT_CYLINDER_RADIUS_MAX}以下の数値で指定してください`;
+    }
+    if (typeof radiusBottom !== "number" ||
+        !Number.isFinite(radiusBottom) ||
+        radiusBottom < XRIFT_CYLINDER_RADIUS_MIN ||
+        radiusBottom > XRIFT_CYLINDER_RADIUS_MAX) {
+        return `radiusBottomは${XRIFT_CYLINDER_RADIUS_MIN}以上${XRIFT_CYLINDER_RADIUS_MAX}以下の数値で指定してください`;
+    }
+    if (radiusTop <= 0 && radiusBottom <= 0) {
+        return "radiusTopとradiusBottomのどちらかは0より大きい値にしてください";
+    }
+    if (candidate.height !== undefined) {
+        if (typeof candidate.height !== "number" ||
+            !Number.isFinite(candidate.height) ||
+            candidate.height < XRIFT_CYLINDER_HEIGHT_MIN ||
+            candidate.height > XRIFT_CYLINDER_HEIGHT_MAX) {
+            return `heightは${XRIFT_CYLINDER_HEIGHT_MIN}以上${XRIFT_CYLINDER_HEIGHT_MAX}以下の数値で指定してください`;
+        }
+    }
+    if (candidate.radialSegments !== undefined) {
+        if (typeof candidate.radialSegments !== "number" ||
+            !Number.isInteger(candidate.radialSegments) ||
+            candidate.radialSegments < XRIFT_CYLINDER_RADIAL_SEGMENTS_MIN ||
+            candidate.radialSegments > XRIFT_CYLINDER_RADIAL_SEGMENTS_MAX) {
+            return `radialSegmentsは${XRIFT_CYLINDER_RADIAL_SEGMENTS_MIN}以上${XRIFT_CYLINDER_RADIAL_SEGMENTS_MAX}以下の整数で指定してください`;
+        }
+    }
+    if (candidate.heightSegments !== undefined) {
+        if (typeof candidate.heightSegments !== "number" ||
+            !Number.isInteger(candidate.heightSegments) ||
+            candidate.heightSegments < XRIFT_CYLINDER_HEIGHT_SEGMENTS_MIN ||
+            candidate.heightSegments > XRIFT_CYLINDER_HEIGHT_SEGMENTS_MAX) {
+            return `heightSegmentsは${XRIFT_CYLINDER_HEIGHT_SEGMENTS_MIN}以上${XRIFT_CYLINDER_HEIGHT_SEGMENTS_MAX}以下の整数で指定してください`;
+        }
+    }
+    if (candidate.openEnded !== undefined && typeof candidate.openEnded !== "boolean") {
+        return "openEndedは真偽値で指定してください";
+    }
+    if (candidate.thetaStart !== undefined) {
+        if (typeof candidate.thetaStart !== "number" || !Number.isFinite(candidate.thetaStart)) {
+            return "thetaStartは有限な数値で指定してください";
+        }
+    }
+    if (candidate.thetaLength !== undefined) {
+        if (typeof candidate.thetaLength !== "number" ||
+            !Number.isFinite(candidate.thetaLength) ||
+            candidate.thetaLength < XRIFT_CYLINDER_THETA_LENGTH_MIN ||
+            candidate.thetaLength > XRIFT_CYLINDER_THETA_LENGTH_MAX + EPSILON) {
+            return "thetaLengthは0より大きく2π以下の数値で指定してください";
+        }
+    }
+    return null;
+}
+function isXriftCylinderGeometryOptions(value) {
+    return validateXriftCylinderGeometryOptions(value) === null;
+}
+function resolveXriftCylinderGeometryOptions(options) {
+    if (!options)
+        return { ...DEFAULT_XRIFT_CYLINDER_GEOMETRY };
+    const radiusTop = typeof options.radiusTop === "number" && Number.isFinite(options.radiusTop)
+        ? Math.min(Math.max(options.radiusTop, XRIFT_CYLINDER_RADIUS_MIN), XRIFT_CYLINDER_RADIUS_MAX)
+        : DEFAULT_XRIFT_CYLINDER_GEOMETRY.radiusTop;
+    const radiusBottom = typeof options.radiusBottom === "number" && Number.isFinite(options.radiusBottom)
+        ? Math.min(Math.max(options.radiusBottom, XRIFT_CYLINDER_RADIUS_MIN), XRIFT_CYLINDER_RADIUS_MAX)
+        : DEFAULT_XRIFT_CYLINDER_GEOMETRY.radiusBottom;
+    const safeRadiusTop = radiusTop <= 0 && radiusBottom <= 0
+        ? DEFAULT_XRIFT_CYLINDER_GEOMETRY.radiusTop
+        : radiusTop;
+    const safeRadiusBottom = radiusTop <= 0 && radiusBottom <= 0
+        ? DEFAULT_XRIFT_CYLINDER_GEOMETRY.radiusBottom
+        : radiusBottom;
+    const height = typeof options.height === "number" && Number.isFinite(options.height)
+        ? Math.min(Math.max(options.height, XRIFT_CYLINDER_HEIGHT_MIN), XRIFT_CYLINDER_HEIGHT_MAX)
+        : DEFAULT_XRIFT_CYLINDER_GEOMETRY.height;
+    const radialSegments = typeof options.radialSegments === "number" && Number.isFinite(options.radialSegments)
+        ? Math.min(Math.max(Math.round(options.radialSegments), XRIFT_CYLINDER_RADIAL_SEGMENTS_MIN), XRIFT_CYLINDER_RADIAL_SEGMENTS_MAX)
+        : DEFAULT_XRIFT_CYLINDER_GEOMETRY.radialSegments;
+    const heightSegments = typeof options.heightSegments === "number" && Number.isFinite(options.heightSegments)
+        ? Math.min(Math.max(Math.round(options.heightSegments), XRIFT_CYLINDER_HEIGHT_SEGMENTS_MIN), XRIFT_CYLINDER_HEIGHT_SEGMENTS_MAX)
+        : DEFAULT_XRIFT_CYLINDER_GEOMETRY.heightSegments;
+    const openEnded = typeof options.openEnded === "boolean"
+        ? options.openEnded
+        : DEFAULT_XRIFT_CYLINDER_GEOMETRY.openEnded;
+    const thetaStart = typeof options.thetaStart === "number" && Number.isFinite(options.thetaStart)
+        ? options.thetaStart
+        : DEFAULT_XRIFT_CYLINDER_GEOMETRY.thetaStart;
+    const thetaLength = typeof options.thetaLength === "number" && Number.isFinite(options.thetaLength)
+        ? Math.min(Math.max(options.thetaLength, XRIFT_CYLINDER_THETA_LENGTH_MIN), XRIFT_CYLINDER_THETA_LENGTH_MAX)
+        : DEFAULT_XRIFT_CYLINDER_GEOMETRY.thetaLength;
+    return {
+        radiusTop: safeRadiusTop,
+        radiusBottom: safeRadiusBottom,
+        height,
+        radialSegments,
+        heightSegments,
+        openEnded,
+        thetaStart,
+        thetaLength,
+    };
+}
+function resolveXriftCylinderGeometryArgs(options) {
+    const resolved = resolveXriftCylinderGeometryOptions(options);
+    return [
+        resolved.radiusTop,
+        resolved.radiusBottom,
+        resolved.height,
+        resolved.radialSegments,
+        resolved.heightSegments,
+        resolved.openEnded,
+        resolved.thetaStart,
+        resolved.thetaLength,
+    ];
 }
 
 const {BufferGeometry: BufferGeometry$3,FileLoader: FileLoader$1,Float32BufferAttribute: Float32BufferAttribute$1,Group: Group$4,LineBasicMaterial,LineSegments,Loader: Loader$1,Material: Material$1,Mesh: Mesh$6,MeshPhongMaterial,Points,PointsMaterial,Vector3: Vector3$3,Color: Color$5,SRGBColorSpace: SRGBColorSpace$3} = await importShared('three');
@@ -12700,12 +12850,12 @@ function resolveClassicShaderTimeUniforms(shader) {
     return specs;
 }
 
-const {AdditiveBlending: AdditiveBlending$1,BackSide: BackSide$3,ClampToEdgeWrapping: ClampToEdgeWrapping$2,Color: Color$3,CubeTexture,Data3DTexture,DoubleSide: DoubleSide$2,FloatType: FloatType$1,FrontSide: FrontSide$1,HalfFloatType: HalfFloatType$1,LinearFilter: LinearFilter$1,LinearMipmapLinearFilter,Matrix3: Matrix3$1,Matrix4: Matrix4$1,MultiplyBlending: MultiplyBlending$1,NearestFilter,NearestMipmapLinearFilter,NoColorSpace: NoColorSpace$2,NormalBlending: NormalBlending$1,RGBAFormat,RepeatWrapping: RepeatWrapping$1,SRGBColorSpace: SRGBColorSpace$2,ShaderMaterial: ShaderMaterial$2,SubtractiveBlending: SubtractiveBlending$1,UVMapping,UniformsLib,UniformsUtils,UnsignedByteType,Vector2: Vector2$2,Vector3: Vector3$1,Vector4: Vector4$1} = await importShared('three');
+const {AdditiveBlending: AdditiveBlending$2,BackSide: BackSide$3,ClampToEdgeWrapping: ClampToEdgeWrapping$2,Color: Color$3,CubeTexture,Data3DTexture,DoubleSide: DoubleSide$2,FloatType: FloatType$1,FrontSide: FrontSide$1,HalfFloatType: HalfFloatType$1,LinearFilter: LinearFilter$1,LinearMipmapLinearFilter,Matrix3: Matrix3$1,Matrix4: Matrix4$1,MultiplyBlending: MultiplyBlending$2,NearestFilter,NearestMipmapLinearFilter,NoColorSpace: NoColorSpace$2,NormalBlending: NormalBlending$2,RGBAFormat,RepeatWrapping: RepeatWrapping$1,SRGBColorSpace: SRGBColorSpace$2,ShaderMaterial: ShaderMaterial$2,SubtractiveBlending: SubtractiveBlending$2,UVMapping,UniformsLib,UniformsUtils,UnsignedByteType,Vector2: Vector2$2,Vector3: Vector3$1,Vector4: Vector4$1} = await importShared('three');
 const CLASSIC_SHADER_BLENDING = {
-    normal: NormalBlending$1,
-    additive: AdditiveBlending$1,
-    multiply: MultiplyBlending$1,
-    subtractive: SubtractiveBlending$1,
+    normal: NormalBlending$2,
+    additive: AdditiveBlending$2,
+    multiply: MultiplyBlending$2,
+    subtractive: SubtractiveBlending$2,
 };
 const TIME_UNIFORMS_USER_DATA_KEY = "xriftTimeUniforms";
 const FRUSTUM_CULLING_USER_DATA_KEY = "xriftClassicShaderFrustumCulled";
@@ -12741,7 +12891,7 @@ function createClassicShaderMaterial(shader, options = {}) {
                 : FrontSide$1,
         transparent: variant?.transparent ?? false,
         depthWrite: variant?.depthWrite ?? true,
-        blending: CLASSIC_SHADER_BLENDING[blending] ?? NormalBlending$1,
+        blending: CLASSIC_SHADER_BLENDING[blending] ?? NormalBlending$2,
         // three.js draws multiply and subtractive only with premultiplied colour:
         // without it the renderer reports an error and leaves the previous blend
         // function in place. The two modes read the colour as it is written, so
@@ -13354,7 +13504,7 @@ const MTOON_DEFAULTS = Object.freeze({
     uvAnimationRotationSpeedFactor: 0,
 });
 
-const {AdditiveBlending,BackSide: BackSide$2,BufferGeometry: BufferGeometry$2,Color: Color$2,DoubleSide: DoubleSide$1,FrontSide,InstancedMesh,Material,Matrix3,Mesh: Mesh$2,MultiplyBlending,NormalBlending,SkinnedMesh,SubtractiveBlending,Vector2: Vector2$1} = await importShared('three');
+const {AdditiveBlending: AdditiveBlending$1,BackSide: BackSide$2,BufferGeometry: BufferGeometry$2,Color: Color$2,DoubleSide: DoubleSide$1,FrontSide,InstancedMesh,Material,Matrix3,Mesh: Mesh$2,MultiplyBlending: MultiplyBlending$1,NormalBlending: NormalBlending$1,SkinnedMesh,SubtractiveBlending: SubtractiveBlending$1,Vector2: Vector2$1} = await importShared('three');
 const opacityBindings = new WeakMap();
 /** Three r185 uses a vec4 varying even for RGB color attributes. */
 function prepareMToonVertexColorShader(material) {
@@ -13451,7 +13601,7 @@ function createMToonMaterial(properties, textures = {}, doubleSided = properties
         depthWrite,
         alphaTest: properties.alphaMode === "MASK" ? properties.alphaCutoff : 0,
         alphaToCoverage: properties.alphaToCoverage ?? false,
-        blending: { normal: NormalBlending, additive: AdditiveBlending, multiply: MultiplyBlending, subtractive: SubtractiveBlending }[properties.blending ?? "normal"],
+        blending: { normal: NormalBlending$1, additive: AdditiveBlending$1, multiply: MultiplyBlending$1, subtractive: SubtractiveBlending$1 }[properties.blending ?? "normal"],
         side: doubleSided ? DoubleSide$1 : FrontSide,
         ...(textures.baseColorMap ? { map: textures.baseColorMap } : {}),
         ...(textures.normalMap ? { normalMap: textures.normalMap } : {}),
@@ -14445,7 +14595,9 @@ function isRuntimeGeometry(value) {
     if (!isRecord$1(value) || typeof value.kind !== "string")
         return false;
     if (value.kind === "primitive") {
-        return ["box", "sphere", "cylinder", "cone", "plane"].includes(value.primitive);
+        return (["box", "sphere", "cylinder", "cone", "plane"].includes(value.primitive) &&
+            (value.cylinder === undefined ||
+                isXriftCylinderGeometryOptions(value.cylinder)));
     }
     if (value.kind === "model")
         return typeof value.assetId === "string";
@@ -14524,7 +14676,7 @@ function isRecord$1(value) {
     return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-const {AmbientLight: AmbientLight$1,BackSide: BackSide$1,BoxGeometry: BoxGeometry$1,BufferGeometry,ClampToEdgeWrapping,Color: Color$1,ConeGeometry,CylinderGeometry,DirectionalLight,DoubleSide,EquirectangularReflectionMapping: EquirectangularReflectionMapping$1,Float32BufferAttribute,Group: Group$1,HemisphereLight,LoadingManager,Mesh: Mesh$1,MeshBasicMaterial,MeshStandardMaterial,MirroredRepeatWrapping,NoColorSpace,PlaneGeometry,PointLight,RectAreaLight,RepeatWrapping,SphereGeometry: SphereGeometry$1,SpotLight,ShaderMaterial: ShaderMaterial$1,SRGBColorSpace: SRGBColorSpace$1,Texture,TextureLoader} = await importShared('three');
+const {AdditiveBlending,AmbientLight: AmbientLight$1,BackSide: BackSide$1,BoxGeometry: BoxGeometry$1,BufferGeometry,ClampToEdgeWrapping,Color: Color$1,ConeGeometry,CylinderGeometry,DirectionalLight,DoubleSide,EquirectangularReflectionMapping: EquirectangularReflectionMapping$1,Float32BufferAttribute,Group: Group$1,HemisphereLight,LoadingManager,Mesh: Mesh$1,MeshBasicMaterial,MeshStandardMaterial,MirroredRepeatWrapping,MultiplyBlending,NoColorSpace,NormalBlending,PlaneGeometry,PointLight,RectAreaLight,RepeatWrapping,SphereGeometry: SphereGeometry$1,SpotLight,ShaderMaterial: ShaderMaterial$1,SRGBColorSpace: SRGBColorSpace$1,SubtractiveBlending,Texture,TextureLoader} = await importShared('three');
 const DEFAULT_KTX2_TRANSCODER_PATH = "https://cdn.jsdelivr.net/gh/pmndrs/drei-assets@master/basis/";
 const DEFAULT_DRACO_DECODER_PATH = "https://www.gstatic.com/draco/versioned/decoders/1.5.7/";
 class XriftThreeLoader {
@@ -14803,11 +14955,19 @@ class XriftThreeLoader {
       const pbr = asRecord(properties.pbrMetallicRoughness);
       const baseColor = asNumberArray(pbr?.baseColorFactor, 4) ?? [1, 1, 1, 1];
       const [red = 1, green = 1, blue = 1, alpha = 1] = baseColor;
+      const alphaMode = properties.alphaMode === "MASK" || properties.alphaMode === "BLEND" ? properties.alphaMode : "OPAQUE";
+      const blendMode = properties.blending === "additive" || properties.blending === "multiply" || properties.blending === "subtractive" ? properties.blending : "normal";
+      const blending = blendMode === "additive" ? AdditiveBlending : blendMode === "multiply" ? MultiplyBlending : blendMode === "subtractive" ? SubtractiveBlending : NormalBlending;
+      const transparent = alphaMode === "BLEND" || blendMode !== "normal";
+      const depthWrite = properties.depthWrite === "on" ? true : properties.depthWrite === "off" ? false : !transparent;
       const commonParameters = {
         color: new Color$1(red, green, blue),
-        opacity: alpha,
-        transparent: properties.alphaMode === "BLEND" || alpha < 1,
-        alphaTest: properties.alphaMode === "MASK" && typeof properties.alphaCutoff === "number" ? properties.alphaCutoff : 0,
+        opacity: alphaMode === "OPAQUE" && blendMode === "normal" ? 1 : alpha,
+        transparent,
+        depthWrite,
+        blending,
+        alphaTest: alphaMode === "MASK" && typeof properties.alphaCutoff === "number" ? properties.alphaCutoff : 0,
+        alphaToCoverage: properties.alphaToCoverage === true,
         ...properties.doubleSided === true ? { side: DoubleSide } : {}
       };
       const material = asRecord(properties.extensions)?.KHR_materials_unlit !== void 0 ? new MeshBasicMaterial(commonParameters) : new MeshStandardMaterial({
@@ -14816,13 +14976,15 @@ class XriftThreeLoader {
         roughness: typeof pbr?.roughnessFactor === "number" ? pbr.roughnessFactor : 1
       });
       const baseColorTexture = asRecord(pbr?.baseColorTexture);
-      const resolveTexture = (textureInfo) => {
+      const resolveTexture = (textureInfo, colorSpace = "linear") => {
         const textureId = textureInfo?.textureAssetId;
         if (typeof textureId !== "string" || !textureInfo)
           return null;
         const sourceTexture = textures.get(textureId);
         const resolved = sourceTexture ? configureMaterialTexture(sourceTexture, textureInfo) : null;
-        if (!resolved) {
+        if (resolved) {
+          resolved.colorSpace = colorSpace === "srgb" ? SRGBColorSpace$1 : NoColorSpace;
+        } else {
           diagnostics.push({
             severity: "warning",
             code: "texture-not-loaded",
@@ -14832,30 +14994,41 @@ class XriftThreeLoader {
         }
         return resolved;
       };
-      material.map = resolveTexture(baseColorTexture);
+      material.map = resolveTexture(baseColorTexture, "srgb");
+      const opacityTexture = asRecord(properties.opacityTexture);
+      const alphaMap = resolveTexture(opacityTexture, "linear");
+      if (alphaMap) {
+        material.alphaMap = alphaMap;
+        const opacityChannel = properties.opacityChannel === "r" || properties.opacityChannel === "g" || properties.opacityChannel === "b" || properties.opacityChannel === "a" ? properties.opacityChannel : "a";
+        if (opacityChannel !== "g") {
+          material.onBeforeCompile = (shader) => {
+            shader.fragmentShader = shader.fragmentShader.replace("#include <alphamap_fragment>", `#ifdef USE_ALPHAMAP
+ diffuseColor.a *= texture2D( alphaMap, vAlphaMapUv ).${opacityChannel};
+#endif`);
+          };
+          material.customProgramCacheKey = () => `xrift-opacity-${opacityChannel}`;
+        }
+      }
       if (material instanceof MeshBasicMaterial) {
-        material.opacity = properties.alphaMode === "OPAQUE" ? 1 : alpha;
-        material.transparent = properties.alphaMode === "BLEND";
-        material.depthWrite = properties.alphaMode !== "BLEND";
         material.name = asset.name;
         materials.set(asset.id, material);
         continue;
       }
       const metallicRoughnessTexture = asRecord(pbr?.metallicRoughnessTexture);
-      const resolvedMetallicRoughness = resolveTexture(metallicRoughnessTexture);
+      const resolvedMetallicRoughness = resolveTexture(metallicRoughnessTexture, "linear");
       material.metalnessMap = resolvedMetallicRoughness;
       material.roughnessMap = resolvedMetallicRoughness;
       const normalTexture = asRecord(properties.normalTexture);
-      material.normalMap = resolveTexture(normalTexture);
+      material.normalMap = resolveTexture(normalTexture, "linear");
       if (typeof normalTexture?.scale === "number") {
         material.normalScale.set(normalTexture.scale, normalTexture.scale);
       }
       const occlusionTexture = asRecord(properties.occlusionTexture);
-      material.aoMap = resolveTexture(occlusionTexture);
+      material.aoMap = resolveTexture(occlusionTexture, "linear");
       if (typeof occlusionTexture?.strength === "number") {
         material.aoMapIntensity = occlusionTexture.strength;
       }
-      material.emissiveMap = resolveTexture(asRecord(properties.emissiveTexture));
+      material.emissiveMap = resolveTexture(asRecord(properties.emissiveTexture), "srgb");
       const emissive = asNumberArray(properties.emissiveFactor, 3);
       if (emissive) {
         const [red2 = 0, green2 = 0, blue2 = 0] = emissive;
@@ -14871,7 +15044,7 @@ class XriftThreeLoader {
     if (component.type === "mesh") {
       if (component.geometry.kind === "primitive") {
         const material = component.geometry.primitive === "plane" ? runtimeDoubleSidedMToonMaterial(component, input) : runtimeAuthoredSurfaceMaterial(component, input);
-        const mesh = new Mesh$1(createPrimitiveGeometry(component.geometry.primitive), material ?? new MeshStandardMaterial({ color: 12568533 }));
+        const mesh = new Mesh$1(createPrimitiveGeometry(component.geometry.primitive, component.geometry.cylinder), material ?? new MeshStandardMaterial({ color: 12568533 }));
         applyClassicShaderMeshState(mesh, material);
         mesh.castShadow = component.castShadow;
         mesh.receiveShadow = component.receiveShadow;
@@ -15286,6 +15459,8 @@ function runtimeAuthoredSurfaceMaterial(component, input) {
     return source;
   const material = source.clone();
   material.color.set(asset.properties.color);
+  material.onBeforeCompile = source.onBeforeCompile;
+  material.customProgramCacheKey = source.customProgramCacheKey;
   return material;
 }
 function configureMaterialTexture(source, textureInfo) {
@@ -15354,13 +15529,14 @@ function disposeXriftLoadResult(result) {
   for (const panel of textPanels)
     panel.dispose();
 }
-function createPrimitiveGeometry(primitive) {
+function createPrimitiveGeometry(primitive, cylinder) {
   if (primitive === "box")
     return new BoxGeometry$1();
   if (primitive === "sphere")
     return new SphereGeometry$1(0.5, 32, 20);
-  if (primitive === "cylinder")
-    return new CylinderGeometry(0.5, 0.5, 1, 32);
+  if (primitive === "cylinder") {
+    return new CylinderGeometry(...resolveXriftCylinderGeometryArgs(cylinder));
+  }
   if (primitive === "cone")
     return new ConeGeometry(0.5, 1, 32);
   return new PlaneGeometry(1, 1);

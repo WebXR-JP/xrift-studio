@@ -3,7 +3,7 @@ const exportSet = /* @__PURE__ */ new Set(["Module", "__esModule", "default", "_
 let moduleMap = {
   "./Item": () => {
     dynamicLoadingCss([], false, "./Item");
-    return __federation_import("./__federation_expose_Item-KNt2Fdgl.js").then((module) => Object.keys(module).every((item) => exportSet.has(item)) ? () => module.default : () => module);
+    return __federation_import("./__federation_expose_Item-u5VA3qNr.js").then((module) => Object.keys(module).every((item) => exportSet.has(item)) ? () => module.default : () => module);
   },
   "./XriftScriptModule_xrift-script": () => {
     dynamicLoadingCss([], false, "./XriftScriptModule_xrift-script");
@@ -47,7 +47,7 @@ let moduleMap = {
   },
   "./World": () => {
     dynamicLoadingCss([], false, "./World");
-    return __federation_import("./__federation_expose_World-B0BTsKbA.js").then((module) => Object.keys(module).every((item) => exportSet.has(item)) ? () => module.default : () => module);
+    return __federation_import("./__federation_expose_World-BHTRHJrU.js").then((module) => Object.keys(module).every((item) => exportSet.has(item)) ? () => module.default : () => module);
   }
 };
 const seen = {};

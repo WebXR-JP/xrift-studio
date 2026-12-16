@@ -1,4 +1,5 @@
 import {
+  AdditiveBlending,
   AmbientLight,
   AnimationClip,
   BackSide,
@@ -21,7 +22,9 @@ import {
   MeshBasicMaterial,
   MeshStandardMaterial,
   MirroredRepeatWrapping,
+  MultiplyBlending,
   NoColorSpace,
+  NormalBlending,
   Object3D,
   PlaneGeometry,
   PointLight,
@@ -31,6 +34,7 @@ import {
   SpotLight,
   ShaderMaterial,
   SRGBColorSpace,
+  SubtractiveBlending,
   Texture,
   TextureLoader,
   WebGLRenderer,
@@ -547,14 +551,42 @@ export class XriftThreeLoader {
       const pbr = asRecord(properties.pbrMetallicRoughness);
       const baseColor = asNumberArray(pbr?.baseColorFactor, 4) ?? [1, 1, 1, 1];
       const [red = 1, green = 1, blue = 1, alpha = 1] = baseColor;
+      const alphaMode =
+        properties.alphaMode === "MASK" || properties.alphaMode === "BLEND"
+          ? properties.alphaMode
+          : "OPAQUE";
+      const blendMode =
+        properties.blending === "additive" ||
+        properties.blending === "multiply" ||
+        properties.blending === "subtractive"
+          ? properties.blending
+          : "normal";
+      const blending =
+        blendMode === "additive"
+          ? AdditiveBlending
+          : blendMode === "multiply"
+            ? MultiplyBlending
+            : blendMode === "subtractive"
+              ? SubtractiveBlending
+              : NormalBlending;
+      const transparent = alphaMode === "BLEND" || blendMode !== "normal";
+      const depthWrite =
+        properties.depthWrite === "on"
+          ? true
+          : properties.depthWrite === "off"
+            ? false
+            : !transparent;
       const commonParameters = {
         color: new Color(red, green, blue),
-        opacity: alpha,
-        transparent: properties.alphaMode === "BLEND" || alpha < 1,
+        opacity: alphaMode === "OPAQUE" && blendMode === "normal" ? 1 : alpha,
+        transparent,
+        depthWrite,
+        blending,
         alphaTest:
-          properties.alphaMode === "MASK" && typeof properties.alphaCutoff === "number"
+          alphaMode === "MASK" && typeof properties.alphaCutoff === "number"
             ? properties.alphaCutoff
             : 0,
+        alphaToCoverage: properties.alphaToCoverage === true,
         ...(properties.doubleSided === true ? { side: DoubleSide } : {}),
       };
       const material = asRecord(properties.extensions)?.KHR_materials_unlit !== undefined
@@ -565,6 +597,7 @@ export class XriftThreeLoader {
       const baseColorTexture = asRecord(pbr?.baseColorTexture);
       const resolveTexture = (
         textureInfo: Record<string, unknown> | undefined,
+        colorSpace: "srgb" | "linear" = "linear",
       ): Texture | null => {
         const textureId = textureInfo?.textureAssetId;
         if (typeof textureId !== "string" || !textureInfo) return null;
@@ -572,7 +605,9 @@ export class XriftThreeLoader {
         const resolved = sourceTexture
           ? configureMaterialTexture(sourceTexture, textureInfo)
           : null;
-        if (!resolved) {
+        if (resolved) {
+          resolved.colorSpace = colorSpace === "srgb" ? SRGBColorSpace : NoColorSpace;
+        } else {
           diagnostics.push({
             severity: "warning",
             code: "texture-not-loaded",
@@ -582,32 +617,50 @@ export class XriftThreeLoader {
         }
         return resolved;
       };
-      material.map = resolveTexture(baseColorTexture);
+      material.map = resolveTexture(baseColorTexture, "srgb");
+      const opacityTexture = asRecord(properties.opacityTexture);
+      const alphaMap = resolveTexture(opacityTexture, "linear");
+      if (alphaMap) {
+        material.alphaMap = alphaMap;
+        const opacityChannel =
+          properties.opacityChannel === "r" ||
+          properties.opacityChannel === "g" ||
+          properties.opacityChannel === "b" ||
+          properties.opacityChannel === "a"
+            ? properties.opacityChannel
+            : "a";
+        if (opacityChannel !== "g") {
+          material.onBeforeCompile = (shader) => {
+            shader.fragmentShader = shader.fragmentShader.replace(
+              "#include <alphamap_fragment>",
+              `#ifdef USE_ALPHAMAP\n diffuseColor.a *= texture2D( alphaMap, vAlphaMapUv ).${opacityChannel};\n#endif`,
+            );
+          };
+          material.customProgramCacheKey = () => `xrift-opacity-${opacityChannel}`;
+        }
+      }
       if (material instanceof MeshBasicMaterial) {
         // Preserve the authored unlit shader model. It does not consume the
         // PBR light, normal or emissive inputs below, like the Editor/JSX path.
-        material.opacity = properties.alphaMode === "OPAQUE" ? 1 : alpha;
-        material.transparent = properties.alphaMode === "BLEND";
-        material.depthWrite = properties.alphaMode !== "BLEND";
         material.name = asset.name;
         materials.set(asset.id, material);
         continue;
       }
       const metallicRoughnessTexture = asRecord(pbr?.metallicRoughnessTexture);
-      const resolvedMetallicRoughness = resolveTexture(metallicRoughnessTexture);
+      const resolvedMetallicRoughness = resolveTexture(metallicRoughnessTexture, "linear");
       material.metalnessMap = resolvedMetallicRoughness;
       material.roughnessMap = resolvedMetallicRoughness;
       const normalTexture = asRecord(properties.normalTexture);
-      material.normalMap = resolveTexture(normalTexture);
+      material.normalMap = resolveTexture(normalTexture, "linear");
       if (typeof normalTexture?.scale === "number") {
         material.normalScale.set(normalTexture.scale, normalTexture.scale);
       }
       const occlusionTexture = asRecord(properties.occlusionTexture);
-      material.aoMap = resolveTexture(occlusionTexture);
+      material.aoMap = resolveTexture(occlusionTexture, "linear");
       if (typeof occlusionTexture?.strength === "number") {
         material.aoMapIntensity = occlusionTexture.strength;
       }
-      material.emissiveMap = resolveTexture(asRecord(properties.emissiveTexture));
+      material.emissiveMap = resolveTexture(asRecord(properties.emissiveTexture), "srgb");
       const emissive = asNumberArray(properties.emissiveFactor, 3);
       if (emissive) {
         const [red = 0, green = 0, blue = 0] = emissive;
@@ -1209,6 +1262,8 @@ function runtimeAuthoredSurfaceMaterial(
   if (asset?.kind !== "material" || typeof asset.properties.color !== "string" || !(source instanceof MeshBasicMaterial || source instanceof MeshStandardMaterial)) return source;
   const material = source.clone();
   material.color.set(asset.properties.color);
+  material.onBeforeCompile = source.onBeforeCompile;
+  material.customProgramCacheKey = source.customProgramCacheKey;
   return material;
 }
 

@@ -1,5 +1,5 @@
 {
-  "version": "35b0b2fc9f9d",
+  "version": "13ff46140aa4",
   "runtimeContract": "2026-12-12-item-placement-v1",
   "cliVersion": "0.27.0",
   "worldComponentsVersion": "0.77.1",
@@ -23,8 +23,8 @@
   },
   "files": [
     "GLTFLoader-CrGugxCy.js",
-    "__federation_expose_Item-KNt2Fdgl.js",
-    "__federation_expose_World-B0BTsKbA.js",
+    "__federation_expose_Item-u5VA3qNr.js",
+    "__federation_expose_World-BHTRHJrU.js",
     "__federation_expose_XriftScriptModule_pmndrs-uikit-Dtd91D4A.js",
     "__federation_expose_XriftScriptModule_react-F_AScvWn.js",
     "__federation_expose_XriftScriptModule_react-jsx-runtime-DGOjff2C.js",
@@ -45,7 +45,7 @@
     "draco_decoder-fzg4nYZr.js",
     "draco_wasm_wrapper-DxJM36Ib.js",
     "draco_wasm_wrapper-fZCQGLGb.js",
-    "index-DmZd4oQz.js",
+    "index-8UTAkRtZ.js",
     "interactable-DgWIm5Cf.js",
     "interaction-trigger-runtime-Df5Z2B_T.js",
     "material-extension-D5hK7-pW.js",
@@ -71,14 +71,14 @@
     "GLTFLoader-CrGugxCy.js": [
       "__federation_fn_import-Cv31_kr6.js"
     ],
-    "__federation_expose_Item-KNt2Fdgl.js": [
+    "__federation_expose_Item-u5VA3qNr.js": [
       "__federation_fn_import-Cv31_kr6.js",
-      "index-DmZd4oQz.js",
+      "index-8UTAkRtZ.js",
       "xrift-world-scripts.js"
     ],
-    "__federation_expose_World-B0BTsKbA.js": [
+    "__federation_expose_World-BHTRHJrU.js": [
       "__federation_fn_import-Cv31_kr6.js",
-      "index-DmZd4oQz.js",
+      "index-8UTAkRtZ.js",
       "xrift-world-scripts.js"
     ],
     "__federation_expose_XriftScriptModule_pmndrs-uikit-Dtd91D4A.js": [
@@ -126,7 +126,7 @@
     "draco_decoder-fzg4nYZr.js": [],
     "draco_wasm_wrapper-DxJM36Ib.js": [],
     "draco_wasm_wrapper-fZCQGLGb.js": [],
-    "index-DmZd4oQz.js": [
+    "index-8UTAkRtZ.js": [
       "GLTFLoader-CrGugxCy.js",
       "__federation_fn_import-Cv31_kr6.js",
       "__federation_shared_three/addons/loaders/DRACOLoader.js-1ybSt2LY.js",
