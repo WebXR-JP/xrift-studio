@@ -1294,7 +1294,10 @@ export function PrimitiveMeshVisual({
       {extrude ? (
         <XriftExtrudeGeometry points={extrude.points} depth={extrude.depth} />
       ) : primitive ? (
-        <XriftPrimitiveGeometry primitive={primitive} />
+        <XriftPrimitiveGeometry
+          primitive={primitive}
+          cylinder={primitive === "cylinder" ? component.cylinder : undefined}
+        />
       ) : null}
       {viewportMaterialStyle === "unlit" ? (
         <meshBasicMaterial

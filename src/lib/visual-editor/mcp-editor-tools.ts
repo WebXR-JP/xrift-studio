@@ -83,6 +83,8 @@ import {
   setMeshMaterialBinding,
   updateMeshShadowSettings,
   updateMeshVisibilitySettings,
+  updateMeshCylinderSettings,
+  getMeshPrimitiveKind,
   MESH_MAX_DISTANCE_MAX,
   MESH_MAX_DISTANCE_MIN,
   updateRigidBodyComponent,
@@ -102,7 +104,9 @@ import {
   type Vec3,
   type ModelPoseState,
   type MeshVisibilityPatch,
+  type XriftCylinderGeometryOptions,
 } from "./scene-document";
+import { validateXriftCylinderGeometryOptions } from "../../../packages/xrift-studio-runtime/src/cylinder-geometry";
 import {
   entityWorldMatrix,
   getEntityWorldBounds,
@@ -5125,6 +5129,28 @@ function updateComponent(
       const modelPose = hasModelPose
         ? meshModelPoseValue(patch.modelPose)
         : undefined;
+      const hasCylinder = Object.prototype.hasOwnProperty.call(
+        patch,
+        "cylinder",
+      );
+      let cylinderPatch: XriftCylinderGeometryOptions | null | undefined;
+      if (hasCylinder) {
+        if (getMeshPrimitiveKind(mesh, context.bundle.assets) !== "cylinder") {
+          invalidArgument(
+            "patch.cylinder",
+            "CylinderプリミティブのMesh Rendererだけに指定できます",
+          );
+        }
+        if (patch.cylinder === null) {
+          cylinderPatch = null;
+        } else {
+          const error = validateXriftCylinderGeometryOptions(patch.cylinder);
+          if (error) {
+            invalidArgument("patch.cylinder", error);
+          }
+          cylinderPatch = patch.cylinder as XriftCylinderGeometryOptions;
+        }
+      }
 
       scene = context.bundle.scene;
       if (enabled !== undefined) {
@@ -5175,6 +5201,15 @@ function updateComponent(
             ...(hasMaxDistance ? { maxDistance } : {}),
             ...(hasRenderOrder ? { renderOrder } : {}),
           } satisfies MeshVisibilityPatch,
+          componentId,
+        );
+      }
+      if (hasCylinder && cylinderPatch !== undefined) {
+        scene = updateMeshCylinderSettings(
+          scene,
+          context.bundle.assets,
+          entityId,
+          cylinderPatch,
           componentId,
         );
       }

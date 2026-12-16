@@ -166,7 +166,7 @@ export const COMPONENT_PATCH_KEYS = {
   "xrift-component": ["enabled", "properties", "assetReferences", "entityReferences"],
   script: ["enabled"],
   transform: ["enabled"],
-  mesh: ["enabled", "materialBindings", "castShadow", "receiveShadow", "modelPose", "maxDistance", "renderOrder"],
+  mesh: ["enabled", "materialBindings", "castShadow", "receiveShadow", "modelPose", "maxDistance", "renderOrder", "cylinder"],
   "spawn-point": ["enabled"],
   "prefab-instance": ["enabled"],
   animation: [],

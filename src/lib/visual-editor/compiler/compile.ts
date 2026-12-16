@@ -2,6 +2,12 @@ import meshColliderStatusSource from "../../../../packages/xrift-studio-runtime/
 import meshColliderGeometrySource from "../../../../packages/xrift-studio-runtime/src/mesh-collider-geometry.ts?raw";
 import meshCollidersSource from "../../../../packages/xrift-studio-runtime/src/mesh-colliders.tsx?raw";
 import primitiveGeometrySource from "../../../../packages/xrift-studio-runtime/src/primitive-geometry.tsx?raw";
+import cylinderGeometrySource from "../../../../packages/xrift-studio-runtime/src/cylinder-geometry.ts?raw";
+import {
+  normalizeXriftCylinderGeometryOptions,
+  validateXriftCylinderGeometryOptions,
+  type XriftCylinderGeometryOptions,
+} from "../../../../packages/xrift-studio-runtime/src/cylinder-geometry";
 import stableModelCloneSource from "../../../../packages/xrift-studio-runtime/src/stable-model-clone.tsx?raw";
 import gltfInstanceAttributesSource from "../../../../packages/xrift-studio-runtime/src/gltf-instance-attributes.ts?raw";
 import extrudeGeometrySource from "../../../../packages/xrift-studio-runtime/src/extrude-geometry.ts?raw";
@@ -3118,7 +3124,7 @@ function renderMesh(
     : extrudeConstant
       ? renderExtrudeGeometry(extrudeConstant, context)
       : geometry.kind === "primitive"
-        ? geometryJsx(geometry.primitive, context)
+        ? geometryJsx(geometry.primitive, context, geometry.cylinder)
         : "";
   const grassJsx =
     geometry.kind === "terrain" && terrainConstant
@@ -3204,10 +3210,31 @@ const XriftMeshRenderOrder: FC<XriftMeshRenderOrderProps> = ({ renderOrder, chil
 }
 
 type ResolvedMeshGeometry =
-  | { kind: "primitive"; primitive: PrimitiveGeometry }
+  | { kind: "primitive"; primitive: PrimitiveGeometry; cylinder?: XriftCylinderGeometryOptions }
   | { kind: "terrain"; terrain: TerrainGeometry }
   | { kind: "extrude"; extrude: ExtrudeGeometryData }
   | { kind: "model"; asset: ModelAsset };
+
+function resolveCylinderOptionsForCompile(
+  primitive: PrimitiveGeometry,
+  mesh: MeshComponent,
+  context: CompileContext,
+): XriftCylinderGeometryOptions | undefined {
+  if (primitive !== "cylinder" || mesh.cylinder === undefined) return undefined;
+  const error = validateXriftCylinderGeometryOptions(mesh.cylinder);
+  if (error) {
+    addDiagnostic(context, {
+      severity: "blocking",
+      code: "cylinder-geometry-invalid",
+      message: error,
+      sceneId: context.scene.sceneId,
+      componentId: mesh.id,
+      fieldPath: "cylinder",
+    });
+    return undefined;
+  }
+  return normalizeXriftCylinderGeometryOptions(mesh.cylinder);
+}
 
 function resolveMeshGeometry(
   mesh: MeshComponent,
@@ -3225,12 +3252,16 @@ function resolveMeshGeometry(
     return { kind: "extrude", extrude: mesh.geometry.extrude };
   }
   if (mesh.geometry?.kind === "builtin-primitive") {
-    return { kind: "primitive", primitive: mesh.geometry.primitive };
+    const cylinder = resolveCylinderOptionsForCompile(mesh.geometry.primitive, mesh, context);
+    return { kind: "primitive", primitive: mesh.geometry.primitive, ...(cylinder ? { cylinder } : {}) };
   }
   const geometryAssetId =
     mesh.geometry?.kind === "asset" ? mesh.geometry.assetId : mesh.geometryAssetId;
   const catalog = getBuiltinPrimitiveCreation(geometryAssetId);
-  if (catalog) return { kind: "primitive", primitive: catalog.primitive };
+  if (catalog) {
+    const cylinder = resolveCylinderOptionsForCompile(catalog.primitive, mesh, context);
+    return { kind: "primitive", primitive: catalog.primitive, ...(cylinder ? { cylinder } : {}) };
+  }
   const asset = getGeometryAsset(context.assets, geometryAssetId);
   context.referencedAssetIds.add(geometryAssetId);
   if (!asset) {
@@ -3245,9 +3276,11 @@ function resolveMeshGeometry(
     });
     return undefined;
   }
-  return asset.kind === "model"
-    ? { kind: "model", asset }
-    : { kind: "primitive", primitive: asset.primitive };
+  if (asset.kind === "model") {
+    return { kind: "model", asset };
+  }
+  const cylinder = resolveCylinderOptionsForCompile(asset.primitive, mesh, context);
+  return { kind: "primitive", primitive: asset.primitive, ...(cylinder ? { cylinder } : {}) };
 }
 
 /**
@@ -6773,14 +6806,26 @@ function unsupportedAssetDiagnostic(
   return { severity, code, message, assetId: asset.id };
 }
 
-function geometryJsx(geometry: PrimitiveGeometry, context: CompileContext): string {
+function geometryJsx(
+  geometry: PrimitiveGeometry,
+  context: CompileContext,
+  cylinder?: XriftCylinderGeometryOptions,
+): string {
   context.extraImports.add('import { XriftPrimitiveGeometry } from "./xrift-studio/primitive-geometry";');
   includePrimitiveGeometry(context);
+  if (geometry === "cylinder" && cylinder) {
+    return `<XriftPrimitiveGeometry primitive="cylinder" cylinder={${JSON.stringify(cylinder)}} />`;
+  }
   return `<XriftPrimitiveGeometry primitive=${JSON.stringify(geometry)} />`;
 }
 
 function includePrimitiveGeometry(context: CompileContext): void {
-  for (const [name, source] of [["primitive-geometry.tsx", primitiveGeometrySource], ["extrude-geometry.ts", extrudeGeometrySource], ["extrude-profile.ts", extrudeProfileSource]]) {
+  for (const [name, source] of [
+    ["primitive-geometry.tsx", primitiveGeometrySource],
+    ["cylinder-geometry.ts", cylinderGeometrySource],
+    ["extrude-geometry.ts", extrudeGeometrySource],
+    ["extrude-profile.ts", extrudeProfileSource],
+  ]) {
     const path = `src/xrift-studio/${name}`;
     context.runtimeOverlayFiles.set(path, compilerFile(path, source!));
   }
