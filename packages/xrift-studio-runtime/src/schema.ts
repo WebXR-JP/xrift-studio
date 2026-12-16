@@ -91,6 +91,8 @@ export type XriftRuntimeComponent =
       receiveShadow: boolean;
       /** Optional local draw-distance cutoff; omitted uses scene camera.far. */
       maxDistance?: number;
+      /** Explicit draw order for overlapping transparent surfaces. */
+      renderOrder?: number;
       /**
        * Set on a Mesh Renderer that is switched off while the Entity's Mesh
        * Collider still reads its shape: an invisible wall made from a mesh.

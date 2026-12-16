@@ -20,6 +20,7 @@ import {
   Material,
   Mesh,
   MeshBasicMaterial,
+  MeshPhysicalMaterial,
   MeshStandardMaterial,
   MirroredRepeatWrapping,
   MultiplyBlending,
@@ -576,7 +577,24 @@ export class XriftThreeLoader {
           : properties.depthWrite === "off"
             ? false
             : !transparent;
+      const extensions = asRecord(properties.extensions);
+      const isUnlit = extensions?.KHR_materials_unlit !== undefined;
+      const usesPhysical =
+        !isUnlit &&
+        extensions !== undefined &&
+        [
+          "KHR_materials_anisotropy",
+          "KHR_materials_clearcoat",
+          "KHR_materials_dispersion",
+          "KHR_materials_ior",
+          "KHR_materials_iridescence",
+          "KHR_materials_sheen",
+          "KHR_materials_specular",
+          "KHR_materials_transmission",
+          "KHR_materials_volume",
+        ].some((name) => extensions[name] !== undefined);
       const commonParameters = {
+        vertexColors: properties.vertexColors === true,
         color: new Color(red, green, blue),
         opacity: alphaMode === "OPAQUE" && blendMode === "normal" ? 1 : alpha,
         transparent,
@@ -589,11 +607,34 @@ export class XriftThreeLoader {
         alphaToCoverage: properties.alphaToCoverage === true,
         ...(properties.doubleSided === true ? { side: DoubleSide } : {}),
       };
-      const material = asRecord(properties.extensions)?.KHR_materials_unlit !== undefined
+      const material = isUnlit
         ? new MeshBasicMaterial(commonParameters)
-        : new MeshStandardMaterial({ ...commonParameters,
-          metalness: typeof pbr?.metallicFactor === "number" ? pbr.metallicFactor : 0,
-          roughness: typeof pbr?.roughnessFactor === "number" ? pbr.roughnessFactor : 1 });
+        : usesPhysical
+          ? new MeshPhysicalMaterial({
+              ...commonParameters,
+              metalness: typeof pbr?.metallicFactor === "number" ? pbr.metallicFactor : 0,
+              roughness: typeof pbr?.roughnessFactor === "number" ? pbr.roughnessFactor : 1,
+            })
+          : new MeshStandardMaterial({
+              ...commonParameters,
+              metalness: typeof pbr?.metallicFactor === "number" ? pbr.metallicFactor : 0,
+              roughness: typeof pbr?.roughnessFactor === "number" ? pbr.roughnessFactor : 1,
+            });
+      if (properties.vertexColors === true) {
+        material.onBeforeRender = function (
+          this: Material,
+          _renderer,
+          _scene,
+          _camera,
+          geometry,
+        ) {
+          const enabled = geometry.hasAttribute("color");
+          if (this.vertexColors !== enabled) {
+            this.vertexColors = enabled;
+            this.needsUpdate = true;
+          }
+        };
+      }
       const baseColorTexture = asRecord(pbr?.baseColorTexture);
       const resolveTexture = (
         textureInfo: Record<string, unknown> | undefined,
@@ -666,6 +707,139 @@ export class XriftThreeLoader {
         const [red = 0, green = 0, blue = 0] = emissive;
         material.emissive = new Color(red, green, blue);
       }
+      const emissiveStrength = asRecord(extensions?.KHR_materials_emissive_strength);
+      if (typeof emissiveStrength?.emissiveStrength === "number") {
+        material.emissiveIntensity = emissiveStrength.emissiveStrength;
+      }
+      if (material instanceof MeshPhysicalMaterial) {
+        const anisotropy = asRecord(extensions?.KHR_materials_anisotropy);
+        if (anisotropy) {
+          if (typeof anisotropy.anisotropyStrength === "number") {
+            material.anisotropy = anisotropy.anisotropyStrength;
+          }
+          if (typeof anisotropy.anisotropyRotation === "number") {
+            material.anisotropyRotation = anisotropy.anisotropyRotation;
+          }
+          material.anisotropyMap = resolveTexture(asRecord(anisotropy.anisotropyTexture), "linear");
+        }
+        const clearcoat = asRecord(extensions?.KHR_materials_clearcoat);
+        if (clearcoat) {
+          if (typeof clearcoat.clearcoatFactor === "number") {
+            material.clearcoat = clearcoat.clearcoatFactor;
+          }
+          if (typeof clearcoat.clearcoatRoughnessFactor === "number") {
+            material.clearcoatRoughness = clearcoat.clearcoatRoughnessFactor;
+          }
+          material.clearcoatMap = resolveTexture(asRecord(clearcoat.clearcoatTexture), "linear");
+          material.clearcoatRoughnessMap = resolveTexture(
+            asRecord(clearcoat.clearcoatRoughnessTexture),
+            "linear",
+          );
+          const clearcoatNormalTexture = asRecord(clearcoat.clearcoatNormalTexture);
+          material.clearcoatNormalMap = resolveTexture(clearcoatNormalTexture, "linear");
+          if (typeof clearcoatNormalTexture?.scale === "number") {
+            material.clearcoatNormalScale.set(
+              clearcoatNormalTexture.scale,
+              clearcoatNormalTexture.scale,
+            );
+          }
+        }
+        const dispersion = asRecord(extensions?.KHR_materials_dispersion);
+        if (dispersion && typeof dispersion.dispersion === "number") {
+          material.dispersion = dispersion.dispersion;
+        }
+        const ior = asRecord(extensions?.KHR_materials_ior);
+        if (ior && typeof ior.ior === "number") {
+          material.ior = ior.ior === 0 ? 1000 : ior.ior;
+        }
+        const iridescence = asRecord(extensions?.KHR_materials_iridescence);
+        if (iridescence) {
+          if (typeof iridescence.iridescenceFactor === "number") {
+            material.iridescence = iridescence.iridescenceFactor;
+          }
+          if (typeof iridescence.iridescenceIor === "number") {
+            material.iridescenceIOR = iridescence.iridescenceIor;
+          }
+          const minThickness =
+            typeof iridescence.iridescenceThicknessMinimum === "number"
+              ? iridescence.iridescenceThicknessMinimum
+              : 100;
+          const maxThickness =
+            typeof iridescence.iridescenceThicknessMaximum === "number"
+              ? iridescence.iridescenceThicknessMaximum
+              : 400;
+          material.iridescenceThicknessRange = [minThickness, maxThickness];
+          material.iridescenceMap = resolveTexture(
+            asRecord(iridescence.iridescenceTexture),
+            "linear",
+          );
+          material.iridescenceThicknessMap = resolveTexture(
+            asRecord(iridescence.iridescenceThicknessTexture),
+            "linear",
+          );
+        }
+        const sheen = asRecord(extensions?.KHR_materials_sheen);
+        if (sheen) {
+          material.sheen = 1;
+          const sheenColor = asNumberArray(sheen.sheenColorFactor, 3);
+          if (sheenColor) {
+            const [sr = 0, sg = 0, sb = 0] = sheenColor;
+            material.sheenColor = new Color(sr, sg, sb);
+          }
+          if (typeof sheen.sheenRoughnessFactor === "number") {
+            material.sheenRoughness = sheen.sheenRoughnessFactor;
+          }
+          material.sheenColorMap = resolveTexture(asRecord(sheen.sheenColorTexture), "srgb");
+          material.sheenRoughnessMap = resolveTexture(
+            asRecord(sheen.sheenRoughnessTexture),
+            "linear",
+          );
+        }
+        const specular = asRecord(extensions?.KHR_materials_specular);
+        if (specular) {
+          if (typeof specular.specularFactor === "number") {
+            material.specularIntensity = specular.specularFactor;
+          }
+          const specularColor = asNumberArray(specular.specularColorFactor, 3);
+          if (specularColor) {
+            const [sr = 1, sg = 1, sb = 1] = specularColor;
+            material.specularColor = new Color(sr, sg, sb);
+          }
+          material.specularIntensityMap = resolveTexture(
+            asRecord(specular.specularTexture),
+            "linear",
+          );
+          material.specularColorMap = resolveTexture(
+            asRecord(specular.specularColorTexture),
+            "srgb",
+          );
+        }
+        const transmission = asRecord(extensions?.KHR_materials_transmission);
+        if (transmission) {
+          if (typeof transmission.transmissionFactor === "number") {
+            material.transmission = transmission.transmissionFactor;
+          }
+          material.transmissionMap = resolveTexture(
+            asRecord(transmission.transmissionTexture),
+            "linear",
+          );
+        }
+        const volume = asRecord(extensions?.KHR_materials_volume);
+        if (volume) {
+          if (typeof volume.thicknessFactor === "number") {
+            material.thickness = volume.thicknessFactor;
+          }
+          const attenuationColor = asNumberArray(volume.attenuationColor, 3);
+          if (attenuationColor) {
+            const [ar = 1, ag = 1, ab = 1] = attenuationColor;
+            material.attenuationColor = new Color(ar, ag, ab);
+          }
+          if (typeof volume.attenuationDistance === "number") {
+            material.attenuationDistance = volume.attenuationDistance;
+          }
+          material.thicknessMap = resolveTexture(asRecord(volume.thicknessTexture), "linear");
+        }
+      }
       material.name = asset.name;
       materials.set(asset.id, material);
     }
@@ -702,6 +876,9 @@ export class XriftThreeLoader {
         mesh.castShadow = component.castShadow;
         mesh.receiveShadow = component.receiveShadow;
         mesh.userData.xriftStudioComponentId = component.id;
+        if (component.renderOrder !== undefined) {
+          mesh.renderOrder = component.renderOrder;
+        }
         if (component.maxDistance !== undefined) {
           mesh.userData.xriftRuntimeMaxDistance = component.maxDistance;
         }
@@ -717,6 +894,9 @@ export class XriftThreeLoader {
         mesh.castShadow = component.castShadow;
         mesh.receiveShadow = component.receiveShadow;
         mesh.userData.xriftStudioComponentId = component.id;
+        if (component.renderOrder !== undefined) {
+          mesh.renderOrder = component.renderOrder;
+        }
         if (component.maxDistance !== undefined) {
           mesh.userData.xriftRuntimeMaxDistance = component.maxDistance;
         }
@@ -732,6 +912,9 @@ export class XriftThreeLoader {
         mesh.castShadow = component.castShadow;
         mesh.receiveShadow = component.receiveShadow;
         mesh.userData.xriftStudioComponentId = component.id;
+        if (component.renderOrder !== undefined) {
+          mesh.renderOrder = component.renderOrder;
+        }
         if (component.maxDistance !== undefined) {
           mesh.userData.xriftRuntimeMaxDistance = component.maxDistance;
         }
@@ -770,6 +953,9 @@ export class XriftThreeLoader {
         if (object instanceof Mesh) {
           object.castShadow = component.castShadow;
           object.receiveShadow = component.receiveShadow;
+          if (component.renderOrder !== undefined) {
+            object.renderOrder = component.renderOrder;
+          }
         }
       });
       input.animations.push(...loaded.animations);
@@ -1264,6 +1450,7 @@ function runtimeAuthoredSurfaceMaterial(
   material.color.set(asset.properties.color);
   material.onBeforeCompile = source.onBeforeCompile;
   material.customProgramCacheKey = source.customProgramCacheKey;
+  material.onBeforeRender = source.onBeforeRender;
   return material;
 }
 

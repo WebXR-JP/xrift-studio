@@ -190,6 +190,9 @@ function compileRuntimeEntity(
         ...(component.maxDistance === undefined
           ? {}
           : { maxDistance: component.maxDistance }),
+        ...(component.renderOrder === undefined
+          ? {}
+          : { renderOrder: component.renderOrder }),
         ...(collisionOnly ? { collisionOnly: true } : {}),
         modelPose: component.modelPose
           ? JSON.parse(JSON.stringify(component.modelPose))
