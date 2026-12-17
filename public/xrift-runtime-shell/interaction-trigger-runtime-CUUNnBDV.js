@@ -10727,9 +10727,15 @@ class InteractivityEngine {
         if (!entityId || !targetKind || !property)
             return null;
         const componentId = this.configurationString(node, "component");
+        const entityScoped = targetKind === "entity" ||
+            targetKind === "transform" ||
+            targetKind === "material" ||
+            targetKind === "scene" ||
+            targetKind === "player" ||
+            targetKind === "animation";
         return {
             entityId,
-            componentId: targetKind === "entity" ? null : componentId,
+            componentId: entityScoped ? null : componentId,
             targetKind,
             property,
             ...(this.configurationString(node, "shared") === "true"
@@ -11032,6 +11038,15 @@ function findXriftPlayerRuntimeBridge(root) {
 }
 
 const XRIFT_INSTANCE_STATE_RUNTIME_USER_DATA_KEY = "xriftInstanceStateRuntime";
+const XRIFT_INSTANCE_STATE_LISTENERS_USER_DATA_KEY = "xriftInstanceStateRuntimeListeners";
+const ENTITY_SCOPED_SHARED_TARGETS = new Set([
+    "entity",
+    "transform",
+    "material",
+    "scene",
+    "player",
+    "animation",
+]);
 function isXriftInstanceStateRuntimeBridge(value) {
     const candidate = value;
     return (typeof candidate === "object" &&
@@ -11043,6 +11058,73 @@ function isXriftInstanceStateRuntimeBridge(value) {
 function findXriftInstanceStateRuntimeBridge(root) {
     const candidate = root.userData[XRIFT_INSTANCE_STATE_RUNTIME_USER_DATA_KEY];
     return isXriftInstanceStateRuntimeBridge(candidate) ? candidate : null;
+}
+function getSubscriptionSet(root) {
+    const holder = root.userData;
+    const existing = holder[XRIFT_INSTANCE_STATE_LISTENERS_USER_DATA_KEY];
+    if (existing instanceof Set)
+        return existing;
+    const created = new Set();
+    holder[XRIFT_INSTANCE_STATE_LISTENERS_USER_DATA_KEY] = created;
+    return created;
+}
+function attachSubscription(entry, bridge) {
+    entry.unsubscribeBridge?.();
+    entry.unsubscribeBridge = bridge.subscribe(entry.listener);
+    for (const [stateId, payload] of bridge.entries()) {
+        entry.listener(stateId, payload);
+    }
+}
+/**
+ * Registers the instance-state bridge on the runtime scope and connects any
+ * trigger runtimes that mounted before the bridge did (e.g. JSX worlds or portals).
+ */
+function registerXriftInstanceStateRuntimeBridge(root, bridge) {
+    const holder = root.userData;
+    holder[XRIFT_INSTANCE_STATE_RUNTIME_USER_DATA_KEY] = bridge;
+    const existing = holder[XRIFT_INSTANCE_STATE_LISTENERS_USER_DATA_KEY];
+    if (existing instanceof Set) {
+        for (const entry of existing) {
+            attachSubscription(entry, bridge);
+        }
+    }
+}
+function unregisterXriftInstanceStateRuntimeBridge(root, bridge) {
+    const holder = root.userData;
+    if (holder[XRIFT_INSTANCE_STATE_RUNTIME_USER_DATA_KEY] === bridge) {
+        delete holder[XRIFT_INSTANCE_STATE_RUNTIME_USER_DATA_KEY];
+    }
+    const existing = holder[XRIFT_INSTANCE_STATE_LISTENERS_USER_DATA_KEY];
+    if (existing instanceof Set) {
+        for (const entry of existing) {
+            entry.unsubscribeBridge?.();
+            entry.unsubscribeBridge = null;
+        }
+    }
+}
+/**
+ * Subscribes to shared action state on the runtime scope regardless of whether
+ * `XriftInstanceStateRuntime` mounts before or after the trigger runtime.
+ */
+function subscribeXriftInstanceStateRuntime(root, listener) {
+    const subscriptions = getSubscriptionSet(root);
+    const entry = { listener, unsubscribeBridge: null };
+    subscriptions.add(entry);
+    const bridge = findXriftInstanceStateRuntimeBridge(root);
+    if (bridge) {
+        attachSubscription(entry, bridge);
+    }
+    return () => {
+        entry.unsubscribeBridge?.();
+        entry.unsubscribeBridge = null;
+        subscriptions.delete(entry);
+        if (subscriptions.size === 0) {
+            const holder = root.userData;
+            if (holder[XRIFT_INSTANCE_STATE_LISTENERS_USER_DATA_KEY] === subscriptions) {
+                delete holder[XRIFT_INSTANCE_STATE_LISTENERS_USER_DATA_KEY];
+            }
+        }
+    };
 }
 /**
  * The id one shared action broadcasts under.
@@ -11058,10 +11140,13 @@ function findXriftInstanceStateRuntimeBridge(root) {
  * id mean several doors.
  */
 function xriftSharedActionStateId(target) {
+    const normalizedComponentId = ENTITY_SCOPED_SHARED_TARGETS.has(target.targetKind)
+        ? ""
+        : (target.componentId ?? "");
     return [
         "xrift-action",
         target.entityId,
-        target.componentId ?? "",
+        normalizedComponentId,
         target.targetKind,
         target.property,
     ].join(":");
@@ -13627,7 +13712,7 @@ function createXriftInteractionHost(applier, eventScope) {
             const descriptor = descriptorFor(target);
             if (!descriptor || descriptor.kind !== "asset")
                 return false;
-            applier.apply({
+            const action = {
                 nodeIndex: -1,
                 mode: "set",
                 entityId: target.entityId,
@@ -13636,14 +13721,17 @@ function createXriftInteractionHost(applier, eventScope) {
                 property: target.property,
                 value: { kind: "asset", value: assetId },
                 shared: target.shared === true,
-            });
+            };
+            applier.apply(action);
+            if (target.shared)
+                applier.share(action);
             return true;
         },
         writeString(target, text) {
             const descriptor = descriptorFor(target);
             if (!descriptor || descriptor.kind !== "string")
                 return false;
-            applier.apply({
+            const action = {
                 nodeIndex: -1,
                 mode: "set",
                 entityId: target.entityId,
@@ -13652,7 +13740,10 @@ function createXriftInteractionHost(applier, eventScope) {
                 property: target.property,
                 value: { kind: "string", value: text },
                 shared: target.shared === true,
-            });
+            };
+            applier.apply(action);
+            if (target.shared)
+                applier.share(action);
             return true;
         },
         writeProperty(target, value) {
@@ -13803,9 +13894,6 @@ function XriftInteractionTriggerRuntime({ entityId, grabEntityId, graph, compone
     useEffect(() => {
         if (!playing || sharedActions.size === 0)
             return;
-        const bridge = findXriftInstanceStateRuntimeBridge(scene);
-        if (!bridge)
-            return;
         const applyShared = (stateId, payload) => {
             const action = sharedActions.get(stateId);
             if (!action)
@@ -13818,12 +13906,9 @@ function XriftInteractionTriggerRuntime({ entityId, grabEntityId, graph, compone
             // copy and the room ends up in two states.
             applier.apply({ ...action, mode: "set", value });
         };
-        for (const [stateId, payload] of bridge.entries()) {
-            applyShared(stateId, payload);
-        }
-        return bridge.subscribe(applyShared);
+        return subscribeXriftInstanceStateRuntime(scene, applyShared);
     }, [applier, playing, scene, sharedActions]);
     return null;
 }
 
-export { isCompiledScript as $, collectXriftInteractionAssetIds as A, collectXriftInteractionEventKinds as B, collectXriftInteractionIssues as C, collectXriftInteractionPrograms as D, createScriptAudioPlayer as E, createScriptResources as F, createXriftAudioSourceRuntimeBridge as G, createXriftInteractionApplier as H, createXriftInteractionHost as I, createXriftLightRuntimeBridge as J, createXriftLightRuntimeResources as K, createXriftParticleEmissionPlan as L, createXriftParticleRuntimeBridge as M, defineScript as N, emitXriftGrabHold as O, emitXriftInteraction as P, getXriftGrabEventUsage as Q, getXriftInteractionEventKind as R, ScriptMaterialTextureClonePool as S, getXriftInteractionProperties as T, getXriftInteractionProperty as U, getXriftInteractionScope as V, hasXriftInteractionRuntimeWork as W, XRIFT_AUDIO_SOURCE_RUNTIME_USER_DATA_KEY as X, hasXriftInteractionTrigger as Y, hasXriftSelfStartingEntry as Z, invokeScriptEventHandler as _, XRIFT_INTERACTION_ENTITY_SCOPED_TARGETS as a, isXriftGrabEventKind as a0, isXriftInteractionEntityScoped as a1, normalizeScriptAudioOptions as a2, normalizeScriptTextureOptions as a3, prop as a4, releaseScriptAudioElement as a5, resolveProps as a6, resolveXriftGrabSources as a7, resolveXriftInteractionEntityId as a8, resolveXriftParticleBirthTime as a9, subscribeXriftInteraction as aa, xriftInteractionAllowsUnnamedComponent as ab, xriftInteractionEnumIndex as ac, xriftInteractionTargetHasNoComponent as ad, XriftPlacementProvider as ae, HDRLoader as af, EXRLoader as ag, InteractivityEngine as ah, INTERACTIVITY_EXECUTED_OPERATIONS as ai, INTERACTIVITY_VALUE_OPERATIONS as aj, useXriftRuntimeScope as ak, XRIFT_PLAYER_RUNTIME_USER_DATA_KEY as al, useXriftPlacementId as am, xriftPlacedId as an, XRIFT_INSTANCE_STATE_RUNTIME_USER_DATA_KEY as ao, XriftRuntimeScope as ap, createXriftAnimationRuntimeBridge as aq, XRIFT_ANIMATION_RUNTIME_USER_DATA_KEY as ar, XriftSceneRuntime as as, withXriftPlacement as at, XRIFT_INTERACTION_EVENT_KINDS as b, XRIFT_INTERACTION_EVENT_LABELS as c, XRIFT_INTERACTION_EVENT_OPERATIONS as d, XRIFT_INTERACTION_EXTENSION_NAME as e, XRIFT_INTERACTION_OPERATIONS as f, XRIFT_INTERACTION_PLAYER_ENTITY_ID as g, XRIFT_INTERACTION_PROPERTIES as h, XRIFT_INTERACTION_SCENE_ENTITY_ID as i, XRIFT_INTERACTION_SCOPE_LABELS as j, XRIFT_INTERACTION_SCOPE_NOTES as k, XRIFT_INTERACTION_SELF_ENTITY_ID as l, XRIFT_INTERACTION_TARGET_KINDS as m, XRIFT_INTERACTION_TARGET_LABELS as n, XRIFT_LIGHT_BAKED_USER_DATA_KEY as o, XRIFT_LIGHT_RUNTIME_USER_DATA_KEY as p, XRIFT_LIGHT_TYPES as q, XRIFT_PARTICLE_RUNTIME_USER_DATA_KEY as r, XriftAudioSource as s, XriftInteractionTriggerRuntime as t, XriftScriptHost as u, XriftScriptLight as v, XriftScriptParticleEmitter as w, XriftScriptRoot as x, XriftShadowMapSettings as y, collectXriftInteractionActions as z };
+export { isCompiledScript as $, collectXriftInteractionAssetIds as A, collectXriftInteractionEventKinds as B, collectXriftInteractionIssues as C, collectXriftInteractionPrograms as D, createScriptAudioPlayer as E, createScriptResources as F, createXriftAudioSourceRuntimeBridge as G, createXriftInteractionApplier as H, createXriftInteractionHost as I, createXriftLightRuntimeBridge as J, createXriftLightRuntimeResources as K, createXriftParticleEmissionPlan as L, createXriftParticleRuntimeBridge as M, defineScript as N, emitXriftGrabHold as O, emitXriftInteraction as P, getXriftGrabEventUsage as Q, getXriftInteractionEventKind as R, ScriptMaterialTextureClonePool as S, getXriftInteractionProperties as T, getXriftInteractionProperty as U, getXriftInteractionScope as V, hasXriftInteractionRuntimeWork as W, XRIFT_AUDIO_SOURCE_RUNTIME_USER_DATA_KEY as X, hasXriftInteractionTrigger as Y, hasXriftSelfStartingEntry as Z, invokeScriptEventHandler as _, XRIFT_INTERACTION_ENTITY_SCOPED_TARGETS as a, isXriftGrabEventKind as a0, isXriftInteractionEntityScoped as a1, normalizeScriptAudioOptions as a2, normalizeScriptTextureOptions as a3, prop as a4, releaseScriptAudioElement as a5, resolveProps as a6, resolveXriftGrabSources as a7, resolveXriftInteractionEntityId as a8, resolveXriftParticleBirthTime as a9, subscribeXriftInteraction as aa, xriftInteractionAllowsUnnamedComponent as ab, xriftInteractionEnumIndex as ac, xriftInteractionTargetHasNoComponent as ad, XriftPlacementProvider as ae, HDRLoader as af, EXRLoader as ag, InteractivityEngine as ah, INTERACTIVITY_EXECUTED_OPERATIONS as ai, INTERACTIVITY_VALUE_OPERATIONS as aj, useXriftRuntimeScope as ak, XRIFT_PLAYER_RUNTIME_USER_DATA_KEY as al, useXriftPlacementId as am, xriftPlacedId as an, registerXriftInstanceStateRuntimeBridge as ao, unregisterXriftInstanceStateRuntimeBridge as ap, XriftRuntimeScope as aq, createXriftAnimationRuntimeBridge as ar, XRIFT_ANIMATION_RUNTIME_USER_DATA_KEY as as, XriftSceneRuntime as at, withXriftPlacement as au, XRIFT_INTERACTION_EVENT_KINDS as b, XRIFT_INTERACTION_EVENT_LABELS as c, XRIFT_INTERACTION_EVENT_OPERATIONS as d, XRIFT_INTERACTION_EXTENSION_NAME as e, XRIFT_INTERACTION_OPERATIONS as f, XRIFT_INTERACTION_PLAYER_ENTITY_ID as g, XRIFT_INTERACTION_PROPERTIES as h, XRIFT_INTERACTION_SCENE_ENTITY_ID as i, XRIFT_INTERACTION_SCOPE_LABELS as j, XRIFT_INTERACTION_SCOPE_NOTES as k, XRIFT_INTERACTION_SELF_ENTITY_ID as l, XRIFT_INTERACTION_TARGET_KINDS as m, XRIFT_INTERACTION_TARGET_LABELS as n, XRIFT_LIGHT_BAKED_USER_DATA_KEY as o, XRIFT_LIGHT_RUNTIME_USER_DATA_KEY as p, XRIFT_LIGHT_TYPES as q, XRIFT_PARTICLE_RUNTIME_USER_DATA_KEY as r, XriftAudioSource as s, XriftInteractionTriggerRuntime as t, XriftScriptHost as u, XriftScriptLight as v, XriftScriptParticleEmitter as w, XriftScriptRoot as x, XriftShadowMapSettings as y, collectXriftInteractionActions as z };

@@ -12,10 +12,19 @@ import {
 } from "./light.js";
 import {
   createXriftInteractionApplier,
+  createXriftInteractionHost,
   emitXriftGrabHold,
   emitXriftInteraction,
   subscribeXriftInteraction,
 } from "./interaction-trigger-runtime.js";
+import {
+  registerXriftInstanceStateRuntimeBridge,
+  subscribeXriftInstanceStateRuntime,
+  unregisterXriftInstanceStateRuntimeBridge,
+  xriftSharedActionStateId,
+  type XriftInstanceStateRuntimeBridge,
+  type XriftSharedActionPayload,
+} from "./instance-state-runtime.js";
 import {
   XRIFT_PARTICLE_RUNTIME_USER_DATA_KEY,
   createXriftParticleRuntimeBridge,
@@ -603,6 +612,121 @@ function assertEveryEntityMarkerIsResolved(): void {
       `a nested Entity marked with ${key} was written with its parent`,
     );
     applier.dispose();
+  }
+
+  // Shared state id must agree between sender (which may carry a componentId on
+  // transform/material nodes) and receiver (which normalises entity-scoped targets).
+  assert(
+    xriftSharedActionStateId({
+      entityId: "entity-needle",
+      componentId: "transform-1",
+      targetKind: "transform",
+      property: "position",
+    }) ===
+      xriftSharedActionStateId({
+        entityId: "entity-needle",
+        componentId: null,
+        targetKind: "transform",
+        property: "position",
+      }),
+    "transform shared state id must ignore componentId",
+  );
+  assert(
+    xriftSharedActionStateId({
+      entityId: "entity-needle",
+      componentId: "mesh-1",
+      targetKind: "material",
+      property: "color",
+    }) ===
+      xriftSharedActionStateId({
+        entityId: "entity-needle",
+        componentId: null,
+        targetKind: "material",
+        property: "color",
+      }),
+    "material shared state id must ignore componentId",
+  );
+
+  // Trigger runtimes may subscribe before XriftInstanceStateRuntime mounts
+  // (e.g. JSX worlds or portals). Late bridge registration must replay existing
+  // entries and connect subsequent updates.
+  {
+    const scope = new Object3D();
+    const received: Array<[string, unknown]> = [];
+    const unsubscribe = subscribeXriftInstanceStateRuntime(scope, (stateId, payload) => {
+      received.push([stateId, payload.value]);
+    });
+    const listeners = new Set<(stateId: string, payload: XriftSharedActionPayload) => void>();
+    const bridge: XriftInstanceStateRuntimeBridge = {
+      send() {},
+      entries: () => [
+        ["xrift-action:entity-needle::entity:enabled", { value: { kind: "bool", value: true } }],
+      ],
+      subscribe(listener) {
+        listeners.add(listener);
+        return () => listeners.delete(listener);
+      },
+    };
+    registerXriftInstanceStateRuntimeBridge(scope, bridge);
+    const afterReplay = received.length;
+    assert(
+      afterReplay === 1 && received[0]![0] === "xrift-action:entity-needle::entity:enabled",
+      "late instance-state bridge registration must replay existing entries to waiting triggers",
+    );
+    for (const listener of listeners) {
+      listener("xrift-action:entity-needle::transform:position", {
+        value: { kind: "vector3", value: [0, 1, 0] },
+      });
+    }
+    const afterUpdate = received.length;
+    assert(
+      afterUpdate === 2 && received[1]![0] === "xrift-action:entity-needle::transform:position",
+      "late instance-state bridge registration must deliver subsequent updates",
+    );
+    unsubscribe();
+    unregisterXriftInstanceStateRuntimeBridge(scope, bridge);
+  }
+
+  // writeString and writeAsset must also broadcast when marked shared.
+  {
+    const sharedCalls: XriftInteractionAction[] = [];
+    const fakeApplier = {
+      apply() {},
+      read: () => null,
+      playClip() {},
+      stopClip() {},
+      share(sharedAction: XriftInteractionAction) {
+        sharedCalls.push(sharedAction);
+      },
+      dispose() {},
+    };
+    const host = createXriftInteractionHost(fakeApplier);
+    host.writeString?.(
+      {
+        entityId: "entity-label",
+        componentId: "text-1",
+        targetKind: "text",
+        property: "text",
+        shared: true,
+      },
+      "active",
+    );
+    host.writeAsset?.(
+      {
+        entityId: XRIFT_INTERACTION_SCENE_ENTITY_ID,
+        componentId: null,
+        targetKind: "scene",
+        property: "skyboxImage",
+        shared: true,
+      },
+      "sky-night",
+    );
+    assert(
+      sharedCalls.length === 2 &&
+        sharedCalls[0]!.target === "text" &&
+        sharedCalls[1]!.target === "scene",
+      "writeString and writeAsset must call applier.share when target.shared is true",
+    );
   }
 }
 

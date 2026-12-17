@@ -18,15 +18,19 @@
  * not switched on in the other. A graph never sees that id. It sends and hears
  * the same names it always has.
  */
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { useInstanceStateContext } from "@xrift/world-components";
 import {
-  XRIFT_INSTANCE_STATE_RUNTIME_USER_DATA_KEY,
+  registerXriftInstanceStateRuntimeBridge,
+  unregisterXriftInstanceStateRuntimeBridge,
   type XriftInstanceStateRuntimeBridge,
   type XriftSharedActionPayload,
 } from "./instance-state-runtime.js";
 import { useXriftPlacementId, xriftPlacedId } from "./placement.js";
 import { useXriftRuntimeScope } from "./scene-runtime.js";
+
+const useIsomorphicLayoutEffect =
+  typeof window !== "undefined" ? useLayoutEffect : useEffect;
 
 /** Only the ids this runtime owns, so an unrelated world state is left alone. */
 const SHARED_ACTION_PREFIX = "xrift-action:";
@@ -62,6 +66,12 @@ export function XriftInstanceStateRuntime({
   const scene = useXriftRuntimeScope();
   const placementId = useXriftPlacementId();
   const { states, sendState } = useInstanceStateContext();
+  const statesRef = useRef(states);
+  const sendStateRef = useRef(sendState);
+  const placementIdRef = useRef(placementId);
+  statesRef.current = states;
+  sendStateRef.current = sendState;
+  placementIdRef.current = placementId;
   const listeners = useRef(
     new Set<(stateId: string, payload: XriftSharedActionPayload) => void>(),
   );
@@ -71,12 +81,13 @@ export function XriftInstanceStateRuntime({
   const bridge = useMemo<XriftInstanceStateRuntimeBridge>(
     () => ({
       send(stateId, payload) {
-        sendState(xriftPlacedId(placementId, stateId), payload);
+        sendStateRef.current(xriftPlacedId(placementIdRef.current, stateId), payload);
       },
       entries() {
         const collected: Array<readonly [string, XriftSharedActionPayload]> = [];
-        for (const [roomKey, payload] of states) {
-          const stateId = sharedActionStateId(placementId, roomKey);
+        const currentPlacementId = placementIdRef.current;
+        for (const [roomKey, payload] of statesRef.current) {
+          const stateId = sharedActionStateId(currentPlacementId, roomKey);
           if (stateId === null) continue;
           if (!isSharedActionPayload(payload)) continue;
           collected.push([stateId, payload]);
@@ -90,15 +101,14 @@ export function XriftInstanceStateRuntime({
         };
       },
     }),
-    [placementId, sendState, states],
+    [],
   );
 
-  useEffect(() => {
+  useIsomorphicLayoutEffect(() => {
     if (!enabled) return;
-    const holder = scene.userData as Record<string, unknown>;
-    holder[XRIFT_INSTANCE_STATE_RUNTIME_USER_DATA_KEY] = bridge;
+    registerXriftInstanceStateRuntimeBridge(scene, bridge);
     return () => {
-      delete holder[XRIFT_INSTANCE_STATE_RUNTIME_USER_DATA_KEY];
+      unregisterXriftInstanceStateRuntimeBridge(scene, bridge);
     };
   }, [bridge, enabled, scene]);
 

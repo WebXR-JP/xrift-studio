@@ -56,6 +56,7 @@ import {
 import { findXriftPlayerRuntimeBridge } from "./player-runtime.js";
 import {
   findXriftInstanceStateRuntimeBridge,
+  subscribeXriftInstanceStateRuntime,
   xriftSharedActionStateId,
 } from "./instance-state-runtime.js";
 import { useXriftPlacementId, xriftReportingPlacementId } from "./placement.js";
@@ -1628,31 +1629,35 @@ export function createXriftInteractionHost(
     writeAsset(target, assetId) {
       const descriptor = descriptorFor(target);
       if (!descriptor || descriptor.kind !== "asset") return false;
-      applier.apply({
+      const action = {
         nodeIndex: -1,
-        mode: "set",
+        mode: "set" as const,
         entityId: target.entityId,
         componentId: target.componentId,
         target: descriptor.target,
         property: target.property,
-        value: { kind: "asset", value: assetId },
+        value: { kind: "asset" as const, value: assetId },
         shared: target.shared === true,
-      });
+      };
+      applier.apply(action);
+      if (target.shared) applier.share(action);
       return true;
     },
     writeString(target, text) {
       const descriptor = descriptorFor(target);
       if (!descriptor || descriptor.kind !== "string") return false;
-      applier.apply({
+      const action = {
         nodeIndex: -1,
-        mode: "set",
+        mode: "set" as const,
         entityId: target.entityId,
         componentId: target.componentId,
         target: descriptor.target,
         property: target.property,
-        value: { kind: "string", value: text },
+        value: { kind: "string" as const, value: text },
         shared: target.shared === true,
-      });
+      };
+      applier.apply(action);
+      if (target.shared) applier.share(action);
       return true;
     },
     writeProperty(target, value) {
@@ -1844,8 +1849,6 @@ export function XriftInteractionTriggerRuntime({
 
   useEffect(() => {
     if (!playing || sharedActions.size === 0) return;
-    const bridge = findXriftInstanceStateRuntimeBridge(scene);
-    if (!bridge) return;
     const applyShared = (stateId: string, payload: { value: unknown }) => {
       const action = sharedActions.get(stateId);
       if (!action) return;
@@ -1856,10 +1859,7 @@ export function XriftInteractionTriggerRuntime({
       // copy and the room ends up in two states.
       applier.apply({ ...action, mode: "set", value });
     };
-    for (const [stateId, payload] of bridge.entries()) {
-      applyShared(stateId, payload);
-    }
-    return bridge.subscribe(applyShared);
+    return subscribeXriftInstanceStateRuntime(scene, applyShared);
   }, [applier, playing, scene, sharedActions]);
 
   return null;

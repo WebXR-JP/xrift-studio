@@ -24,6 +24,28 @@ import type { Object3D } from "three";
 export const XRIFT_INSTANCE_STATE_RUNTIME_USER_DATA_KEY =
   "xriftInstanceStateRuntime" as const;
 
+const XRIFT_INSTANCE_STATE_LISTENERS_USER_DATA_KEY =
+  "xriftInstanceStateRuntimeListeners" as const;
+
+const ENTITY_SCOPED_SHARED_TARGETS = new Set([
+  "entity",
+  "transform",
+  "material",
+  "scene",
+  "player",
+  "animation",
+]);
+
+export type XriftInstanceStateListener = (
+  stateId: string,
+  payload: XriftSharedActionPayload,
+) => void;
+
+type PendingSubscription = {
+  listener: XriftInstanceStateListener;
+  unsubscribeBridge: (() => void) | null;
+};
+
 /**
  * What one shared action broadcasts.
  *
@@ -43,7 +65,7 @@ export type XriftInstanceStateRuntimeBridge = {
   entries: () => ReadonlyArray<readonly [string, XriftSharedActionPayload]>;
   /** Fires whenever any shared value changes, including this viewer's own. */
   subscribe: (
-    listener: (stateId: string, payload: XriftSharedActionPayload) => void,
+    listener: XriftInstanceStateListener,
   ) => () => void;
 };
 
@@ -69,6 +91,89 @@ export function findXriftInstanceStateRuntimeBridge(
   return isXriftInstanceStateRuntimeBridge(candidate) ? candidate : null;
 }
 
+function getSubscriptionSet(root: Object3D): Set<PendingSubscription> {
+  const holder = root.userData as Record<string, unknown>;
+  const existing = holder[XRIFT_INSTANCE_STATE_LISTENERS_USER_DATA_KEY];
+  if (existing instanceof Set) return existing as Set<PendingSubscription>;
+  const created = new Set<PendingSubscription>();
+  holder[XRIFT_INSTANCE_STATE_LISTENERS_USER_DATA_KEY] = created;
+  return created;
+}
+
+function attachSubscription(
+  entry: PendingSubscription,
+  bridge: XriftInstanceStateRuntimeBridge,
+): void {
+  entry.unsubscribeBridge?.();
+  entry.unsubscribeBridge = bridge.subscribe(entry.listener);
+  for (const [stateId, payload] of bridge.entries()) {
+    entry.listener(stateId, payload);
+  }
+}
+
+/**
+ * Registers the instance-state bridge on the runtime scope and connects any
+ * trigger runtimes that mounted before the bridge did (e.g. JSX worlds or portals).
+ */
+export function registerXriftInstanceStateRuntimeBridge(
+  root: Object3D,
+  bridge: XriftInstanceStateRuntimeBridge,
+): void {
+  const holder = root.userData as Record<string, unknown>;
+  holder[XRIFT_INSTANCE_STATE_RUNTIME_USER_DATA_KEY] = bridge;
+  const existing = holder[XRIFT_INSTANCE_STATE_LISTENERS_USER_DATA_KEY];
+  if (existing instanceof Set) {
+    for (const entry of existing as Set<PendingSubscription>) {
+      attachSubscription(entry, bridge);
+    }
+  }
+}
+
+export function unregisterXriftInstanceStateRuntimeBridge(
+  root: Object3D,
+  bridge: XriftInstanceStateRuntimeBridge,
+): void {
+  const holder = root.userData as Record<string, unknown>;
+  if (holder[XRIFT_INSTANCE_STATE_RUNTIME_USER_DATA_KEY] === bridge) {
+    delete holder[XRIFT_INSTANCE_STATE_RUNTIME_USER_DATA_KEY];
+  }
+  const existing = holder[XRIFT_INSTANCE_STATE_LISTENERS_USER_DATA_KEY];
+  if (existing instanceof Set) {
+    for (const entry of existing as Set<PendingSubscription>) {
+      entry.unsubscribeBridge?.();
+      entry.unsubscribeBridge = null;
+    }
+  }
+}
+
+/**
+ * Subscribes to shared action state on the runtime scope regardless of whether
+ * `XriftInstanceStateRuntime` mounts before or after the trigger runtime.
+ */
+export function subscribeXriftInstanceStateRuntime(
+  root: Object3D,
+  listener: XriftInstanceStateListener,
+): () => void {
+  const subscriptions = getSubscriptionSet(root);
+  const entry: PendingSubscription = { listener, unsubscribeBridge: null };
+  subscriptions.add(entry);
+  const bridge = findXriftInstanceStateRuntimeBridge(root);
+  if (bridge) {
+    attachSubscription(entry, bridge);
+  }
+  return () => {
+    entry.unsubscribeBridge?.();
+    entry.unsubscribeBridge = null;
+    subscriptions.delete(entry);
+    if (subscriptions.size === 0) {
+      const holder = root.userData as Record<string, unknown>;
+      if (holder[XRIFT_INSTANCE_STATE_LISTENERS_USER_DATA_KEY] === subscriptions) {
+        delete holder[XRIFT_INSTANCE_STATE_LISTENERS_USER_DATA_KEY];
+      }
+    }
+  };
+}
+
 /**
  * The id one shared action broadcasts under.
  *
@@ -88,10 +193,13 @@ export function xriftSharedActionStateId(target: {
   targetKind: string;
   property: string;
 }): string {
+  const normalizedComponentId = ENTITY_SCOPED_SHARED_TARGETS.has(target.targetKind)
+    ? ""
+    : (target.componentId ?? "");
   return [
     "xrift-action",
     target.entityId,
-    target.componentId ?? "",
+    normalizedComponentId,
     target.targetKind,
     target.property,
   ].join(":");
