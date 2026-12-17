@@ -1565,9 +1565,16 @@ export class InteractivityEngine {
     const property = this.configurationString(node, "property");
     if (!entityId || !targetKind || !property) return null;
     const componentId = this.configurationString(node, "component");
+    const entityScoped =
+      targetKind === "entity" ||
+      targetKind === "transform" ||
+      targetKind === "material" ||
+      targetKind === "scene" ||
+      targetKind === "player" ||
+      targetKind === "animation";
     return {
       entityId,
-      componentId: targetKind === "entity" ? null : componentId,
+      componentId: entityScoped ? null : componentId,
       targetKind,
       property,
       ...(this.configurationString(node, "shared") === "true"

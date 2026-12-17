@@ -1,5 +1,5 @@
 import { importShared } from './__federation_fn_import-Cv31_kr6.js';
-import { ae as XriftPlacementProvider, af as HDRLoader, ag as EXRLoader, ah as InteractivityEngine, ai as INTERACTIVITY_EXECUTED_OPERATIONS, aj as INTERACTIVITY_VALUE_OPERATIONS, ak as useXriftRuntimeScope, al as XRIFT_PLAYER_RUNTIME_USER_DATA_KEY, am as useXriftPlacementId, an as xriftPlacedId, ao as XRIFT_INSTANCE_STATE_RUNTIME_USER_DATA_KEY, ap as XriftRuntimeScope, y as XriftShadowMapSettings, aq as createXriftAnimationRuntimeBridge, ar as XRIFT_ANIMATION_RUNTIME_USER_DATA_KEY, w as XriftScriptParticleEmitter, s as XriftAudioSource, t as XriftInteractionTriggerRuntime, as as XriftSceneRuntime, x as XriftScriptRoot, $ as isCompiledScript, at as withXriftPlacement, a7 as resolveXriftGrabSources, u as XriftScriptHost, P as emitXriftInteraction, O as emitXriftGrabHold } from './interaction-trigger-runtime-Df5Z2B_T.js';
+import { ae as XriftPlacementProvider, af as HDRLoader, ag as EXRLoader, ah as InteractivityEngine, ai as INTERACTIVITY_EXECUTED_OPERATIONS, aj as INTERACTIVITY_VALUE_OPERATIONS, ak as useXriftRuntimeScope, al as XRIFT_PLAYER_RUNTIME_USER_DATA_KEY, am as useXriftPlacementId, an as xriftPlacedId, ao as registerXriftInstanceStateRuntimeBridge, ap as unregisterXriftInstanceStateRuntimeBridge, aq as XriftRuntimeScope, y as XriftShadowMapSettings, ar as createXriftAnimationRuntimeBridge, as as XRIFT_ANIMATION_RUNTIME_USER_DATA_KEY, w as XriftScriptParticleEmitter, s as XriftAudioSource, t as XriftInteractionTriggerRuntime, at as XriftSceneRuntime, x as XriftScriptRoot, $ as isCompiledScript, au as withXriftPlacement, a7 as resolveXriftGrabSources, u as XriftScriptHost, P as emitXriftInteraction, O as emitXriftGrabHold } from './interaction-trigger-runtime-CUUNnBDV.js';
 import { X as XriftInteractable } from './interactable-DgWIm5Cf.js';
 import { _ as __vitePreload } from './preload-helper-Dea3Szod.js';
 import { G as GLTFLoader, c as clone } from './GLTFLoader-CrGugxCy.js';
@@ -211,7 +211,7 @@ const {Fragment:_Fragment$1,jsx:_jsx$3,jsxs:_jsxs$1} = await importShared('react
 
 const {createPortal: createPortal$1} = await importShared('@react-three/fiber');
 
-const {Component: Component$1,createContext,useCallback,useContext,useEffect: useEffect$5,useLayoutEffect: useLayoutEffect$2,useMemo: useMemo$4,useRef: useRef$4,useState: useState$1} = await importShared('react');
+const {Component: Component$1,createContext,useCallback,useContext,useEffect: useEffect$5,useLayoutEffect: useLayoutEffect$3,useMemo: useMemo$4,useRef: useRef$4,useState: useState$1} = await importShared('react');
 
 const {BallCollider,ConvexHullCollider,CuboidCollider: CuboidCollider$1,TrimeshCollider,useRapier} = await importShared('@react-three/rapier');
 const XriftColliderLoadContext = createContext(null);
@@ -324,7 +324,7 @@ function XRiftStudioMeshColliders({ type, children, ...surface }) {
     const registration = useRef$4(null);
     const revision = useRef$4(0);
     const [projection, setProjection] = useState$1({ shapes: [], body: null, revision: 0 });
-    useLayoutEffect$2(() => {
+    useLayoutEffect$3(() => {
         const resource = tracker?.register() ?? null;
         registration.current = resource;
         return () => { resource?.dispose(); registration.current = null; };
@@ -333,7 +333,7 @@ function XRiftStudioMeshColliders({ type, children, ...surface }) {
         if (forRevision === revision.current)
             registration.current?.update(state);
     }, []);
-    useLayoutEffect$2(() => {
+    useLayoutEffect$3(() => {
         const root = source.current;
         if (!root)
             return;
@@ -3412,7 +3412,7 @@ UnrealBloomPass.BlurDirectionY = new Vector2$5( 0.0, 1.0 );
 
 const {useFrame: useFrame$2,useThree: useThree$1} = await importShared('@react-three/fiber');
 
-const {useEffect: useEffect$4,useLayoutEffect: useLayoutEffect$1,useMemo: useMemo$3,useRef: useRef$3} = await importShared('react');
+const {useEffect: useEffect$4,useLayoutEffect: useLayoutEffect$2,useMemo: useMemo$3,useRef: useRef$3} = await importShared('react');
 
 const {ACESFilmicToneMapping: ACESFilmicToneMapping$1,HalfFloatType: HalfFloatType$3,NoToneMapping: NoToneMapping$1,RGBAFormat: RGBAFormat$1,SRGBColorSpace: SRGBColorSpace$4,Vector2: Vector2$4,WebGLRenderTarget: WebGLRenderTarget$1} = await importShared('three');
 /** Canvas MSAA does not carry into offscreen targets. Keep the composer's
@@ -15890,9 +15890,10 @@ function XriftPlayerRuntime({ enabled = true }) {
  * not switched on in the other. A graph never sees that id. It sends and hears
  * the same names it always has.
  */
-const {useEffect: useEffect$1,useMemo: useMemo$1,useRef: useRef$1} = await importShared('react');
+const {useEffect: useEffect$1,useLayoutEffect: useLayoutEffect$1,useMemo: useMemo$1,useRef: useRef$1} = await importShared('react');
 
 const {useInstanceStateContext} = await importShared('@xrift/world-components');
+const useIsomorphicLayoutEffect = typeof window !== "undefined" ? useLayoutEffect$1 : useEffect$1;
 /** Only the ids this runtime owns, so an unrelated world state is left alone. */
 const SHARED_ACTION_PREFIX = "xrift-action:";
 function isSharedActionPayload(value) {
@@ -15916,17 +15917,24 @@ function XriftInstanceStateRuntime({ enabled = true, }) {
     const scene = useXriftRuntimeScope();
     const placementId = useXriftPlacementId();
     const { states, sendState } = useInstanceStateContext();
+    const statesRef = useRef$1(states);
+    const sendStateRef = useRef$1(sendState);
+    const placementIdRef = useRef$1(placementId);
+    statesRef.current = states;
+    sendStateRef.current = sendState;
+    placementIdRef.current = placementId;
     const listeners = useRef$1(new Set());
     /** What each id was last seen as, so a re-render is not replayed as a change. */
     const seen = useRef$1(new Map());
     const bridge = useMemo$1(() => ({
         send(stateId, payload) {
-            sendState(xriftPlacedId(placementId, stateId), payload);
+            sendStateRef.current(xriftPlacedId(placementIdRef.current, stateId), payload);
         },
         entries() {
             const collected = [];
-            for (const [roomKey, payload] of states) {
-                const stateId = sharedActionStateId(placementId, roomKey);
+            const currentPlacementId = placementIdRef.current;
+            for (const [roomKey, payload] of statesRef.current) {
+                const stateId = sharedActionStateId(currentPlacementId, roomKey);
                 if (stateId === null)
                     continue;
                 if (!isSharedActionPayload(payload))
@@ -15941,14 +15949,13 @@ function XriftInstanceStateRuntime({ enabled = true, }) {
                 listeners.current.delete(listener);
             };
         },
-    }), [placementId, sendState, states]);
-    useEffect$1(() => {
+    }), []);
+    useIsomorphicLayoutEffect(() => {
         if (!enabled)
             return;
-        const holder = scene.userData;
-        holder[XRIFT_INSTANCE_STATE_RUNTIME_USER_DATA_KEY] = bridge;
+        registerXriftInstanceStateRuntimeBridge(scene, bridge);
         return () => {
-            delete holder[XRIFT_INSTANCE_STATE_RUNTIME_USER_DATA_KEY];
+            unregisterXriftInstanceStateRuntimeBridge(scene, bridge);
         };
     }, [bridge, enabled, scene]);
     // The platform hands the map back on every change, so what changed is found
