@@ -1,5 +1,5 @@
 import { importShared } from './__federation_fn_import-Cv31_kr6.js';
-import { ae as XriftPlacementProvider, af as HDRLoader, ag as EXRLoader, ah as InteractivityEngine, ai as INTERACTIVITY_EXECUTED_OPERATIONS, aj as INTERACTIVITY_VALUE_OPERATIONS, ak as useXriftRuntimeScope, al as XRIFT_PLAYER_RUNTIME_USER_DATA_KEY, am as useXriftPlacementId, an as xriftPlacedId, ao as registerXriftInstanceStateRuntimeBridge, ap as unregisterXriftInstanceStateRuntimeBridge, aq as XriftRuntimeScope, y as XriftShadowMapSettings, ar as createXriftAnimationRuntimeBridge, as as XRIFT_ANIMATION_RUNTIME_USER_DATA_KEY, w as XriftScriptParticleEmitter, s as XriftAudioSource, t as XriftInteractionTriggerRuntime, at as XriftSceneRuntime, x as XriftScriptRoot, $ as isCompiledScript, au as withXriftPlacement, a7 as resolveXriftGrabSources, u as XriftScriptHost, P as emitXriftInteraction, O as emitXriftGrabHold } from './interaction-trigger-runtime-CUUNnBDV.js';
+import { ae as XriftPlacementProvider, af as HDRLoader, ag as EXRLoader, ah as InteractivityEngine, ai as INTERACTIVITY_EXECUTED_OPERATIONS, aj as INTERACTIVITY_VALUE_OPERATIONS, ak as useXriftRuntimeScope, al as XRIFT_PLAYER_RUNTIME_USER_DATA_KEY, am as useXriftPlacementId, an as xriftPlacedId, ao as registerXriftInstanceStateRuntimeBridge, ap as unregisterXriftInstanceStateRuntimeBridge, aq as XriftRuntimeScope, y as XriftShadowMapSettings, ar as createXriftAnimationRuntimeBridge, as as XRIFT_ANIMATION_RUNTIME_USER_DATA_KEY, w as XriftScriptParticleEmitter, s as XriftAudioSource, t as XriftInteractionTriggerRuntime, at as XriftSceneRuntime, x as XriftScriptRoot, $ as isCompiledScript, au as withXriftPlacement, a7 as resolveXriftGrabSources, u as XriftScriptHost, P as emitXriftInteraction, O as emitXriftGrabHold } from './interaction-trigger-runtime-ZwHNCOEe.js';
 import { X as XriftInteractable } from './interactable-DgWIm5Cf.js';
 import { _ as __vitePreload } from './preload-helper-Dea3Szod.js';
 import { G as GLTFLoader, c as clone } from './GLTFLoader-CrGugxCy.js';
@@ -17072,7 +17072,7 @@ function XriftRuntimeParticleAdapters({ result }) {
                 if (!config)
                     return [];
                 return [
-                    _jsx(Fragment, { children: createPortal(_jsx(XriftScriptParticleEmitter, { config: config, color: "#ffffff", opacity: 1 }, `${entity.id}:${component.id}`), target) }, `${entity.id}:${component.id}`),
+                    _jsx(Fragment, { children: createPortal(_jsx(XriftScriptParticleEmitter, { componentId: component.id, config: config, color: "#ffffff", opacity: 1 }, `${entity.id}:${component.id}`), target) }, `${entity.id}:${component.id}`),
                 ];
             });
         });

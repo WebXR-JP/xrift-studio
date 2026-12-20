@@ -728,6 +728,54 @@ function assertEveryEntityMarkerIsResolved(): void {
       "writeString and writeAsset must call applier.share when target.shared is true",
     );
   }
+
+  // Shared particle.restart writes repeat the same boolean value across presses,
+  // so each share must carry a distinct token that the sender can recognise and
+  // skip on echo while other viewers observe every trigger.
+  {
+    const scope = new Object3D();
+    const sent: Array<[string, XriftSharedActionPayload]> = [];
+    const bridge: XriftInstanceStateRuntimeBridge = {
+      send(stateId, payload) {
+        sent.push([stateId, payload]);
+      },
+      entries: () => [],
+      subscribe: () => () => {},
+    };
+    registerXriftInstanceStateRuntimeBridge(scope, bridge);
+    const restartApplier = createXriftInteractionApplier({
+      root: scope,
+      componentId: "component-trigger-restart",
+      order: 0,
+    });
+    const restartAction = action({
+      entityId: "entity-sign",
+      componentId: "component-sparks",
+      target: "particle",
+      property: "restart",
+      value: { kind: "bool", value: true },
+      shared: true,
+    });
+    restartApplier.share(restartAction);
+    restartApplier.share(restartAction);
+    assert(sent.length === 2, "each shared particle.restart press must be broadcast");
+    const firstToken = sent[0]![1].token;
+    const secondToken = sent[1]![1].token;
+    assert(
+      typeof firstToken === "string" &&
+        typeof secondToken === "string" &&
+        firstToken !== secondToken,
+      "repeated shared particle.restart payloads must carry distinct tokens",
+    );
+    assert(
+      restartApplier.consumeOwnSharedToken?.(firstToken) === true &&
+        restartApplier.consumeOwnSharedToken?.(firstToken) === false &&
+        restartApplier.consumeOwnSharedToken?.("remote:1") === false,
+      "consumeOwnSharedToken must match each locally sent token once and ignore remote tokens",
+    );
+    restartApplier.dispose();
+    unregisterXriftInstanceStateRuntimeBridge(scope, bridge);
+  }
 }
 
 function entityObject(entityId: string): Object3D {

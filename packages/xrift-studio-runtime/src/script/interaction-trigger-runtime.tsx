@@ -58,6 +58,7 @@ import {
   findXriftInstanceStateRuntimeBridge,
   subscribeXriftInstanceStateRuntime,
   xriftSharedActionStateId,
+  type XriftSharedActionPayload,
 } from "./instance-state-runtime.js";
 import { useXriftPlacementId, xriftReportingPlacementId } from "./placement.js";
 import { collectXriftInteractionActions } from "./interaction-trigger.js";
@@ -406,6 +407,8 @@ export type XriftInteractionApplier = {
    * bridge - an Item preview, a Scene View - drops it rather than failing.
    */
   share(action: XriftInteractionAction): void;
+  /** Returns true and forgets the token if this applier emitted it via `share`. */
+  consumeOwnSharedToken?(token: string): boolean;
   /** Releases every override this trigger owns, as Play Stop and unmount do. */
   dispose(): void;
 };
@@ -671,6 +674,9 @@ export function createXriftInteractionApplier({
     XriftParticleRuntimeOverrides
   >();
   let particleRestarts = 0;
+  const ownSharedTokens = new Set<string>();
+  const sharedTokenPrefix = Math.random().toString(36).slice(2, 10);
+  let sharedTokenSequence = 0;
 
   const applyParticle = (target: Object3D, action: XriftInteractionAction) => {
     forEachOwnedBridge(
@@ -1434,6 +1440,18 @@ export function createXriftInteractionApplier({
       // is not running. The local write already happened, so nothing is lost.
       if (!bridge) return;
       if (!action.value || action.value.kind === "linked") return;
+      const isRestartTrigger =
+        action.target === "particle" && action.property === "restart";
+      const token = isRestartTrigger
+        ? `${sharedTokenPrefix}:${++sharedTokenSequence}`
+        : undefined;
+      if (token) {
+        ownSharedTokens.add(token);
+        if (ownSharedTokens.size > 64) {
+          const oldest = ownSharedTokens.values().next().value;
+          if (oldest !== undefined) ownSharedTokens.delete(oldest);
+        }
+      }
       bridge.send(
         xriftSharedActionStateId({
           // Resolved, not the sentinel: `__xrift_self__` names a different
@@ -1443,10 +1461,14 @@ export function createXriftInteractionApplier({
           targetKind: action.target,
           property: action.property,
         }),
-        { value: action.value },
+        token ? { value: action.value, token } : { value: action.value },
       );
     },
+    consumeOwnSharedToken(token) {
+      return ownSharedTokens.delete(token);
+    },
     dispose() {
+      ownSharedTokens.clear();
       // Overrides are runtime-only, exactly like a Script's: leaving them
       // applied after Stop would show values the document never had.
       for (const bridge of animationOwners) bridge.removeOwner(owner);
@@ -1849,9 +1871,12 @@ export function XriftInteractionTriggerRuntime({
 
   useEffect(() => {
     if (!playing || sharedActions.size === 0) return;
-    const applyShared = (stateId: string, payload: { value: unknown }) => {
+    const applyShared = (stateId: string, payload: XriftSharedActionPayload) => {
       const action = sharedActions.get(stateId);
       if (!action) return;
+      if (payload.token && applier.consumeOwnSharedToken?.(payload.token)) {
+        return;
+      }
       const value = payload.value as XriftInteractionAction["value"];
       if (!value || value.kind === "linked") return;
       // The arriving value, not the authored one: a toggle that flipped to

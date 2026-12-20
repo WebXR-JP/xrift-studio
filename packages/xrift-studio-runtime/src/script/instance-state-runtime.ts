@@ -56,6 +56,12 @@ type PendingSubscription = {
 export type XriftSharedActionPayload = {
   /** Matches `XriftInteractionValue`, minus the kinds that cannot travel. */
   value: unknown;
+  /**
+   * Unique token for trigger-like writes (such as `particle.restart`) whose
+   * value repeats across presses, so every viewer observes each press and the
+   * sender can ignore its own echo.
+   */
+  token?: string;
 };
 
 export type XriftInstanceStateRuntimeBridge = {
