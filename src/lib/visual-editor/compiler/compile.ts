@@ -5870,18 +5870,6 @@ function renderParticleEmitter(
   );
   registerCompiledParticleRuntime(context);
 
-  if (properties.simulationSpace === "world") {
-    addDiagnostic(context, {
-      severity: "warning",
-      code: "particle-world-space-local-fallback",
-      message: "ワールド空間のパーティクルは、生成後のEntity移動に追従するローカル互換表示で出力します",
-      sceneId: context.scene.sceneId,
-      entityId: entity.id,
-      componentId: component.id,
-      assetId: candidate.id,
-      fieldPath: "properties.simulationSpace",
-    });
-  }
   if (properties.emission.bursts.length > 0) {
     addDiagnostic(context, {
       severity: "warning",

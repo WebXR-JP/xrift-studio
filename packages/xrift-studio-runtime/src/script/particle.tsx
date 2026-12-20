@@ -7,6 +7,8 @@ import {
   Color,
   DynamicDrawUsage,
   Euler,
+  Matrix3,
+  Matrix4,
   NormalBlending,
   PointsMaterial,
   SRGBColorSpace,
@@ -164,6 +166,8 @@ type ParticleSeed = {
   b: number;
   c: number;
   speed: number;
+  size: number;
+  rotation: number;
 };
 
 export type XriftScriptParticleEmitterProps = {
@@ -268,6 +272,108 @@ export function resolveXriftParticleBirthTime(
   return firstBirth + elapsedCycles * plan.duration;
 }
 
+export type XriftWorldSpaceParticleSlots = {
+  bornAt: Float64Array;
+  origins: Float32Array;
+  velocities: Float32Array;
+};
+
+export function createXriftWorldSpaceParticleSlots(
+  count: number,
+): XriftWorldSpaceParticleSlots {
+  const bornAt = new Float64Array(count);
+  bornAt.fill(Number.NaN);
+  return {
+    bornAt,
+    origins: new Float32Array(count * 3),
+    velocities: new Float32Array(count * 3),
+  };
+}
+
+/**
+ * Captures a particle's world-space origin and initial velocity at spawn time
+ * so subsequent emitter movement or rotation does not drag emitted particles.
+ */
+export function captureXriftWorldSpaceParticleSpawn(
+  slots: XriftWorldSpaceParticleSlots,
+  index: number,
+  bornAt: number,
+  localStart: Vector3,
+  localVelocity: Vector3,
+  emitterMatrixWorld: Matrix4,
+  emitterBasis: Matrix3,
+  scratch: Vector3,
+): void {
+  slots.bornAt[index] = bornAt;
+  const offset = index * 3;
+  scratch.copy(localStart).applyMatrix4(emitterMatrixWorld);
+  slots.origins[offset] = scratch.x;
+  slots.origins[offset + 1] = scratch.y;
+  slots.origins[offset + 2] = scratch.z;
+  scratch.copy(localVelocity).applyMatrix3(emitterBasis);
+  slots.velocities[offset] = scratch.x;
+  slots.velocities[offset + 1] = scratch.y;
+  slots.velocities[offset + 2] = scratch.z;
+}
+
+/**
+ * Evaluates a world-space particle at `age` and maps it back into the current
+ * emitter's local coordinates for rendering inside the emitter's `<points>`.
+ */
+export function evaluateXriftWorldSpaceParticleLocalPosition(
+  slots: XriftWorldSpaceParticleSlots,
+  index: number,
+  age: number,
+  gravity: readonly [number, number, number],
+  orbital: readonly [number, number, number],
+  inverseEmitterMatrixWorld: Matrix4,
+  orbitalRotation: Euler,
+  target: Vector3,
+): Vector3 {
+  const offset = index * 3;
+  const ox = slots.origins[offset]!;
+  const oy = slots.origins[offset + 1]!;
+  const oz = slots.origins[offset + 2]!;
+  const vx = slots.velocities[offset]!;
+  const vy = slots.velocities[offset + 1]!;
+  const vz = slots.velocities[offset + 2]!;
+  target.set(vx * age, vy * age, vz * age);
+  if (orbital[0] !== 0 || orbital[1] !== 0 || orbital[2] !== 0) {
+    orbitalRotation.set(orbital[0] * age, orbital[1] * age, orbital[2] * age);
+    target.applyEuler(orbitalRotation);
+  }
+  const halfAgeSq = age * age * 0.5;
+  target.set(
+    ox + target.x + gravity[0] * halfAgeSq,
+    oy + target.y + gravity[1] * halfAgeSq,
+    oz + target.z + gravity[2] * halfAgeSq,
+  );
+  return target.applyMatrix4(inverseEmitterMatrixWorld);
+}
+
+/** Evaluates a single particle's rendered size from `startSize` and `sizeOverLifetime`. */
+export function evaluateXriftParticleSize(
+  config: Pick<XriftParticleConfig, "startSize" | "sizeOverLifetime">,
+  sizeSeed: number,
+  normalizedAge: number,
+): number {
+  const startSize = mix(config.startSize.min, config.startSize.max, sizeSeed);
+  const lifeScale = mix(
+    config.sizeOverLifetime.min,
+    config.sizeOverLifetime.max,
+    normalizedAge,
+  );
+  return Math.max(0.001, startSize * lifeScale);
+}
+
+/** Evaluates a single particle's initial sprite rotation angle in radians. */
+export function evaluateXriftParticleRotation(
+  config: Pick<XriftParticleConfig, "startRotation">,
+  rotationSeed: number,
+): number {
+  return mix(config.startRotation.min, config.startRotation.max, rotationSeed);
+}
+
 /**
  * One particle implementation for Studio Play and generated World / Item.
  * Script controls are discovered through the stable userData bridge.
@@ -299,39 +405,86 @@ export const XriftScriptParticleEmitter: FC<
     [runtimeBridge],
   );
   const geometry = useMemo(() => createGeometry(count), [count]);
-  const material = useMemo(
-    () =>
-      new PointsMaterial({
-        color,
-        map: map ?? null,
-        size: baseParticleSize(config),
-        sizeAttenuation: true,
-        transparent: true,
-        opacity: clampUnit(opacity) * clampUnit(displayOpacityScale),
-        vertexColors: true,
-        alphaTest: map ? 0.01 : 0,
-        depthWrite: config.renderer.blending !== "additive",
-        blending:
-          config.renderer.blending === "additive"
-            ? AdditiveBlending
-            : NormalBlending,
-      }),
-    [color, config, displayOpacityScale, map, opacity],
-  );
+  const material = useMemo(() => {
+    const next = new PointsMaterial({
+      color,
+      map: map ?? null,
+      size: 1,
+      sizeAttenuation: true,
+      transparent: true,
+      opacity: clampUnit(opacity) * clampUnit(displayOpacityScale),
+      vertexColors: true,
+      alphaTest: map ? 0.01 : 0,
+      depthWrite: config.renderer.blending !== "additive",
+      blending:
+        config.renderer.blending === "additive"
+          ? AdditiveBlending
+          : NormalBlending,
+    });
+    next.customProgramCacheKey = () => "xrift-particle-points-v1";
+    next.onBeforeCompile = (shader) => {
+      shader.vertexShader = shader.vertexShader
+        .replace(
+          "uniform float size;",
+          "attribute float aParticleSize;\nattribute float aParticleRotation;\nvarying float vParticleRotation;\nuniform float size;",
+        )
+        .replace(
+          "gl_PointSize = size;",
+          "gl_PointSize = size * aParticleSize;\nvParticleRotation = aParticleRotation;",
+        );
+      shader.fragmentShader = shader.fragmentShader
+        .replace(
+          "uniform vec3 diffuse;",
+          "varying float vParticleRotation;\nuniform vec3 diffuse;",
+        )
+        .replace(
+          "#include <map_particle_fragment>",
+          `#if defined( USE_MAP ) || defined( USE_ALPHAMAP )
+\t#if defined( USE_POINTS_UV )
+\t\tvec2 uv = vUv;
+\t#else
+\t\tvec2 centeredPointCoord = vec2( gl_PointCoord.x, 1.0 - gl_PointCoord.y ) - vec2( 0.5 );
+\t\tfloat cosRot = cos( vParticleRotation );
+\t\tfloat sinRot = sin( vParticleRotation );
+\t\tvec2 rotatedPointCoord = vec2(
+\t\t\tcenteredPointCoord.x * cosRot - centeredPointCoord.y * sinRot,
+\t\t\tcenteredPointCoord.x * sinRot + centeredPointCoord.y * cosRot
+\t\t) + vec2( 0.5 );
+\t\tvec2 uv = ( uvTransform * vec3( rotatedPointCoord, 1.0 ) ).xy;
+\t#endif
+#endif
+#ifdef USE_MAP
+\tdiffuseColor *= texture2D( map, uv );
+#endif
+#ifdef USE_ALPHAMAP
+\tdiffuseColor.a *= texture2D( alphaMap, uv ).g;
+#endif`,
+        );
+    };
+    return next;
+  }, [color, config, displayOpacityScale, map, opacity]);
   const seeds = useMemo(
     () => Array.from({ length: count }, (_, index) => particleSeed(index)),
+    [count],
+  );
+  const worldSlots = useMemo(
+    () => createXriftWorldSpaceParticleSlots(count),
     [count],
   );
   const velocity = useMemo(() => new Vector3(), []);
   const start = useMemo(() => new Vector3(), []);
   const positionValue = useMemo(() => new Vector3(), []);
+  const scratchVector = useMemo(() => new Vector3(), []);
   const orbitalRotation = useMemo(() => new Euler(), []);
   const currentColor = useMemo(() => new Color(), []);
+  const emitterBasis = useMemo(() => new Matrix3(), []);
+  const inverseEmitterMatrixWorld = useMemo(() => new Matrix4(), []);
 
   useEffect(() => {
     elapsedRef.current = 0;
     restartRevisionRef.current = 0;
-  }, [config]);
+    worldSlots.bornAt.fill(Number.NaN);
+  }, [config, worldSlots]);
 
   useEffect(() => () => geometry.dispose(), [geometry]);
   useEffect(() => () => material.dispose(), [material]);
@@ -342,9 +495,9 @@ export const XriftScriptParticleEmitter: FC<
     if (restartRevisionRef.current !== restartRevision) {
       restartRevisionRef.current = restartRevision;
       elapsedRef.current = 0;
+      worldSlots.bornAt.fill(Number.NaN);
     }
-    material.size =
-      baseParticleSize(config) * Math.max(0, runtime.sizeMultiplier ?? 1);
+    material.size = Math.max(0, runtime.sizeMultiplier ?? 1);
     material.color.set(runtime.color ?? color);
     material.opacity =
       clampUnit(opacity) *
@@ -352,6 +505,7 @@ export const XriftScriptParticleEmitter: FC<
       clampUnit(runtime.opacity ?? 1);
     if (runtime.stopped) {
       elapsedRef.current = 0;
+      worldSlots.bornAt.fill(Number.NaN);
       if (pointsRef.current) pointsRef.current.visible = false;
       clearGeometry(geometry, count);
       return;
@@ -362,16 +516,31 @@ export const XriftScriptParticleEmitter: FC<
     const elapsed = elapsedRef.current;
     const position = geometry.getAttribute("position") as BufferAttribute;
     const colors = geometry.getAttribute("color") as BufferAttribute;
+    const sizes = geometry.getAttribute("aParticleSize") as BufferAttribute;
+    const rotations = geometry.getAttribute("aParticleRotation") as BufferAttribute;
     const emissionPlan =
       runtime.emissionRate === undefined
         ? authoredEmissionPlan
         : createXriftParticleEmissionPlan(config, runtime.emissionRate);
     const speedMultiplier = Math.max(0, runtime.speedMultiplier ?? 1);
+    const points = pointsRef.current;
+    let useWorldSpace = false;
+    let emitterMatrixWorld: Matrix4 | null = null;
+    if (config.simulationSpace === "world" && points) {
+      points.updateWorldMatrix(true, false);
+      if (Math.abs(points.matrixWorld.determinant()) > 1e-12) {
+        emitterMatrixWorld = points.matrixWorld;
+        emitterBasis.setFromMatrix4(emitterMatrixWorld);
+        inverseEmitterMatrixWorld.copy(emitterMatrixWorld).invert();
+        useWorldSpace = true;
+      }
+    }
     let visibleParticleCount = 0;
 
     for (let index = 0; index < count; index += 1) {
       if (index >= emissionPlan.activeCount) {
-        hideParticle(position, colors, index);
+        worldSlots.bornAt[index] = Number.NaN;
+        hideParticle(position, colors, sizes, rotations, index);
         continue;
       }
       const seed = seeds[index]!;
@@ -387,7 +556,8 @@ export const XriftScriptParticleEmitter: FC<
         startDelay,
       );
       if (bornAt === null) {
-        hideParticle(position, colors, index);
+        worldSlots.bornAt[index] = Number.NaN;
+        hideParticle(position, colors, sizes, rotations, index);
         continue;
       }
       const rawAge = elapsed - bornAt;
@@ -396,34 +566,70 @@ export const XriftScriptParticleEmitter: FC<
         mix(config.startLifetime.min, config.startLifetime.max, seed.b),
       );
       if (rawAge < 0 || rawAge > lifetime) {
-        hideParticle(position, colors, index);
+        worldSlots.bornAt[index] = Number.NaN;
+        hideParticle(position, colors, sizes, rotations, index);
         continue;
       }
       const age = rawAge;
       visibleParticleCount += 1;
       const normalizedAge = Math.max(0, Math.min(1, age / lifetime));
-      const speed =
-        mix(config.startSpeed.min, config.startSpeed.max, seed.speed) *
-        speedMultiplier;
-      initialParticle(config.shape, seed, start, velocity);
-      velocity.multiplyScalar(speed);
-      positionValue.set(
-        start.x +
-          (velocity.x + config.velocityOverLifetime.linear[0]) * age +
-          config.gravity[0] * age * age * 0.5,
-        start.y +
-          (velocity.y + config.velocityOverLifetime.linear[1]) * age +
-          config.gravity[1] * age * age * 0.5,
-        start.z +
-          (velocity.z + config.velocityOverLifetime.linear[2]) * age +
-          config.gravity[2] * age * age * 0.5,
-      );
-      orbitalRotation.set(
-        config.velocityOverLifetime.orbital[0] * age,
-        config.velocityOverLifetime.orbital[1] * age,
-        config.velocityOverLifetime.orbital[2] * age,
-      );
-      positionValue.applyEuler(orbitalRotation);
+      if (useWorldSpace && emitterMatrixWorld) {
+        if (worldSlots.bornAt[index] !== bornAt) {
+          const speed =
+            mix(config.startSpeed.min, config.startSpeed.max, seed.speed) *
+            speedMultiplier;
+          initialParticle(config.shape, seed, start, velocity);
+          velocity.multiplyScalar(speed);
+          velocity.set(
+            velocity.x + config.velocityOverLifetime.linear[0],
+            velocity.y + config.velocityOverLifetime.linear[1],
+            velocity.z + config.velocityOverLifetime.linear[2],
+          );
+          captureXriftWorldSpaceParticleSpawn(
+            worldSlots,
+            index,
+            bornAt,
+            start,
+            velocity,
+            emitterMatrixWorld,
+            emitterBasis,
+            scratchVector,
+          );
+        }
+        evaluateXriftWorldSpaceParticleLocalPosition(
+          worldSlots,
+          index,
+          age,
+          config.gravity,
+          config.velocityOverLifetime.orbital,
+          inverseEmitterMatrixWorld,
+          orbitalRotation,
+          positionValue,
+        );
+      } else {
+        const speed =
+          mix(config.startSpeed.min, config.startSpeed.max, seed.speed) *
+          speedMultiplier;
+        initialParticle(config.shape, seed, start, velocity);
+        velocity.multiplyScalar(speed);
+        positionValue.set(
+          start.x +
+            (velocity.x + config.velocityOverLifetime.linear[0]) * age +
+            config.gravity[0] * age * age * 0.5,
+          start.y +
+            (velocity.y + config.velocityOverLifetime.linear[1]) * age +
+            config.gravity[1] * age * age * 0.5,
+          start.z +
+            (velocity.z + config.velocityOverLifetime.linear[2]) * age +
+            config.gravity[2] * age * age * 0.5,
+        );
+        orbitalRotation.set(
+          config.velocityOverLifetime.orbital[0] * age,
+          config.velocityOverLifetime.orbital[1] * age,
+          config.velocityOverLifetime.orbital[2] * age,
+        );
+        positionValue.applyEuler(orbitalRotation);
+      }
       position.setXYZ(
         index,
         positionValue.x,
@@ -445,9 +651,19 @@ export const XriftScriptParticleEmitter: FC<
         currentColor.b,
         mix(startColor[3], endColor[3], normalizedAge),
       );
+      sizes.setX(
+        index,
+        evaluateXriftParticleSize(config, seed.size, normalizedAge),
+      );
+      rotations.setX(
+        index,
+        evaluateXriftParticleRotation(config, seed.rotation),
+      );
     }
     position.needsUpdate = true;
     colors.needsUpdate = true;
+    sizes.needsUpdate = true;
+    rotations.needsUpdate = true;
     if (pointsRef.current) {
       pointsRef.current.visible = visibleParticleCount > 0;
     }
@@ -459,6 +675,7 @@ export const XriftScriptParticleEmitter: FC<
       geometry={geometry}
       material={material}
       userData={runtimeUserData}
+      frustumCulled={config.simulationSpace !== "world"}
       castShadow={config.renderer.castShadow}
       receiveShadow={config.renderer.receiveShadow}
     />
@@ -496,55 +713,65 @@ function createBurstBirthTimes(
   return birthTimes;
 }
 
-function baseParticleSize(config: XriftParticleConfig): number {
-  return Math.max(
-    0.001,
-    ((config.startSize.min + config.startSize.max) / 2) *
-      ((config.sizeOverLifetime.min + config.sizeOverLifetime.max) / 2),
-  );
-}
-
 function createGeometry(count: number): BufferGeometry {
   const geometry = new BufferGeometry();
   const positions = new Float32Array(count * 3);
   const colors = new Float32Array(count * 4);
+  const sizes = new Float32Array(count);
+  const rotations = new Float32Array(count);
   for (let index = 0; index < count; index += 1) {
     positions[index * 3 + 1] = -10_000;
   }
   const position = new BufferAttribute(positions, 3);
   const color = new BufferAttribute(colors, 4);
+  const size = new BufferAttribute(sizes, 1);
+  const rotation = new BufferAttribute(rotations, 1);
   position.setUsage(DynamicDrawUsage);
   color.setUsage(DynamicDrawUsage);
+  size.setUsage(DynamicDrawUsage);
+  rotation.setUsage(DynamicDrawUsage);
   geometry.setAttribute("position", position);
   geometry.setAttribute("color", color);
+  geometry.setAttribute("aParticleSize", size);
+  geometry.setAttribute("aParticleRotation", rotation);
   return geometry;
 }
 
 function clearGeometry(geometry: BufferGeometry, count: number): void {
   const position = geometry.getAttribute("position") as BufferAttribute;
   const colors = geometry.getAttribute("color") as BufferAttribute;
+  const sizes = geometry.getAttribute("aParticleSize") as BufferAttribute;
+  const rotations = geometry.getAttribute("aParticleRotation") as BufferAttribute;
   for (let index = 0; index < count; index += 1) {
-    hideParticle(position, colors, index);
+    hideParticle(position, colors, sizes, rotations, index);
   }
   position.needsUpdate = true;
   colors.needsUpdate = true;
+  sizes.needsUpdate = true;
+  rotations.needsUpdate = true;
 }
 
 function hideParticle(
   position: BufferAttribute,
   colors: BufferAttribute,
+  sizes: BufferAttribute,
+  rotations: BufferAttribute,
   index: number,
 ): void {
   position.setXYZ(index, 0, -10_000, 0);
   colors.setXYZW(index, 0, 0, 0, 0);
+  sizes.setX(index, 0);
+  rotations.setX(index, 0);
 }
 
 function particleSeed(index: number): ParticleSeed {
   return {
-    a: hash(index * 4 + 1),
-    b: hash(index * 4 + 2),
-    c: hash(index * 4 + 3),
-    speed: hash(index * 4 + 4),
+    a: hash(index * 6 + 1),
+    b: hash(index * 6 + 2),
+    c: hash(index * 6 + 3),
+    speed: hash(index * 6 + 4),
+    size: hash(index * 6 + 5),
+    rotation: hash(index * 6 + 6),
   };
 }
 
