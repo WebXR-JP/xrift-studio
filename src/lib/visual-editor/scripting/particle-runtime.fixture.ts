@@ -1,6 +1,12 @@
+import { Euler, Matrix3, Matrix4, Quaternion, Vector3 } from "three";
 import {
+  captureXriftWorldSpaceParticleSpawn,
   createXriftParticleEmissionPlan,
   createXriftParticleRuntimeBridge,
+  createXriftWorldSpaceParticleSlots,
+  evaluateXriftParticleRotation,
+  evaluateXriftParticleSize,
+  evaluateXriftWorldSpaceParticleLocalPosition,
   resolveXriftParticleBirthTime,
   type XriftParticleConfig,
 } from "../../../../packages/xrift-studio-runtime/src/script/particle";
@@ -117,6 +123,75 @@ export function runParticleRuntimeFixtureAssertions(): void {
     normalizeParticleProperties({ maxParticles: 100_000 }).maxParticles ===
       10_000,
     "authoring and runtime Particle capacity must share the 10,000 limit",
+  );
+
+  // World-space particles capture their emitter transform at spawn time and
+  // remain independent of later emitter translation, rotation, or scale.
+  const worldSlots = createXriftWorldSpaceParticleSlots(4);
+  const spawnMatrix = new Matrix4().compose(
+    new Vector3(1, 2, 3),
+    new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), Math.PI / 2),
+    new Vector3(0.5, 0.5, 0.5),
+  );
+  const spawnBasis = new Matrix3().setFromMatrix4(spawnMatrix);
+  captureXriftWorldSpaceParticleSpawn(
+    worldSlots,
+    0,
+    0.25,
+    new Vector3(0, 0, 0),
+    new Vector3(0, 0, -4),
+    spawnMatrix,
+    spawnBasis,
+    new Vector3(),
+  );
+  const movedMatrix = new Matrix4().compose(
+    new Vector3(10, -4, 7),
+    new Quaternion().setFromEuler(new Euler(Math.PI / 4, -Math.PI / 3, 0)),
+    new Vector3(2, 2, 2),
+  );
+  const movedInverse = movedMatrix.clone().invert();
+  const localRendered = evaluateXriftWorldSpaceParticleLocalPosition(
+    worldSlots,
+    0,
+    0.5,
+    [0, -10, 0],
+    [0, 0, 0],
+    movedInverse,
+    new Euler(),
+    new Vector3(),
+  );
+  const worldRendered = localRendered.clone().applyMatrix4(movedMatrix);
+  // Local velocity (0, 0, -4) rotated +90 deg around Y and scaled by 0.5 -> (-2, 0, 0).
+  // After age=0.5s with world gravity (0, -10, 0): (1 - 1, 2 - 1.25, 3) = (0, 0.75, 3).
+  assert(
+    Math.abs(worldRendered.x - 0) < 0.0001 &&
+      Math.abs(worldRendered.y - 0.75) < 0.0001 &&
+      Math.abs(worldRendered.z - 3) < 0.0001,
+    `world-space particle followed moved emitter: got (${worldRendered.x}, ${worldRendered.y}, ${worldRendered.z})`,
+  );
+
+  // Per-particle startSize, sizeOverLifetime, and startRotation must evaluate
+  // per seed and age rather than collapsing to a single material average.
+  const sizeConfig = particleConfig({
+    startSize: { min: 1, max: 3 },
+    sizeOverLifetime: { min: 1, max: 0.2 },
+    startRotation: { min: 0, max: Math.PI },
+  });
+  const youngLarge = evaluateXriftParticleSize(sizeConfig, 1, 0);
+  const oldLarge = evaluateXriftParticleSize(sizeConfig, 1, 1);
+  const youngSmall = evaluateXriftParticleSize(sizeConfig, 0, 0);
+  assert(
+    Math.abs(youngLarge - 3) < 0.0001 &&
+      Math.abs(oldLarge - 0.6) < 0.0001 &&
+      Math.abs(youngSmall - 1) < 0.0001,
+    `per-particle size evaluation drifted: youngLarge=${youngLarge}, oldLarge=${oldLarge}, youngSmall=${youngSmall}`,
+  );
+  const rotStart = evaluateXriftParticleRotation(sizeConfig, 0);
+  const rotHalf = evaluateXriftParticleRotation(sizeConfig, 0.5);
+  assert(
+    Math.abs(rotStart - 0) < 0.0001 &&
+      Math.abs(rotHalf - Math.PI / 2) < 0.0001,
+    `per-particle rotation evaluation drifted: rotStart=${rotStart}, rotHalf=${rotHalf}`,
   );
 }
 
