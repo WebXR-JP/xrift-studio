@@ -4,7 +4,29 @@ import { installPositionalAudioCleanup } from "../positional-audio-cleanup.js";
 import { createSceneRenderTarget } from "../scene/postprocessing.js";
 import { resolveXriftRuntimePhysicsMode, type XriftRuntimePhysicsSetting } from "../physics-mode.js";
 import { XriftModelInstancing } from "../script/model-instancing.js";
-import { XriftShadowMapSettings, type XriftShadowMapType } from "../script/light.js";
+import {
+  applyLightRuntimeState,
+  createXriftLightRuntimeBridge,
+  XRIFT_LIGHT_RUNTIME_USER_DATA_KEY,
+  XriftShadowMapSettings,
+  type XriftLightRuntimeBridge,
+  type XriftShadowMapType,
+} from "../script/light.js";
+import { XRIFT_SCENE_SKYBOX_USER_DATA_KEY } from "../scene-constants.js";
+import {
+  applyXriftTextRuntimeOverrides,
+  createXriftTextRuntimeBridge,
+  XRIFT_TEXT_RUNTIME_USER_DATA_KEY,
+  type XriftTextRuntimeBridge,
+} from "../script/text-runtime.js";
+import {
+  applyXriftImageRuntimeOverrides,
+  createXriftImageRuntimeBridge,
+  XRIFT_IMAGE_RUNTIME_USER_DATA_KEY,
+  type XriftImageRuntimeBridge,
+} from "../script/image-runtime.js";
+import { XriftTextPanelObject, type XriftTextPanelConfig } from "../text-panel.js";
+import { XriftImageQuadObject, type XriftImageQuadConfig } from "../image-quad.js";
 import { XriftScriptHost, XriftScriptRoot } from "../script/host.js";
 import {
   isCompiledScript,
@@ -79,6 +101,7 @@ import {
   Euler,
   Fog,
   Group,
+  Light,
   LoopOnce,
   LoopRepeat,
   Matrix4,
@@ -90,6 +113,7 @@ import {
   SRGBColorSpace,
   ShaderMaterial,
   SphereGeometry,
+  Texture,
   Vector2,
   Vector3,
 } from "three";
@@ -273,6 +297,7 @@ function XriftRuntimeScene({
       {ownsWorldSettings ? <XriftRuntimeSpawnPointAdapter result={result} /> : null}
       <XriftRuntimeParticleAdapters result={result} />
       <XriftRuntimeAudioAdapters result={result} />
+      <XriftRuntimeLightTextImageBridges result={result} />
       <XriftRuntimeInteractionTriggers result={result} ownsWorldSettings={ownsWorldSettings} />
       <XriftRuntimeWrappersAndScripts result={result} modules={scripts} ownsWorldSettings={ownsWorldSettings} />
     </XriftRuntimeScope>
@@ -412,6 +437,7 @@ function XriftRuntimeSceneEnvironment({ result }: { result: XriftLoadResult }) {
     mesh.name = "xrift-scene-skybox";
     mesh.frustumCulled = false;
     mesh.renderOrder = -1;
+    mesh.userData[XRIFT_SCENE_SKYBOX_USER_DATA_KEY] = true;
     if (settings.skybox.projection === "infinite") {
       mesh.scale.setScalar(100);
     } else {
@@ -1434,6 +1460,58 @@ function runtimeScriptAssetUrls(
   return urls;
 }
 
+function resolveRuntimeParticleAppearance(
+  result: XriftLoadResult,
+  properties: Record<string, unknown>,
+): { color: Color | string; opacity: number; map: Texture | null } {
+  const renderer = isRecord(properties.renderer) ? properties.renderer : {};
+  const textureAssetId =
+    typeof renderer.textureAssetId === "string" && renderer.textureAssetId.trim()
+      ? renderer.textureAssetId
+      : undefined;
+  const map = textureAssetId ? result.textures.get(textureAssetId) ?? null : null;
+  const materialAssetId =
+    typeof renderer.materialAssetId === "string" && renderer.materialAssetId.trim()
+      ? renderer.materialAssetId
+      : undefined;
+  const materialAsset = materialAssetId
+    ? result.manifest.assets[materialAssetId]
+    : undefined;
+  if (materialAsset?.kind === "material") {
+    const props = materialAsset.properties;
+    const pbr = isRecord(props.pbrMetallicRoughness)
+      ? props.pbrMetallicRoughness
+      : undefined;
+    const factor = pbr?.baseColorFactor;
+    if (
+      Array.isArray(factor) &&
+      factor.length >= 3 &&
+      factor.slice(0, 3).every((v) => typeof v === "number" && Number.isFinite(v))
+    ) {
+      const color = new Color().setRGB(
+        factor[0] as number,
+        factor[1] as number,
+        factor[2] as number,
+        SRGBColorSpace,
+      );
+      const opacity =
+        typeof factor[3] === "number" && Number.isFinite(factor[3])
+          ? factor[3]
+          : typeof props.opacity === "number" && Number.isFinite(props.opacity)
+            ? props.opacity
+            : 1;
+      return { color, opacity, map };
+    }
+    const color = typeof props.color === "string" ? props.color : "#ffffff";
+    const opacity =
+      typeof props.opacity === "number" && Number.isFinite(props.opacity)
+        ? props.opacity
+        : 1;
+    return { color, opacity, map };
+  }
+  return { color: "#ffffff", opacity: 1, map };
+}
+
 function XriftRuntimeParticleAdapters({ result }: { result: XriftLoadResult }) {
   const portals = useMemo(() => {
     const scene = result.manifest.scenes[result.manifest.entryScene];
@@ -1449,14 +1527,16 @@ function XriftRuntimeParticleAdapters({ result }: { result: XriftLoadResult }) {
         if (!asset || asset.kind !== "particle") return [];
         const config = parseRuntimeParticleConfig(asset.properties);
         if (!config) return [];
+        const appearance = resolveRuntimeParticleAppearance(result, asset.properties);
         return [
           <Fragment key={`${entity.id}:${component.id}`}>{createPortal(
             <XriftScriptParticleEmitter
               key={`${entity.id}:${component.id}`}
               componentId={component.id}
               config={config}
-              color="#ffffff"
-              opacity={1}
+              color={appearance.color}
+              opacity={appearance.opacity}
+              map={appearance.map}
             />,
             target,
           )}</Fragment>,
@@ -1465,6 +1545,187 @@ function XriftRuntimeParticleAdapters({ result }: { result: XriftLoadResult }) {
     });
   }, [result]);
   return <>{portals}</>;
+}
+
+/**
+ * Attaches runtime override bridges onto Light, Text, and Image objects loaded
+ * by `XriftThreeLoader`, so Node Graphs and Scripts can read and update them in
+ * browser-published worlds and items the same way they do in Play and Classic.
+ */
+function XriftRuntimeLightTextImageBridges({ result }: { result: XriftLoadResult }) {
+  const invalidate = useThree((state) => state.invalidate);
+  const entries = useMemo(() => {
+    const scene = result.manifest.scenes[result.manifest.entryScene];
+    const lightComponents = new Map<
+      string,
+      Extract<XriftRuntimeComponent, { type: "light" }>
+    >();
+    if (scene) {
+      for (const entity of Object.values(scene.entities)) {
+        for (const component of entity.components) {
+          if (component.type === "light") {
+            lightComponents.set(component.id, component);
+          }
+        }
+      }
+    }
+    const lights: Array<{
+      light: Light;
+      bridge: XriftLightRuntimeBridge;
+      baked: boolean;
+      appliedRevision: number;
+    }> = [];
+    const texts: Array<{
+      panel: XriftTextPanelObject;
+      bridge: XriftTextRuntimeBridge;
+      baseConfig: XriftTextPanelConfig;
+      backgroundTexture: Texture | null;
+      appliedRevision: number;
+    }> = [];
+    const images: Array<{
+      quad: XriftImageQuadObject;
+      bridge: XriftImageRuntimeBridge;
+      baseConfig: XriftImageQuadConfig;
+      texture: Texture | null;
+      appliedRevision: number;
+    }> = [];
+
+    result.root.traverse((object) => {
+      const componentId = object.userData.xriftStudioComponentId;
+      if (typeof componentId !== "string" || !componentId) return;
+      if (object instanceof Light) {
+        const component = lightComponents.get(componentId);
+        if (!component) return;
+        const baked = Boolean(
+          (component as { baked?: unknown }).baked === true ||
+            (component as { lightBakeMode?: unknown }).lightBakeMode === "baked",
+        );
+        const bridge = createXriftLightRuntimeBridge({
+          componentId,
+          lightType: component.lightType,
+          enabled: component.enabled,
+          color: component.color,
+          intensity: component.intensity,
+          ...(component.lightType === "point" || component.lightType === "spot"
+            ? { distance: component.distance ?? 0 }
+            : {}),
+        });
+        lights.push({ light: object, bridge, baked, appliedRevision: bridge.read().revision });
+        return;
+      }
+      if (object instanceof XriftTextPanelObject) {
+        const baseConfig = object.userData.xriftRuntimeTextConfig as
+          | XriftTextPanelConfig
+          | undefined;
+        if (!baseConfig) return;
+        const backgroundTexture =
+          (object.userData.xriftRuntimeTextBackgroundTexture as Texture | null | undefined) ??
+          null;
+        const bridge = createXriftTextRuntimeBridge(componentId);
+        texts.push({
+          panel: object,
+          bridge,
+          baseConfig,
+          backgroundTexture,
+          appliedRevision: bridge.read().revision,
+        });
+        return;
+      }
+      if (object instanceof XriftImageQuadObject) {
+        const baseConfig = object.userData.xriftRuntimeImageConfig as
+          | XriftImageQuadConfig
+          | undefined;
+        if (!baseConfig) return;
+        const texture =
+          (object.userData.xriftRuntimeImageTexture as Texture | null | undefined) ??
+          null;
+        const bridge = createXriftImageRuntimeBridge(componentId);
+        images.push({
+          quad: object,
+          bridge,
+          baseConfig,
+          texture,
+          appliedRevision: bridge.read().revision,
+        });
+      }
+    });
+    return { lights, texts, images };
+  }, [result]);
+
+  useLayoutEffect(() => {
+    for (const entry of entries.lights) {
+      (entry.light.userData as Record<string, unknown>)[
+        XRIFT_LIGHT_RUNTIME_USER_DATA_KEY
+      ] = entry.bridge;
+    }
+    for (const entry of entries.texts) {
+      (entry.panel.userData as Record<string, unknown>)[
+        XRIFT_TEXT_RUNTIME_USER_DATA_KEY
+      ] = entry.bridge;
+    }
+    for (const entry of entries.images) {
+      (entry.quad.userData as Record<string, unknown>)[
+        XRIFT_IMAGE_RUNTIME_USER_DATA_KEY
+      ] = entry.bridge;
+    }
+    return () => {
+      for (const entry of entries.lights) {
+        const holder = entry.light.userData as Record<string, unknown>;
+        if (holder[XRIFT_LIGHT_RUNTIME_USER_DATA_KEY] === entry.bridge) {
+          delete holder[XRIFT_LIGHT_RUNTIME_USER_DATA_KEY];
+        }
+      }
+      for (const entry of entries.texts) {
+        const holder = entry.panel.userData as Record<string, unknown>;
+        if (holder[XRIFT_TEXT_RUNTIME_USER_DATA_KEY] === entry.bridge) {
+          delete holder[XRIFT_TEXT_RUNTIME_USER_DATA_KEY];
+        }
+      }
+      for (const entry of entries.images) {
+        const holder = entry.quad.userData as Record<string, unknown>;
+        if (holder[XRIFT_IMAGE_RUNTIME_USER_DATA_KEY] === entry.bridge) {
+          delete holder[XRIFT_IMAGE_RUNTIME_USER_DATA_KEY];
+        }
+      }
+    };
+  }, [entries]);
+
+  useFrame(() => {
+    let changed = false;
+    for (const entry of entries.lights) {
+      const state = entry.bridge.read();
+      if (entry.appliedRevision === state.revision) continue;
+      entry.appliedRevision = state.revision;
+      applyLightRuntimeState(entry.light, state, entry.baked);
+      changed = true;
+    }
+    for (const entry of entries.texts) {
+      const state = entry.bridge.read();
+      if (entry.appliedRevision === state.revision) continue;
+      entry.appliedRevision = state.revision;
+      entry.panel.update(
+        applyXriftTextRuntimeOverrides(entry.baseConfig, state.overrides),
+        entry.backgroundTexture,
+      );
+      entry.panel.visible = state.enabled ?? true;
+      changed = true;
+    }
+    for (const entry of entries.images) {
+      const state = entry.bridge.read();
+      if (entry.appliedRevision === state.revision) continue;
+      entry.appliedRevision = state.revision;
+      entry.quad.update(
+        applyXriftImageRuntimeOverrides(entry.baseConfig, state.overrides),
+        entry.texture,
+        false,
+      );
+      entry.quad.visible = state.enabled ?? true;
+      changed = true;
+    }
+    if (changed) invalidate();
+  });
+
+  return null;
 }
 
 function XriftRuntimeAudioAdapters({ result }: { result: XriftLoadResult }) {

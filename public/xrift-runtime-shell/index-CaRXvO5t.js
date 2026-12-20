@@ -1,11 +1,11 @@
 import { importShared } from './__federation_fn_import-Cv31_kr6.js';
-import { ae as XriftPlacementProvider, af as HDRLoader, ag as EXRLoader, ah as InteractivityEngine, ai as INTERACTIVITY_EXECUTED_OPERATIONS, aj as INTERACTIVITY_VALUE_OPERATIONS, ak as useXriftRuntimeScope, al as XRIFT_PLAYER_RUNTIME_USER_DATA_KEY, am as useXriftPlacementId, an as xriftPlacedId, ao as registerXriftInstanceStateRuntimeBridge, ap as unregisterXriftInstanceStateRuntimeBridge, aq as XriftRuntimeScope, y as XriftShadowMapSettings, ar as createXriftAnimationRuntimeBridge, as as XRIFT_ANIMATION_RUNTIME_USER_DATA_KEY, w as XriftScriptParticleEmitter, s as XriftAudioSource, t as XriftInteractionTriggerRuntime, at as XriftSceneRuntime, x as XriftScriptRoot, $ as isCompiledScript, au as withXriftPlacement, a7 as resolveXriftGrabSources, u as XriftScriptHost, P as emitXriftInteraction, O as emitXriftGrabHold } from './interaction-trigger-runtime-ZwHNCOEe.js';
+import { af as XriftPlacementProvider, ag as HDRLoader, ah as EXRLoader, ai as InteractivityEngine, aj as INTERACTIVITY_EXECUTED_OPERATIONS, ak as INTERACTIVITY_VALUE_OPERATIONS, al as XRIFT_SCENE_SKYBOX_USER_DATA_KEY, am as useXriftRuntimeScope, an as XRIFT_PLAYER_RUNTIME_USER_DATA_KEY, ao as useXriftPlacementId, ap as xriftPlacedId, aq as registerXriftInstanceStateRuntimeBridge, ar as unregisterXriftInstanceStateRuntimeBridge, as as XriftRuntimeScope, y as XriftShadowMapSettings, at as createXriftAnimationRuntimeBridge, au as XRIFT_ANIMATION_RUNTIME_USER_DATA_KEY, w as XriftScriptParticleEmitter, s as XriftAudioSource, K as createXriftLightRuntimeBridge, av as createXriftTextRuntimeBridge, aw as createXriftImageRuntimeBridge, p as XRIFT_LIGHT_RUNTIME_USER_DATA_KEY, ax as XRIFT_TEXT_RUNTIME_USER_DATA_KEY, ay as XRIFT_IMAGE_RUNTIME_USER_DATA_KEY, z as applyLightRuntimeState, az as applyXriftTextRuntimeOverrides, aA as applyXriftImageRuntimeOverrides, t as XriftInteractionTriggerRuntime, aB as XriftSceneRuntime, x as XriftScriptRoot, a0 as isCompiledScript, aC as withXriftPlacement, a8 as resolveXriftGrabSources, u as XriftScriptHost, Q as emitXriftInteraction, P as emitXriftGrabHold } from './interaction-trigger-runtime-CfVAJk5T.js';
+import { T as Text, p as preloadFont } from './troika-three-text.esm-szExcRTD.js';
 import { X as XriftInteractable } from './interactable-DgWIm5Cf.js';
 import { _ as __vitePreload } from './preload-helper-Dea3Szod.js';
 import { G as GLTFLoader, c as clone } from './GLTFLoader-CrGugxCy.js';
 import { DRACOLoader } from './__federation_shared_three/addons/loaders/DRACOLoader.js-1ybSt2LY.js';
 import { KTX2Loader } from './__federation_shared_three/addons/loaders/KTX2Loader.js-BTHEZ17d.js';
-import { T as Text, p as preloadFont } from './troika-three-text.esm-szExcRTD.js';
 
 /**
  * Coordinates this far below the mesh's own size are float noise, not shape.
@@ -3585,6 +3585,505 @@ function XriftModelInstancing({ entityIds, entityKey = "xriftEntityId", root }) 
     return _jsx$2("group", { ref: anchor });
 }
 
+const __vite_import_meta_env__ = {"BASE_URL": "/"};
+const TEXT_FONT_DIRECTORY = "xrift-studio/vendor/text-fonts";
+function textFontFileName(font, weight) {
+  return `${font.id}-${font.subset}-${weight}-normal.woff`;
+}
+const AUTOMATIC_TEXT_FONT_ID = "auto";
+const TEXT_FONT_CATALOG = [
+  japanese("noto-sans-jp", "Noto Sans JP", "標準的なゴシック体", "sans", [400, 700])
+];
+const CATALOG_BY_ID = new Map(TEXT_FONT_CATALOG.map((font) => [font.id, font]));
+const DEFAULT_TEXT_FONT_ID = "noto-sans-jp";
+function getTextFontDefinition(fontId) {
+  if (!fontId || fontId === AUTOMATIC_TEXT_FONT_ID)
+    return void 0;
+  return CATALOG_BY_ID.get(fontId);
+}
+function resolveTextFontWeight(font, requested) {
+  const target = Number.isFinite(requested) ? Number(requested) : 400;
+  let best = font.weights[0] ?? 400;
+  for (const weight of font.weights) {
+    if (Math.abs(weight - target) < Math.abs(best - target))
+      best = weight;
+  }
+  return best;
+}
+function resolveTextFontUrl(fontId, fontWeight, directoryUrl) {
+  const font = getTextFontDefinition(fontId) ?? CATALOG_BY_ID.get(DEFAULT_TEXT_FONT_ID);
+  const weight = resolveTextFontWeight(font, fontWeight);
+  const directory = directoryUrl ?? resolveTextFontDirectoryUrl();
+  const withTrailingSlash = directory.endsWith("/") ? directory : `${directory}/`;
+  return `${withTrailingSlash}${textFontFileName(font, weight)}`;
+}
+function resolveTextFontDirectoryUrl(baseUrl) {
+  const base = (defaultTextFontBaseUrl()).trim() || "/";
+  const baseWithTrailingSlash = base.endsWith("/") ? base : `${base}/`;
+  return `${baseWithTrailingSlash}${TEXT_FONT_DIRECTORY}/`;
+}
+function defaultTextFontBaseUrl() {
+  const env = __vite_import_meta_env__;
+  return env?.BASE_URL;
+}
+function japanese(id, label, labelJa, category, weights) {
+  return { id, label, labelJa, category, subset: "japanese", weights, license: "OFL-1.1" };
+}
+
+/**
+ * Text component configuration and plate geometry, with no Three.js import.
+ *
+ * The authoring layer (SceneDocument, Inspector, compiler) and the renderers
+ * describe a Text panel with the same types, so a caption cannot be normalized
+ * one way when it is edited and another way when it is drawn. Keeping this file
+ * free of `three` is what lets the document layer share it.
+ */
+const DEFAULT_TEXT_BACKGROUND = {
+    mode: "none",
+    color: "#0f172a",
+    opacity: 0.85,
+    paddingX: 0.08,
+    paddingY: 0.06,
+    fit: "text",
+    width: 1,
+    height: 0.4,
+    offset: 0.005,
+    doubleSided: false,
+};
+/**
+ * Size and centre of the background plate in the Text's local space.
+ *
+ * `blockBounds` is troika's measured `[minX, minY, maxX, maxY]` for the whole
+ * text block, already shifted by the anchor. It is `null` before the first sync
+ * completes, which is why a text-fitted plate reports no rectangle rather than
+ * flashing at some guessed size.
+ */
+function resolveTextPanelPlate(background, blockBounds, anchorX, anchorY) {
+    if (background.mode === "none")
+        return null;
+    if (background.fit === "fixed") {
+        const width = Math.max(0.001, background.width);
+        const height = Math.max(0.001, background.height);
+        return {
+            width,
+            height,
+            centerX: anchorX === "left" ? width / 2 : anchorX === "right" ? -width / 2 : 0,
+            centerY: anchorY === "top" ? -height / 2 : anchorY === "bottom" ? height / 2 : 0,
+        };
+    }
+    if (!blockBounds || blockBounds.length < 4)
+        return null;
+    const minX = blockBounds[0] ?? 0;
+    const minY = blockBounds[1] ?? 0;
+    const maxX = blockBounds[2] ?? 0;
+    const maxY = blockBounds[3] ?? 0;
+    if (![minX, minY, maxX, maxY].every((value) => Number.isFinite(value)))
+        return null;
+    const width = Math.max(0.001, maxX - minX + background.paddingX * 2);
+    const height = Math.max(0.001, maxY - minY + background.paddingY * 2);
+    return {
+        width,
+        height,
+        centerX: (minX + maxX) / 2,
+        centerY: (minY + maxY) / 2,
+    };
+}
+
+/**
+ * Shared implementation of the Text component's rendering.
+ *
+ * One Three.js object graph backs every surface that draws Studio text: the
+ * editor viewport, Play, the published runtime and the generated Classic
+ * source. Keeping the geometry, the plate layout and the font handling here is
+ * what stops a wall label from being laid out one way while editing and another
+ * way once the world is uploaded.
+ *
+ * The object is a `Group` of two children:
+ *
+ *   - a troika SDF `Text`, which stays crisp at any distance, and
+ *   - an optional unlit background plate sized from the text's own measured
+ *     bounds, so a caption plate fits its caption without anyone typing width
+ *     and height by hand.
+ */
+const {DoubleSide: DoubleSide$4,FrontSide: FrontSide$3,Group: Group$4,Mesh: Mesh$6,MeshBasicMaterial: MeshBasicMaterial$2,PlaneGeometry: PlaneGeometry$2,Shape: Shape$1,ShapeGeometry} = await importShared('three');
+/**
+ * Han unification means an unqualified CJK run can resolve to a Chinese face,
+ * which renders Japanese kanji with the wrong shapes. Studio authors Japanese
+ * worlds, so the fallback resolver is told which language it is typesetting.
+ */
+const TEXT_PANEL_LANG = "ja";
+const fontLoadStates = new Map();
+const fontLoadRequests = new Map();
+/**
+ * How long a font read may take before the automatic face is used instead.
+ *
+ * troika only logs a font it could not read, so nothing else would report one.
+ * In practice its loader answers either way — a missing file resolves through
+ * its own fallback in about the time a present one takes (measured against a
+ * 404 base) — so this is the guard for a read that never answers at all rather
+ * than the normal failure path. The wait is long enough that a slow connection
+ * is never mistaken for a missing file.
+ */
+const FONT_LOAD_TIMEOUT_MS = 10000;
+/**
+ * One character, so the request actually reaches the font.
+ *
+ * troika short-circuits an empty string before loading anything and reports
+ * success, which would be indistinguishable from a font that loaded. Basic
+ * Latin is present in every bundled subset, including the Japanese ones.
+ */
+const FONT_PROBE_CHARACTER = "A";
+/**
+ * Loads a catalog font through troika before handing its URL to a `Text`.
+ *
+ * troika logs a failed font read and then never resolves that request, so text
+ * assigned an unreachable font simply never appears. The file is bundled rather
+ * than downloaded, so this now guards a missing or misplaced copy rather than a
+ * blocked CDN: checking first falls back to the automatic Noto face and still
+ * shows the words.
+ *
+ * The check goes through troika's own loader rather than `fetch`. The read is
+ * same-origin either way, but a published world is scanned as a bundle, and a
+ * `fetch` in the world's own code is reported as `no-network-without-permission`
+ * whatever it requests — which would make every world containing Text declare a
+ * network permission it does not use. See THIRD_PARTY_ASSETS.md.
+ */
+function loadTextPanelFont(url) {
+    const cached = fontLoadStates.get(url);
+    if (cached)
+        return Promise.resolve(cached);
+    const pending = fontLoadRequests.get(url);
+    if (pending)
+        return pending;
+    const request = new Promise((resolve) => {
+        const timer = setTimeout(() => resolve("failed"), FONT_LOAD_TIMEOUT_MS);
+        const settle = (state) => {
+            clearTimeout(timer);
+            resolve(state);
+        };
+        try {
+            preloadFont({ font: url, characters: FONT_PROBE_CHARACTER }, () => settle("loaded"));
+        }
+        catch {
+            settle("failed");
+        }
+    }).then((state) => {
+        fontLoadStates.set(url, state);
+        fontLoadRequests.delete(url);
+        return state;
+    });
+    fontLoadRequests.set(url, request);
+    return request;
+}
+/** Synchronous view of the font cache, for renderers that cannot await. */
+function peekTextPanelFont(url) {
+    return fontLoadStates.get(url);
+}
+class XriftTextPanelObject extends Group$4 {
+    constructor() {
+        super();
+        this.plateGeometryKey = "";
+        this.config = null;
+        /** Guards against a slow font resolving after a later config replaced it. */
+        this.fontGeneration = 0;
+        this.onLayout = null;
+        this.text = new Text();
+        this.plate = new Mesh$6(new PlaneGeometry$2(1, 1), new MeshBasicMaterial$2());
+        this.plate.visible = false;
+        // Drawn before the glyphs so a translucent plate blends against the world
+        // behind it rather than over the text it is meant to sit behind.
+        this.plate.renderOrder = -1;
+        this.add(this.plate);
+        this.add(this.text);
+    }
+    /** Invoked after every sync, once the plate has been resized. */
+    setLayoutListener(listener) {
+        this.onLayout = listener;
+    }
+    update(config, backgroundTexture) {
+        this.config = config;
+        const text = this.text;
+        text.text = config.text;
+        text.color = config.color;
+        text.fontSize = config.fontSize;
+        text.maxWidth = config.maxWidth ?? Infinity;
+        text.anchorX = config.anchorX;
+        text.anchorY = config.anchorY;
+        text.outlineWidth = config.outlineWidth;
+        text.outlineColor = config.outlineColor;
+        text.textAlign = config.textAlign ?? "center";
+        text.lineHeight = config.lineHeight ?? "normal";
+        text.letterSpacing = config.letterSpacing ?? 0;
+        text.fontWeight = config.fontWeight ?? 400;
+        text.lang = TEXT_PANEL_LANG;
+        const background = config.background ?? DEFAULT_TEXT_BACKGROUND;
+        const hasPlate = background.mode !== "none";
+        // Only nudged when a plate exists: an offset applied to free-standing text
+        // would bias its depth against unrelated geometry for no reason.
+        text.depthOffset = hasPlate ? -1 : 0;
+        this.applyPlateMaterial(background, backgroundTexture);
+        // The plate is placed from whatever bounds are already known so a fixed
+        // panel appears at once and an edited caption keeps its plate instead of
+        // blinking out until the new typesetting lands.
+        this.layoutPlate();
+        this.applyFont(config);
+    }
+    dispose() {
+        this.text.dispose();
+        this.plate.geometry.dispose();
+        this.plate.material.dispose();
+        // three r186 gave Object3D its own dispose() and asks subclasses to call
+        // it. A host on an older three has none, so it runs only where it exists.
+        Group$4.prototype.dispose?.call(this);
+    }
+    /**
+     * Decides the font before the Text is ever rendered, then typesets once.
+     *
+     * troika typesets from `onBeforeRender`, so the first drawn frame starts a
+     * sync with whatever font is set at that moment, and a sync that never
+     * completes silently swallows every sync queued behind it. Two consequences
+     * shape this:
+     *
+     * - Assigning a URL that turns out to be unreachable is unrecoverable, which
+     *   is why the file is fetched first and a failure falls back to troika's own
+     *   face instead.
+     * - Letting the first frame sync on troika's face while the bundled font
+     *   downloads sends every glyph to its per-script fallback CDN, and if that
+     *   CDN is blocked the Text is stuck there even after its own font arrives.
+     *   Hiding the Text keeps `onBeforeRender` from firing until the decision is
+     *   made; the background plate is already in place, so a panel is not blank
+     *   while it waits.
+     */
+    applyFont(config) {
+        const url = config.fontUrl ??
+            resolveTextFontUrl(config.fontId, config.fontWeight, config.fontDirectoryUrl);
+        const generation = ++this.fontGeneration;
+        const known = peekTextPanelFont(url);
+        if (known) {
+            this.setFont(known === "loaded" ? url : null);
+            return;
+        }
+        this.text.visible = false;
+        void loadTextPanelFont(url).then((state) => {
+            if (generation !== this.fontGeneration)
+                return;
+            this.setFont(state === "loaded" ? url : null);
+            this.onLayout?.();
+        });
+    }
+    setFont(url) {
+        this.text.font = url;
+        this.text.visible = true;
+        this.text.sync(() => this.layoutPlate());
+    }
+    applyPlateMaterial(background, backgroundTexture) {
+        const material = this.plate.material;
+        if (background.mode === "none") {
+            this.plate.visible = false;
+            material.map = null;
+            return;
+        }
+        const opacity = clampUnit$1(background.opacity);
+        material.color.set(background.color);
+        material.map = background.mode === "texture" ? backgroundTexture : null;
+        material.opacity = opacity;
+        material.transparent = opacity < 1 || background.mode === "texture";
+        // Cutout rather than sorted blending: a signage PNG keeps writing depth, so
+        // it does not disappear behind or in front of nearby world geometry.
+        material.alphaTest = background.mode === "texture" ? 0.01 : 0;
+        material.depthWrite = true;
+        material.side = background.doubleSided ? DoubleSide$4 : FrontSide$3;
+        material.toneMapped = false;
+        material.needsUpdate = true;
+    }
+    layoutPlate() {
+        const config = this.config;
+        if (!config)
+            return;
+        const background = config.background ?? DEFAULT_TEXT_BACKGROUND;
+        const plate = resolveTextPanelPlate(background, this.text.textRenderInfo?.blockBounds ?? null, config.anchorX, config.anchorY);
+        if (!plate) {
+            this.plate.visible = false;
+            this.onLayout?.();
+            return;
+        }
+        this.plate.visible = true;
+        const borderRadius = background.borderRadius ?? 0;
+        const geometryKey = `${plate.width}:${plate.height}:${borderRadius}`;
+        if (geometryKey !== this.plateGeometryKey) {
+            const previous = this.plate.geometry;
+            this.plate.geometry = createTextPanelPlateGeometry(plate.width, plate.height, borderRadius);
+            previous.dispose();
+            this.plateGeometryKey = geometryKey;
+        }
+        this.plate.scale.set(plate.width, plate.height, 1);
+        this.plate.position.set(plate.centerX, plate.centerY, -Math.abs(background.offset));
+        this.onLayout?.();
+    }
+}
+/** Unit geometry; scaling by width/height retains the requested radius in metres. */
+function createTextPanelPlateGeometry(width, height, requestedRadius) {
+    const radius = Number.isFinite(requestedRadius) ? Math.min(Math.max(0, requestedRadius), width / 2, height / 2) : 0;
+    if (radius === 0)
+        return new PlaneGeometry$2(1, 1);
+    const rx = radius / width, ry = radius / height;
+    const shape = new Shape$1();
+    shape.moveTo(-0.5 + rx, -0.5);
+    shape.lineTo(0.5 - rx, -0.5);
+    shape.absellipse(0.5 - rx, -0.5 + ry, rx, ry, -Math.PI / 2, 0, false, 0);
+    shape.lineTo(0.5, 0.5 - ry);
+    shape.absellipse(0.5 - rx, 0.5 - ry, rx, ry, 0, Math.PI / 2, false, 0);
+    shape.lineTo(-0.5 + rx, 0.5);
+    shape.absellipse(-0.5 + rx, 0.5 - ry, rx, ry, Math.PI / 2, Math.PI, false, 0);
+    shape.lineTo(-0.5, -0.5 + ry);
+    shape.absellipse(-0.5 + rx, -0.5 + ry, rx, ry, Math.PI, Math.PI * 1.5, false, 0);
+    shape.closePath();
+    const geometry = new ShapeGeometry(shape, 8);
+    const position = geometry.getAttribute("position"), uv = geometry.getAttribute("uv");
+    for (let index = 0; index < position.count; index++)
+        uv.setXY(index, position.getX(index) + 0.5, position.getY(index) + 0.5);
+    return geometry;
+}
+function clampUnit$1(value) {
+    if (!Number.isFinite(value))
+        return 1;
+    return Math.min(1, Math.max(0, value));
+}
+
+/**
+ * Image component configuration and quad geometry, with no Three.js import.
+ *
+ * The authoring layer (SceneDocument, Inspector, compiler) and the renderers
+ * describe an Image with the same types, the way the Text panel does, so a
+ * picture cannot be sized one way while it is edited and another way once the
+ * world is published. Keeping this file free of `three` is what lets the
+ * document layer share it.
+ */
+/**
+ * Size and centre of the quad in the Image's local space.
+ *
+ * `imageAspect` is width divided by height of the decoded picture, or `null`
+ * when there is no picture to measure. Without a fixed height and without a
+ * picture the quad is square, which is the honest shape for「まだ画像を選んで
+ * いない」rather than a guess at what will be chosen.
+ */
+function resolveImageQuadPlate(config, imageAspect) {
+    const width = Math.max(0.001, config.width);
+    const aspect = imageAspect !== null && Number.isFinite(imageAspect) && imageAspect > 0
+        ? imageAspect
+        : 1;
+    const height = Math.max(0.001, config.height !== undefined && Number.isFinite(config.height) && config.height > 0
+        ? config.height
+        : width / aspect);
+    return {
+        width,
+        height,
+        centerX: config.anchorX === "left" ? width / 2 : config.anchorX === "right" ? -width / 2 : 0,
+        centerY: config.anchorY === "top" ? -height / 2 : config.anchorY === "bottom" ? height / 2 : 0,
+    };
+}
+
+/**
+ * Shared implementation of the Image component's rendering.
+ *
+ * One Three.js object backs every surface that draws a Studio Image: the
+ * editor viewport, Play, the published runtime and the generated Classic
+ * source. Keeping the quad, its sizing and its material handling here is what
+ * stops a gallery picture from being one size while editing and another once
+ * the world is uploaded — the same reason the Text panel is shared.
+ *
+ * The object is a `Group` with one child, a plane sized from the config and
+ * the decoded picture's own aspect ratio, so an author sets a width and the
+ * photo keeps its proportions without anyone typing a height.
+ */
+const {DoubleSide: DoubleSide$3,FrontSide: FrontSide$2,Group: Group$3,Mesh: Mesh$5,MeshBasicMaterial: MeshBasicMaterial$1,MeshStandardMaterial: MeshStandardMaterial$1,PlaneGeometry: PlaneGeometry$1} = await importShared('three');
+/**
+ * Width divided by height of a decoded Texture, or null when it is not known.
+ *
+ * Both an ordinary image and a KTX2 `CompressedTexture` report their size on
+ * `image`, so one read serves every format the runtime loads.
+ */
+function imageTextureAspect(texture) {
+    const image = texture?.image;
+    const width = typeof image?.width === "number" ? image.width : 0;
+    const height = typeof image?.height === "number" ? image.height : 0;
+    return width > 0 && height > 0 ? width / height : null;
+}
+class XriftImageQuadObject extends Group$3 {
+    constructor() {
+        super();
+        this.plate = new Mesh$5(new PlaneGeometry$1(1, 1), new MeshBasicMaterial$1());
+        this.plate.visible = false;
+        this.add(this.plate);
+    }
+    /**
+     * Applies a config and the decoded picture.
+     *
+     * `awaitingTexture` says a picture was chosen but has not arrived yet. The
+     * quad is hidden until it does rather than shown at a guessed size, the way
+     * a text-fitted plate waits for its typesetting — a photo that pops in as a
+     * square and then snaps to its real shape reads as a glitch.
+     */
+    update(config, texture, awaitingTexture = false) {
+        this.applyMaterial(config, texture);
+        if (awaitingTexture && !texture) {
+            this.plate.visible = false;
+            return;
+        }
+        const plate = resolveImageQuadPlate(config, imageTextureAspect(texture));
+        this.plate.visible = true;
+        this.plate.scale.set(plate.width, plate.height, 1);
+        this.plate.position.set(plate.centerX, plate.centerY, 0);
+    }
+    dispose() {
+        this.plate.geometry.dispose();
+        this.plate.material.dispose();
+        // three r186 gave Object3D its own dispose() and asks subclasses to call
+        // it. A host on an older three has none, so it runs only where it exists.
+        Group$3.prototype.dispose?.call(this);
+    }
+    applyMaterial(config, texture) {
+        const wantsLit = config.lit;
+        const current = this.plate.material;
+        const isLit = current instanceof MeshStandardMaterial$1;
+        if (wantsLit !== isLit) {
+            current.dispose();
+            this.plate.material = wantsLit
+                ? new MeshStandardMaterial$1({ roughness: 1, metalness: 0 })
+                : new MeshBasicMaterial$1();
+        }
+        const material = this.plate.material;
+        const opacity = clampUnit(config.opacity);
+        material.color.set(config.color);
+        material.map = texture;
+        material.opacity = opacity;
+        material.transparent = true;
+        if (config.alphaMode === "blend") {
+            // Sorted blending: a soft edge or a translucent overlay composes over
+            // whatever is behind it, at the cost of not writing depth.
+            material.alphaTest = 0;
+            material.depthWrite = false;
+        }
+        else {
+            // Cutout rather than sorted blending: a photo or a signage PNG keeps
+            // writing depth, so it never vanishes behind or in front of nearby
+            // geometry. The same choice the Text plate makes for its image.
+            material.alphaTest = 0.01;
+            material.depthWrite = true;
+        }
+        material.side = config.doubleSided ? DoubleSide$3 : FrontSide$2;
+        // An unlit picture is shown exactly as authored, so it skips tone mapping
+        // the way the Text plate does; a lit one is part of the scene's light.
+        material.toneMapped = wantsLit;
+        material.needsUpdate = true;
+    }
+}
+function clampUnit(value) {
+    if (!Number.isFinite(value))
+        return 1;
+    return Math.min(1, Math.max(0, value));
+}
+
 const {jsx:_jsx$1} = await importShared('react/jsx-runtime');
 
 const {useItem} = await importShared('@xrift/world-components');
@@ -3675,13 +4174,13 @@ function segmentsMeet(a, b, c, d) {
     return (((ac > EPSILON$1 && ad < -EPSILON$1) || (ac < -EPSILON$1 && ad > EPSILON$1)) && ((ca > EPSILON$1 && cb < -EPSILON$1) || (ca < -EPSILON$1 && cb > EPSILON$1))) || onSegment(a, b, c) || onSegment(a, b, d) || onSegment(c, d, a) || onSegment(c, d, b);
 }
 
-const {ExtrudeGeometry,Shape: Shape$1,Vector2: Vector2$3} = await importShared('three');
+const {ExtrudeGeometry,Shape,Vector2: Vector2$3} = await importShared('three');
 /** One geometry factory for Edit, Play, JSX publication and the Three runtime. */
 function createXriftExtrudeGeometry(profile) {
     const error = validateXriftExtrudeProfile(profile);
     if (error)
         throw new Error(error);
-    const shape = new Shape$1(profile.points.map(([x, y]) => new Vector2$3(x, y)));
+    const shape = new Shape(profile.points.map(([x, y]) => new Vector2$3(x, y)));
     return new ExtrudeGeometry(shape, { depth: profile.depth, steps: 1, bevelEnabled: false, curveSegments: 1 });
 }
 
@@ -3835,7 +4334,7 @@ function resolveXriftCylinderGeometryArgs(options) {
     ];
 }
 
-const {BufferGeometry: BufferGeometry$3,FileLoader: FileLoader$1,Float32BufferAttribute: Float32BufferAttribute$1,Group: Group$4,LineBasicMaterial,LineSegments,Loader: Loader$1,Material: Material$1,Mesh: Mesh$6,MeshPhongMaterial,Points,PointsMaterial,Vector3: Vector3$3,Color: Color$5,SRGBColorSpace: SRGBColorSpace$3} = await importShared('three');
+const {BufferGeometry: BufferGeometry$3,FileLoader: FileLoader$1,Float32BufferAttribute: Float32BufferAttribute$1,Group: Group$2,LineBasicMaterial,LineSegments,Loader: Loader$1,Material: Material$1,Mesh: Mesh$4,MeshPhongMaterial,Points,PointsMaterial,Vector3: Vector3$3,Color: Color$5,SRGBColorSpace: SRGBColorSpace$3} = await importShared('three');
 
 
 // o object_name | g group_name
@@ -4593,7 +5092,7 @@ class OBJLoader extends Loader$1 {
 
 		state.finalize();
 
-		const container = new Group$4();
+		const container = new Group$2();
 		container.materialLibraries = [].concat( state.materialLibraries );
 
 		const hasPrimitives = ! ( state.objects.length === 1 && state.objects[ 0 ].geometry.vertices.length === 0 );
@@ -4720,7 +5219,7 @@ class OBJLoader extends Loader$1 {
 
 					} else {
 
-						mesh = new Mesh$6( buffergeometry, createdMaterials );
+						mesh = new Mesh$4( buffergeometry, createdMaterials );
 
 					}
 
@@ -4736,7 +5235,7 @@ class OBJLoader extends Loader$1 {
 
 					} else {
 
-						mesh = new Mesh$6( buffergeometry, createdMaterials[ 0 ] );
+						mesh = new Mesh$4( buffergeometry, createdMaterials[ 0 ] );
 
 					}
 
@@ -4793,7 +5292,7 @@ class RGBELoader extends HDRLoader {
 
 }
 
-const {Color: Color$4,Matrix4: Matrix4$2,Mesh: Mesh$5,Plane,ShaderMaterial: ShaderMaterial$3,UniformsUtils: UniformsUtils$1,Vector3: Vector3$2,Vector4: Vector4$2,WebGLRenderTarget,HalfFloatType: HalfFloatType$2} = await importShared('three');
+const {Color: Color$4,Matrix4: Matrix4$2,Mesh: Mesh$3,Plane,ShaderMaterial: ShaderMaterial$3,UniformsUtils: UniformsUtils$1,Vector3: Vector3$2,Vector4: Vector4$2,WebGLRenderTarget,HalfFloatType: HalfFloatType$2} = await importShared('three');
 
 
 /**
@@ -4818,7 +5317,7 @@ const {Color: Color$4,Matrix4: Matrix4$2,Mesh: Mesh$5,Plane,ShaderMaterial: Shad
  * @augments Mesh
  * @three_import import { Reflector } from 'three/addons/objects/Reflector.js';
  */
-class Reflector extends Mesh$5 {
+class Reflector extends Mesh$3 {
 
 	/**
 	 * Constructs a new reflector.
@@ -12093,505 +12592,6 @@ const threeVrm = /*#__PURE__*/Object.freeze(/*#__PURE__*/Object.defineProperty({
     VRMUtils
 }, Symbol.toStringTag, { value: 'Module' }));
 
-const __vite_import_meta_env__ = {"BASE_URL": "/"};
-const TEXT_FONT_DIRECTORY = "xrift-studio/vendor/text-fonts";
-function textFontFileName(font, weight) {
-  return `${font.id}-${font.subset}-${weight}-normal.woff`;
-}
-const AUTOMATIC_TEXT_FONT_ID = "auto";
-const TEXT_FONT_CATALOG = [
-  japanese("noto-sans-jp", "Noto Sans JP", "標準的なゴシック体", "sans", [400, 700])
-];
-const CATALOG_BY_ID = new Map(TEXT_FONT_CATALOG.map((font) => [font.id, font]));
-const DEFAULT_TEXT_FONT_ID = "noto-sans-jp";
-function getTextFontDefinition(fontId) {
-  if (!fontId || fontId === AUTOMATIC_TEXT_FONT_ID)
-    return void 0;
-  return CATALOG_BY_ID.get(fontId);
-}
-function resolveTextFontWeight(font, requested) {
-  const target = Number.isFinite(requested) ? Number(requested) : 400;
-  let best = font.weights[0] ?? 400;
-  for (const weight of font.weights) {
-    if (Math.abs(weight - target) < Math.abs(best - target))
-      best = weight;
-  }
-  return best;
-}
-function resolveTextFontUrl(fontId, fontWeight, directoryUrl) {
-  const font = getTextFontDefinition(fontId) ?? CATALOG_BY_ID.get(DEFAULT_TEXT_FONT_ID);
-  const weight = resolveTextFontWeight(font, fontWeight);
-  const directory = directoryUrl ?? resolveTextFontDirectoryUrl();
-  const withTrailingSlash = directory.endsWith("/") ? directory : `${directory}/`;
-  return `${withTrailingSlash}${textFontFileName(font, weight)}`;
-}
-function resolveTextFontDirectoryUrl(baseUrl) {
-  const base = (defaultTextFontBaseUrl()).trim() || "/";
-  const baseWithTrailingSlash = base.endsWith("/") ? base : `${base}/`;
-  return `${baseWithTrailingSlash}${TEXT_FONT_DIRECTORY}/`;
-}
-function defaultTextFontBaseUrl() {
-  const env = __vite_import_meta_env__;
-  return env?.BASE_URL;
-}
-function japanese(id, label, labelJa, category, weights) {
-  return { id, label, labelJa, category, subset: "japanese", weights, license: "OFL-1.1" };
-}
-
-/**
- * Text component configuration and plate geometry, with no Three.js import.
- *
- * The authoring layer (SceneDocument, Inspector, compiler) and the renderers
- * describe a Text panel with the same types, so a caption cannot be normalized
- * one way when it is edited and another way when it is drawn. Keeping this file
- * free of `three` is what lets the document layer share it.
- */
-const DEFAULT_TEXT_BACKGROUND = {
-    mode: "none",
-    color: "#0f172a",
-    opacity: 0.85,
-    paddingX: 0.08,
-    paddingY: 0.06,
-    fit: "text",
-    width: 1,
-    height: 0.4,
-    offset: 0.005,
-    doubleSided: false,
-};
-/**
- * Size and centre of the background plate in the Text's local space.
- *
- * `blockBounds` is troika's measured `[minX, minY, maxX, maxY]` for the whole
- * text block, already shifted by the anchor. It is `null` before the first sync
- * completes, which is why a text-fitted plate reports no rectangle rather than
- * flashing at some guessed size.
- */
-function resolveTextPanelPlate(background, blockBounds, anchorX, anchorY) {
-    if (background.mode === "none")
-        return null;
-    if (background.fit === "fixed") {
-        const width = Math.max(0.001, background.width);
-        const height = Math.max(0.001, background.height);
-        return {
-            width,
-            height,
-            centerX: anchorX === "left" ? width / 2 : anchorX === "right" ? -width / 2 : 0,
-            centerY: anchorY === "top" ? -height / 2 : anchorY === "bottom" ? height / 2 : 0,
-        };
-    }
-    if (!blockBounds || blockBounds.length < 4)
-        return null;
-    const minX = blockBounds[0] ?? 0;
-    const minY = blockBounds[1] ?? 0;
-    const maxX = blockBounds[2] ?? 0;
-    const maxY = blockBounds[3] ?? 0;
-    if (![minX, minY, maxX, maxY].every((value) => Number.isFinite(value)))
-        return null;
-    const width = Math.max(0.001, maxX - minX + background.paddingX * 2);
-    const height = Math.max(0.001, maxY - minY + background.paddingY * 2);
-    return {
-        width,
-        height,
-        centerX: (minX + maxX) / 2,
-        centerY: (minY + maxY) / 2,
-    };
-}
-
-/**
- * Shared implementation of the Text component's rendering.
- *
- * One Three.js object graph backs every surface that draws Studio text: the
- * editor viewport, Play, the published runtime and the generated Classic
- * source. Keeping the geometry, the plate layout and the font handling here is
- * what stops a wall label from being laid out one way while editing and another
- * way once the world is uploaded.
- *
- * The object is a `Group` of two children:
- *
- *   - a troika SDF `Text`, which stays crisp at any distance, and
- *   - an optional unlit background plate sized from the text's own measured
- *     bounds, so a caption plate fits its caption without anyone typing width
- *     and height by hand.
- */
-const {DoubleSide: DoubleSide$4,FrontSide: FrontSide$3,Group: Group$3,Mesh: Mesh$4,MeshBasicMaterial: MeshBasicMaterial$2,PlaneGeometry: PlaneGeometry$2,Shape,ShapeGeometry} = await importShared('three');
-/**
- * Han unification means an unqualified CJK run can resolve to a Chinese face,
- * which renders Japanese kanji with the wrong shapes. Studio authors Japanese
- * worlds, so the fallback resolver is told which language it is typesetting.
- */
-const TEXT_PANEL_LANG = "ja";
-const fontLoadStates = new Map();
-const fontLoadRequests = new Map();
-/**
- * How long a font read may take before the automatic face is used instead.
- *
- * troika only logs a font it could not read, so nothing else would report one.
- * In practice its loader answers either way — a missing file resolves through
- * its own fallback in about the time a present one takes (measured against a
- * 404 base) — so this is the guard for a read that never answers at all rather
- * than the normal failure path. The wait is long enough that a slow connection
- * is never mistaken for a missing file.
- */
-const FONT_LOAD_TIMEOUT_MS = 10000;
-/**
- * One character, so the request actually reaches the font.
- *
- * troika short-circuits an empty string before loading anything and reports
- * success, which would be indistinguishable from a font that loaded. Basic
- * Latin is present in every bundled subset, including the Japanese ones.
- */
-const FONT_PROBE_CHARACTER = "A";
-/**
- * Loads a catalog font through troika before handing its URL to a `Text`.
- *
- * troika logs a failed font read and then never resolves that request, so text
- * assigned an unreachable font simply never appears. The file is bundled rather
- * than downloaded, so this now guards a missing or misplaced copy rather than a
- * blocked CDN: checking first falls back to the automatic Noto face and still
- * shows the words.
- *
- * The check goes through troika's own loader rather than `fetch`. The read is
- * same-origin either way, but a published world is scanned as a bundle, and a
- * `fetch` in the world's own code is reported as `no-network-without-permission`
- * whatever it requests — which would make every world containing Text declare a
- * network permission it does not use. See THIRD_PARTY_ASSETS.md.
- */
-function loadTextPanelFont(url) {
-    const cached = fontLoadStates.get(url);
-    if (cached)
-        return Promise.resolve(cached);
-    const pending = fontLoadRequests.get(url);
-    if (pending)
-        return pending;
-    const request = new Promise((resolve) => {
-        const timer = setTimeout(() => resolve("failed"), FONT_LOAD_TIMEOUT_MS);
-        const settle = (state) => {
-            clearTimeout(timer);
-            resolve(state);
-        };
-        try {
-            preloadFont({ font: url, characters: FONT_PROBE_CHARACTER }, () => settle("loaded"));
-        }
-        catch {
-            settle("failed");
-        }
-    }).then((state) => {
-        fontLoadStates.set(url, state);
-        fontLoadRequests.delete(url);
-        return state;
-    });
-    fontLoadRequests.set(url, request);
-    return request;
-}
-/** Synchronous view of the font cache, for renderers that cannot await. */
-function peekTextPanelFont(url) {
-    return fontLoadStates.get(url);
-}
-class XriftTextPanelObject extends Group$3 {
-    constructor() {
-        super();
-        this.plateGeometryKey = "";
-        this.config = null;
-        /** Guards against a slow font resolving after a later config replaced it. */
-        this.fontGeneration = 0;
-        this.onLayout = null;
-        this.text = new Text();
-        this.plate = new Mesh$4(new PlaneGeometry$2(1, 1), new MeshBasicMaterial$2());
-        this.plate.visible = false;
-        // Drawn before the glyphs so a translucent plate blends against the world
-        // behind it rather than over the text it is meant to sit behind.
-        this.plate.renderOrder = -1;
-        this.add(this.plate);
-        this.add(this.text);
-    }
-    /** Invoked after every sync, once the plate has been resized. */
-    setLayoutListener(listener) {
-        this.onLayout = listener;
-    }
-    update(config, backgroundTexture) {
-        this.config = config;
-        const text = this.text;
-        text.text = config.text;
-        text.color = config.color;
-        text.fontSize = config.fontSize;
-        text.maxWidth = config.maxWidth ?? Infinity;
-        text.anchorX = config.anchorX;
-        text.anchorY = config.anchorY;
-        text.outlineWidth = config.outlineWidth;
-        text.outlineColor = config.outlineColor;
-        text.textAlign = config.textAlign ?? "center";
-        text.lineHeight = config.lineHeight ?? "normal";
-        text.letterSpacing = config.letterSpacing ?? 0;
-        text.fontWeight = config.fontWeight ?? 400;
-        text.lang = TEXT_PANEL_LANG;
-        const background = config.background ?? DEFAULT_TEXT_BACKGROUND;
-        const hasPlate = background.mode !== "none";
-        // Only nudged when a plate exists: an offset applied to free-standing text
-        // would bias its depth against unrelated geometry for no reason.
-        text.depthOffset = hasPlate ? -1 : 0;
-        this.applyPlateMaterial(background, backgroundTexture);
-        // The plate is placed from whatever bounds are already known so a fixed
-        // panel appears at once and an edited caption keeps its plate instead of
-        // blinking out until the new typesetting lands.
-        this.layoutPlate();
-        this.applyFont(config);
-    }
-    dispose() {
-        this.text.dispose();
-        this.plate.geometry.dispose();
-        this.plate.material.dispose();
-        // three r186 gave Object3D its own dispose() and asks subclasses to call
-        // it. A host on an older three has none, so it runs only where it exists.
-        Group$3.prototype.dispose?.call(this);
-    }
-    /**
-     * Decides the font before the Text is ever rendered, then typesets once.
-     *
-     * troika typesets from `onBeforeRender`, so the first drawn frame starts a
-     * sync with whatever font is set at that moment, and a sync that never
-     * completes silently swallows every sync queued behind it. Two consequences
-     * shape this:
-     *
-     * - Assigning a URL that turns out to be unreachable is unrecoverable, which
-     *   is why the file is fetched first and a failure falls back to troika's own
-     *   face instead.
-     * - Letting the first frame sync on troika's face while the bundled font
-     *   downloads sends every glyph to its per-script fallback CDN, and if that
-     *   CDN is blocked the Text is stuck there even after its own font arrives.
-     *   Hiding the Text keeps `onBeforeRender` from firing until the decision is
-     *   made; the background plate is already in place, so a panel is not blank
-     *   while it waits.
-     */
-    applyFont(config) {
-        const url = config.fontUrl ??
-            resolveTextFontUrl(config.fontId, config.fontWeight, config.fontDirectoryUrl);
-        const generation = ++this.fontGeneration;
-        const known = peekTextPanelFont(url);
-        if (known) {
-            this.setFont(known === "loaded" ? url : null);
-            return;
-        }
-        this.text.visible = false;
-        void loadTextPanelFont(url).then((state) => {
-            if (generation !== this.fontGeneration)
-                return;
-            this.setFont(state === "loaded" ? url : null);
-            this.onLayout?.();
-        });
-    }
-    setFont(url) {
-        this.text.font = url;
-        this.text.visible = true;
-        this.text.sync(() => this.layoutPlate());
-    }
-    applyPlateMaterial(background, backgroundTexture) {
-        const material = this.plate.material;
-        if (background.mode === "none") {
-            this.plate.visible = false;
-            material.map = null;
-            return;
-        }
-        const opacity = clampUnit$1(background.opacity);
-        material.color.set(background.color);
-        material.map = background.mode === "texture" ? backgroundTexture : null;
-        material.opacity = opacity;
-        material.transparent = opacity < 1 || background.mode === "texture";
-        // Cutout rather than sorted blending: a signage PNG keeps writing depth, so
-        // it does not disappear behind or in front of nearby world geometry.
-        material.alphaTest = background.mode === "texture" ? 0.01 : 0;
-        material.depthWrite = true;
-        material.side = background.doubleSided ? DoubleSide$4 : FrontSide$3;
-        material.toneMapped = false;
-        material.needsUpdate = true;
-    }
-    layoutPlate() {
-        const config = this.config;
-        if (!config)
-            return;
-        const background = config.background ?? DEFAULT_TEXT_BACKGROUND;
-        const plate = resolveTextPanelPlate(background, this.text.textRenderInfo?.blockBounds ?? null, config.anchorX, config.anchorY);
-        if (!plate) {
-            this.plate.visible = false;
-            this.onLayout?.();
-            return;
-        }
-        this.plate.visible = true;
-        const borderRadius = background.borderRadius ?? 0;
-        const geometryKey = `${plate.width}:${plate.height}:${borderRadius}`;
-        if (geometryKey !== this.plateGeometryKey) {
-            const previous = this.plate.geometry;
-            this.plate.geometry = createTextPanelPlateGeometry(plate.width, plate.height, borderRadius);
-            previous.dispose();
-            this.plateGeometryKey = geometryKey;
-        }
-        this.plate.scale.set(plate.width, plate.height, 1);
-        this.plate.position.set(plate.centerX, plate.centerY, -Math.abs(background.offset));
-        this.onLayout?.();
-    }
-}
-/** Unit geometry; scaling by width/height retains the requested radius in metres. */
-function createTextPanelPlateGeometry(width, height, requestedRadius) {
-    const radius = Number.isFinite(requestedRadius) ? Math.min(Math.max(0, requestedRadius), width / 2, height / 2) : 0;
-    if (radius === 0)
-        return new PlaneGeometry$2(1, 1);
-    const rx = radius / width, ry = radius / height;
-    const shape = new Shape();
-    shape.moveTo(-0.5 + rx, -0.5);
-    shape.lineTo(0.5 - rx, -0.5);
-    shape.absellipse(0.5 - rx, -0.5 + ry, rx, ry, -Math.PI / 2, 0, false, 0);
-    shape.lineTo(0.5, 0.5 - ry);
-    shape.absellipse(0.5 - rx, 0.5 - ry, rx, ry, 0, Math.PI / 2, false, 0);
-    shape.lineTo(-0.5 + rx, 0.5);
-    shape.absellipse(-0.5 + rx, 0.5 - ry, rx, ry, Math.PI / 2, Math.PI, false, 0);
-    shape.lineTo(-0.5, -0.5 + ry);
-    shape.absellipse(-0.5 + rx, -0.5 + ry, rx, ry, Math.PI, Math.PI * 1.5, false, 0);
-    shape.closePath();
-    const geometry = new ShapeGeometry(shape, 8);
-    const position = geometry.getAttribute("position"), uv = geometry.getAttribute("uv");
-    for (let index = 0; index < position.count; index++)
-        uv.setXY(index, position.getX(index) + 0.5, position.getY(index) + 0.5);
-    return geometry;
-}
-function clampUnit$1(value) {
-    if (!Number.isFinite(value))
-        return 1;
-    return Math.min(1, Math.max(0, value));
-}
-
-/**
- * Image component configuration and quad geometry, with no Three.js import.
- *
- * The authoring layer (SceneDocument, Inspector, compiler) and the renderers
- * describe an Image with the same types, the way the Text panel does, so a
- * picture cannot be sized one way while it is edited and another way once the
- * world is published. Keeping this file free of `three` is what lets the
- * document layer share it.
- */
-/**
- * Size and centre of the quad in the Image's local space.
- *
- * `imageAspect` is width divided by height of the decoded picture, or `null`
- * when there is no picture to measure. Without a fixed height and without a
- * picture the quad is square, which is the honest shape for「まだ画像を選んで
- * いない」rather than a guess at what will be chosen.
- */
-function resolveImageQuadPlate(config, imageAspect) {
-    const width = Math.max(0.001, config.width);
-    const aspect = imageAspect !== null && Number.isFinite(imageAspect) && imageAspect > 0
-        ? imageAspect
-        : 1;
-    const height = Math.max(0.001, config.height !== undefined && Number.isFinite(config.height) && config.height > 0
-        ? config.height
-        : width / aspect);
-    return {
-        width,
-        height,
-        centerX: config.anchorX === "left" ? width / 2 : config.anchorX === "right" ? -width / 2 : 0,
-        centerY: config.anchorY === "top" ? -height / 2 : config.anchorY === "bottom" ? height / 2 : 0,
-    };
-}
-
-/**
- * Shared implementation of the Image component's rendering.
- *
- * One Three.js object backs every surface that draws a Studio Image: the
- * editor viewport, Play, the published runtime and the generated Classic
- * source. Keeping the quad, its sizing and its material handling here is what
- * stops a gallery picture from being one size while editing and another once
- * the world is uploaded — the same reason the Text panel is shared.
- *
- * The object is a `Group` with one child, a plane sized from the config and
- * the decoded picture's own aspect ratio, so an author sets a width and the
- * photo keeps its proportions without anyone typing a height.
- */
-const {DoubleSide: DoubleSide$3,FrontSide: FrontSide$2,Group: Group$2,Mesh: Mesh$3,MeshBasicMaterial: MeshBasicMaterial$1,MeshStandardMaterial: MeshStandardMaterial$1,PlaneGeometry: PlaneGeometry$1} = await importShared('three');
-/**
- * Width divided by height of a decoded Texture, or null when it is not known.
- *
- * Both an ordinary image and a KTX2 `CompressedTexture` report their size on
- * `image`, so one read serves every format the runtime loads.
- */
-function imageTextureAspect(texture) {
-    const image = texture?.image;
-    const width = typeof image?.width === "number" ? image.width : 0;
-    const height = typeof image?.height === "number" ? image.height : 0;
-    return width > 0 && height > 0 ? width / height : null;
-}
-class XriftImageQuadObject extends Group$2 {
-    constructor() {
-        super();
-        this.plate = new Mesh$3(new PlaneGeometry$1(1, 1), new MeshBasicMaterial$1());
-        this.plate.visible = false;
-        this.add(this.plate);
-    }
-    /**
-     * Applies a config and the decoded picture.
-     *
-     * `awaitingTexture` says a picture was chosen but has not arrived yet. The
-     * quad is hidden until it does rather than shown at a guessed size, the way
-     * a text-fitted plate waits for its typesetting — a photo that pops in as a
-     * square and then snaps to its real shape reads as a glitch.
-     */
-    update(config, texture, awaitingTexture = false) {
-        this.applyMaterial(config, texture);
-        if (awaitingTexture && !texture) {
-            this.plate.visible = false;
-            return;
-        }
-        const plate = resolveImageQuadPlate(config, imageTextureAspect(texture));
-        this.plate.visible = true;
-        this.plate.scale.set(plate.width, plate.height, 1);
-        this.plate.position.set(plate.centerX, plate.centerY, 0);
-    }
-    dispose() {
-        this.plate.geometry.dispose();
-        this.plate.material.dispose();
-        // three r186 gave Object3D its own dispose() and asks subclasses to call
-        // it. A host on an older three has none, so it runs only where it exists.
-        Group$2.prototype.dispose?.call(this);
-    }
-    applyMaterial(config, texture) {
-        const wantsLit = config.lit;
-        const current = this.plate.material;
-        const isLit = current instanceof MeshStandardMaterial$1;
-        if (wantsLit !== isLit) {
-            current.dispose();
-            this.plate.material = wantsLit
-                ? new MeshStandardMaterial$1({ roughness: 1, metalness: 0 })
-                : new MeshBasicMaterial$1();
-        }
-        const material = this.plate.material;
-        const opacity = clampUnit(config.opacity);
-        material.color.set(config.color);
-        material.map = texture;
-        material.opacity = opacity;
-        material.transparent = true;
-        if (config.alphaMode === "blend") {
-            // Sorted blending: a soft edge or a translucent overlay composes over
-            // whatever is behind it, at the cost of not writing depth.
-            material.alphaTest = 0;
-            material.depthWrite = false;
-        }
-        else {
-            // Cutout rather than sorted blending: a photo or a signage PNG keeps
-            // writing depth, so it never vanishes behind or in front of nearby
-            // geometry. The same choice the Text plate makes for its image.
-            material.alphaTest = 0.01;
-            material.depthWrite = true;
-        }
-        material.side = config.doubleSided ? DoubleSide$3 : FrontSide$2;
-        // An unlit picture is shown exactly as authored, so it skips tone mapping
-        // the way the Text plate does; a lit one is part of the scene's light.
-        material.toneMapped = wantsLit;
-        material.needsUpdate = true;
-    }
-}
-function clampUnit(value) {
-    if (!Number.isFinite(value))
-        return 1;
-    return Math.min(1, Math.max(0, value));
-}
-
 /**
  * Time-uniform helpers for animated shaders.
  *
@@ -15148,8 +15148,11 @@ class XriftThreeLoader {
           assetId: fontAssetId
         });
       }
-      panel.update(runtimeTextPanelConfig(component, input.textFontDirectoryUrl, fontUrl), backgroundTexture);
+      const textConfig = runtimeTextPanelConfig(component, input.textFontDirectoryUrl, fontUrl);
+      panel.update(textConfig, backgroundTexture);
       panel.userData.xriftStudioComponentId = component.id;
+      panel.userData.xriftRuntimeTextConfig = textConfig;
+      panel.userData.xriftRuntimeTextBackgroundTexture = backgroundTexture;
       return panel;
     }
     if (component.type === "image") {
@@ -15166,8 +15169,11 @@ class XriftThreeLoader {
         });
       }
       const quad = new XriftImageQuadObject();
-      quad.update(runtimeImageQuadConfig(component), texture, false);
+      const imageConfig = runtimeImageQuadConfig(component);
+      quad.update(imageConfig, texture, false);
       quad.userData.xriftStudioComponentId = component.id;
+      quad.userData.xriftRuntimeImageConfig = imageConfig;
+      quad.userData.xriftRuntimeImageTexture = texture;
       return quad;
     }
     if (component.type === "xrift-component" && component.schemaId !== "xrift.spawn-point") {
@@ -15287,6 +15293,7 @@ function createRuntimeSkyboxComponent(component) {
   mesh.renderOrder = -1;
   mesh.userData.xriftStudioComponentId = component.id;
   mesh.userData.xriftRuntimeSkybox = true;
+  mesh.userData[XRIFT_SCENE_SKYBOX_USER_DATA_KEY] = true;
   return mesh;
 }
 function createRuntimeMirrorComponent(component) {
@@ -16185,7 +16192,7 @@ const {createPortal,useFrame,useThree} = await importShared('@react-three/fiber'
 const {EntryLogBoard:UnplacedEntryLogBoard,Grabbable:UnplacedGrabbable,Item,LiveVideoPlayer:UnplacedLiveVideoPlayer,Mirror,Portal,ScreenShareDisplay:UnplacedScreenShareDisplay,Seat:UnplacedSeat,TagBoard:UnplacedTagBoard,TextInput:UnplacedTextInput,Video180Sphere,VideoPlayer:UnplacedVideoPlayer,VideoScreen:UnplacedVideoScreen,useSpawnPointContext} = await importShared('@xrift/world-components');
 const {CuboidCollider,Physics,RigidBody} = await importShared('@react-three/rapier');
 
-const {ACESFilmicToneMapping,AmbientLight,BackSide,BoxGeometry,Color,EquirectangularReflectionMapping,AnimationMixer,Euler,Fog,Group,LoopOnce,LoopRepeat,Matrix4,Mesh,PerspectiveCamera,Object3D,Quaternion,NoToneMapping,SRGBColorSpace,ShaderMaterial,SphereGeometry,Vector2,Vector3} = await importShared('three');
+const {ACESFilmicToneMapping,AmbientLight,BackSide,BoxGeometry,Color,EquirectangularReflectionMapping,AnimationMixer,Euler,Fog,Group,Light,LoopOnce,LoopRepeat,Matrix4,Mesh,PerspectiveCamera,Object3D,Quaternion,NoToneMapping,SRGBColorSpace,ShaderMaterial,SphereGeometry,Vector2,Vector3} = await importShared('three');
 function XriftWorld(props) {
     return _jsx(XriftRuntimeScene, { ...props, expectedKind: "world" });
 }
@@ -16253,7 +16260,7 @@ function XriftRuntimeScene({ manifest, assetBaseUrl, fallback = null, onLoad, on
     // An Item starts from its own root, so it finds its own Entities and none
     // of the world it was placed in.
     const scopeRoot = ownsWorldSettings ? mountedScene : result.root;
-    const scoped = (_jsxs(XriftRuntimeScope, { root: scopeRoot, children: [_jsx("primitive", { object: result.root }), _jsx(XriftModelInstancing, { root: result.root, entityKey: "xriftStudioEntityId", entityIds: result.manifest.scenes[result.manifest.entryScene]?.modelInstancingEntityIds ?? EMPTY_INSTANCING_ENTITIES }), ownsWorldSettings ? _jsx(XriftRuntimeSceneEnvironment, { result: result }) : null, ownsWorldSettings ? _jsx(XriftShadowMapSettings, { type: runtimeShadowMapType(result.manifest.scenes[result.manifest.entryScene]?.settings) }) : null, _jsx(XriftRuntimeOfficialComponentAdapters, { result: result }), _jsx(XriftRuntimeMeshVisibility, { result: result }), ownsWorldSettings ? _jsx(XriftRuntimePostprocessing, { result: result }) : null, _jsx(XriftRuntimeVegetationWind, { result: result }), _jsx(XriftRuntimeAnimations, { result: result }), _jsx(XriftRuntimeTimeUniforms, { result: result }), ownsWorldSettings ? _jsx(XriftRuntimeSpawnPointAdapter, { result: result }) : null, _jsx(XriftRuntimeParticleAdapters, { result: result }), _jsx(XriftRuntimeAudioAdapters, { result: result }), _jsx(XriftRuntimeInteractionTriggers, { result: result, ownsWorldSettings: ownsWorldSettings }), _jsx(XriftRuntimeWrappersAndScripts, { result: result, modules: scripts, ownsWorldSettings: ownsWorldSettings })] }));
+    const scoped = (_jsxs(XriftRuntimeScope, { root: scopeRoot, children: [_jsx("primitive", { object: result.root }), _jsx(XriftModelInstancing, { root: result.root, entityKey: "xriftStudioEntityId", entityIds: result.manifest.scenes[result.manifest.entryScene]?.modelInstancingEntityIds ?? EMPTY_INSTANCING_ENTITIES }), ownsWorldSettings ? _jsx(XriftRuntimeSceneEnvironment, { result: result }) : null, ownsWorldSettings ? _jsx(XriftShadowMapSettings, { type: runtimeShadowMapType(result.manifest.scenes[result.manifest.entryScene]?.settings) }) : null, _jsx(XriftRuntimeOfficialComponentAdapters, { result: result }), _jsx(XriftRuntimeMeshVisibility, { result: result }), ownsWorldSettings ? _jsx(XriftRuntimePostprocessing, { result: result }) : null, _jsx(XriftRuntimeVegetationWind, { result: result }), _jsx(XriftRuntimeAnimations, { result: result }), _jsx(XriftRuntimeTimeUniforms, { result: result }), ownsWorldSettings ? _jsx(XriftRuntimeSpawnPointAdapter, { result: result }) : null, _jsx(XriftRuntimeParticleAdapters, { result: result }), _jsx(XriftRuntimeAudioAdapters, { result: result }), _jsx(XriftRuntimeLightTextImageBridges, { result: result }), _jsx(XriftRuntimeInteractionTriggers, { result: result, ownsWorldSettings: ownsWorldSettings }), _jsx(XriftRuntimeWrappersAndScripts, { result: result, modules: scripts, ownsWorldSettings: ownsWorldSettings })] }));
     // An Item set out twice in one world is this component twice, with the same
     // Entity and Component ids in both. Everything underneath asks here which
     // placement it is: the ids handed to the platform, the presses and grabs a
@@ -16355,6 +16362,7 @@ function XriftRuntimeSceneEnvironment({ result }) {
         mesh.name = "xrift-scene-skybox";
         mesh.frustumCulled = false;
         mesh.renderOrder = -1;
+        mesh.userData[XRIFT_SCENE_SKYBOX_USER_DATA_KEY] = true;
         if (settings.skybox.projection === "infinite") {
             mesh.scale.setScalar(100);
         }
@@ -17052,6 +17060,43 @@ function runtimeScriptAssetUrls(result) {
     }
     return urls;
 }
+function resolveRuntimeParticleAppearance(result, properties) {
+    const renderer = isRecord(properties.renderer) ? properties.renderer : {};
+    const textureAssetId = typeof renderer.textureAssetId === "string" && renderer.textureAssetId.trim()
+        ? renderer.textureAssetId
+        : undefined;
+    const map = textureAssetId ? result.textures.get(textureAssetId) ?? null : null;
+    const materialAssetId = typeof renderer.materialAssetId === "string" && renderer.materialAssetId.trim()
+        ? renderer.materialAssetId
+        : undefined;
+    const materialAsset = materialAssetId
+        ? result.manifest.assets[materialAssetId]
+        : undefined;
+    if (materialAsset?.kind === "material") {
+        const props = materialAsset.properties;
+        const pbr = isRecord(props.pbrMetallicRoughness)
+            ? props.pbrMetallicRoughness
+            : undefined;
+        const factor = pbr?.baseColorFactor;
+        if (Array.isArray(factor) &&
+            factor.length >= 3 &&
+            factor.slice(0, 3).every((v) => typeof v === "number" && Number.isFinite(v))) {
+            const color = new Color().setRGB(factor[0], factor[1], factor[2], SRGBColorSpace);
+            const opacity = typeof factor[3] === "number" && Number.isFinite(factor[3])
+                ? factor[3]
+                : typeof props.opacity === "number" && Number.isFinite(props.opacity)
+                    ? props.opacity
+                    : 1;
+            return { color, opacity, map };
+        }
+        const color = typeof props.color === "string" ? props.color : "#ffffff";
+        const opacity = typeof props.opacity === "number" && Number.isFinite(props.opacity)
+            ? props.opacity
+            : 1;
+        return { color, opacity, map };
+    }
+    return { color: "#ffffff", opacity: 1, map };
+}
 function XriftRuntimeParticleAdapters({ result }) {
     const portals = useMemo(() => {
         const scene = result.manifest.scenes[result.manifest.entryScene];
@@ -17071,13 +17116,157 @@ function XriftRuntimeParticleAdapters({ result }) {
                 const config = parseRuntimeParticleConfig(asset.properties);
                 if (!config)
                     return [];
+                const appearance = resolveRuntimeParticleAppearance(result, asset.properties);
                 return [
-                    _jsx(Fragment, { children: createPortal(_jsx(XriftScriptParticleEmitter, { componentId: component.id, config: config, color: "#ffffff", opacity: 1 }, `${entity.id}:${component.id}`), target) }, `${entity.id}:${component.id}`),
+                    _jsx(Fragment, { children: createPortal(_jsx(XriftScriptParticleEmitter, { componentId: component.id, config: config, color: appearance.color, opacity: appearance.opacity, map: appearance.map }, `${entity.id}:${component.id}`), target) }, `${entity.id}:${component.id}`),
                 ];
             });
         });
     }, [result]);
     return _jsx(_Fragment, { children: portals });
+}
+/**
+ * Attaches runtime override bridges onto Light, Text, and Image objects loaded
+ * by `XriftThreeLoader`, so Node Graphs and Scripts can read and update them in
+ * browser-published worlds and items the same way they do in Play and Classic.
+ */
+function XriftRuntimeLightTextImageBridges({ result }) {
+    const invalidate = useThree((state) => state.invalidate);
+    const entries = useMemo(() => {
+        const scene = result.manifest.scenes[result.manifest.entryScene];
+        const lightComponents = new Map();
+        if (scene) {
+            for (const entity of Object.values(scene.entities)) {
+                for (const component of entity.components) {
+                    if (component.type === "light") {
+                        lightComponents.set(component.id, component);
+                    }
+                }
+            }
+        }
+        const lights = [];
+        const texts = [];
+        const images = [];
+        result.root.traverse((object) => {
+            const componentId = object.userData.xriftStudioComponentId;
+            if (typeof componentId !== "string" || !componentId)
+                return;
+            if (object instanceof Light) {
+                const component = lightComponents.get(componentId);
+                if (!component)
+                    return;
+                const baked = Boolean(component.baked === true ||
+                    component.lightBakeMode === "baked");
+                const bridge = createXriftLightRuntimeBridge({
+                    componentId,
+                    lightType: component.lightType,
+                    enabled: component.enabled,
+                    color: component.color,
+                    intensity: component.intensity,
+                    ...(component.lightType === "point" || component.lightType === "spot"
+                        ? { distance: component.distance ?? 0 }
+                        : {}),
+                });
+                lights.push({ light: object, bridge, baked, appliedRevision: bridge.read().revision });
+                return;
+            }
+            if (object instanceof XriftTextPanelObject) {
+                const baseConfig = object.userData.xriftRuntimeTextConfig;
+                if (!baseConfig)
+                    return;
+                const backgroundTexture = object.userData.xriftRuntimeTextBackgroundTexture ??
+                    null;
+                const bridge = createXriftTextRuntimeBridge(componentId);
+                texts.push({
+                    panel: object,
+                    bridge,
+                    baseConfig,
+                    backgroundTexture,
+                    appliedRevision: bridge.read().revision,
+                });
+                return;
+            }
+            if (object instanceof XriftImageQuadObject) {
+                const baseConfig = object.userData.xriftRuntimeImageConfig;
+                if (!baseConfig)
+                    return;
+                const texture = object.userData.xriftRuntimeImageTexture ??
+                    null;
+                const bridge = createXriftImageRuntimeBridge(componentId);
+                images.push({
+                    quad: object,
+                    bridge,
+                    baseConfig,
+                    texture,
+                    appliedRevision: bridge.read().revision,
+                });
+            }
+        });
+        return { lights, texts, images };
+    }, [result]);
+    useLayoutEffect(() => {
+        for (const entry of entries.lights) {
+            entry.light.userData[XRIFT_LIGHT_RUNTIME_USER_DATA_KEY] = entry.bridge;
+        }
+        for (const entry of entries.texts) {
+            entry.panel.userData[XRIFT_TEXT_RUNTIME_USER_DATA_KEY] = entry.bridge;
+        }
+        for (const entry of entries.images) {
+            entry.quad.userData[XRIFT_IMAGE_RUNTIME_USER_DATA_KEY] = entry.bridge;
+        }
+        return () => {
+            for (const entry of entries.lights) {
+                const holder = entry.light.userData;
+                if (holder[XRIFT_LIGHT_RUNTIME_USER_DATA_KEY] === entry.bridge) {
+                    delete holder[XRIFT_LIGHT_RUNTIME_USER_DATA_KEY];
+                }
+            }
+            for (const entry of entries.texts) {
+                const holder = entry.panel.userData;
+                if (holder[XRIFT_TEXT_RUNTIME_USER_DATA_KEY] === entry.bridge) {
+                    delete holder[XRIFT_TEXT_RUNTIME_USER_DATA_KEY];
+                }
+            }
+            for (const entry of entries.images) {
+                const holder = entry.quad.userData;
+                if (holder[XRIFT_IMAGE_RUNTIME_USER_DATA_KEY] === entry.bridge) {
+                    delete holder[XRIFT_IMAGE_RUNTIME_USER_DATA_KEY];
+                }
+            }
+        };
+    }, [entries]);
+    useFrame(() => {
+        let changed = false;
+        for (const entry of entries.lights) {
+            const state = entry.bridge.read();
+            if (entry.appliedRevision === state.revision)
+                continue;
+            entry.appliedRevision = state.revision;
+            applyLightRuntimeState(entry.light, state, entry.baked);
+            changed = true;
+        }
+        for (const entry of entries.texts) {
+            const state = entry.bridge.read();
+            if (entry.appliedRevision === state.revision)
+                continue;
+            entry.appliedRevision = state.revision;
+            entry.panel.update(applyXriftTextRuntimeOverrides(entry.baseConfig, state.overrides), entry.backgroundTexture);
+            entry.panel.visible = state.enabled ?? true;
+            changed = true;
+        }
+        for (const entry of entries.images) {
+            const state = entry.bridge.read();
+            if (entry.appliedRevision === state.revision)
+                continue;
+            entry.appliedRevision = state.revision;
+            entry.quad.update(applyXriftImageRuntimeOverrides(entry.baseConfig, state.overrides), entry.texture, false);
+            entry.quad.visible = state.enabled ?? true;
+            changed = true;
+        }
+        if (changed)
+            invalidate();
+    });
+    return null;
 }
 function XriftRuntimeAudioAdapters({ result }) {
     const portals = useMemo(() => {

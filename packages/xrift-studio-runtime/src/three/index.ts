@@ -66,6 +66,7 @@ import {
   XriftImageQuadObject,
   type XriftImageQuadConfig,
 } from "../image-quad.js";
+import { XRIFT_SCENE_SKYBOX_USER_DATA_KEY } from "../scene-constants.js";
 
 import { stampObjectTimeUniforms } from "../shader-time.js";
 import {
@@ -831,11 +832,15 @@ export class XriftThreeLoader {
           assetId: fontAssetId,
         });
       }
-      panel.update(
-        runtimeTextPanelConfig(component, input.textFontDirectoryUrl, fontUrl),
-        backgroundTexture,
+      const textConfig = runtimeTextPanelConfig(
+        component,
+        input.textFontDirectoryUrl,
+        fontUrl,
       );
+      panel.update(textConfig, backgroundTexture);
       panel.userData.xriftStudioComponentId = component.id;
+      panel.userData.xriftRuntimeTextConfig = textConfig;
+      panel.userData.xriftRuntimeTextBackgroundTexture = backgroundTexture;
       return panel;
     }
     if (component.type === "image") {
@@ -854,11 +859,14 @@ export class XriftThreeLoader {
         });
       }
       const quad = new XriftImageQuadObject();
+      const imageConfig = runtimeImageQuadConfig(component);
       // A picture the world cannot load is drawn as its tinted quad rather
       // than left invisible: the diagnostic above says why, and an empty wall
       // would hide that there was ever a picture there.
-      quad.update(runtimeImageQuadConfig(component), texture, false);
+      quad.update(imageConfig, texture, false);
       quad.userData.xriftStudioComponentId = component.id;
+      quad.userData.xriftRuntimeImageConfig = imageConfig;
+      quad.userData.xriftRuntimeImageTexture = texture;
       return quad;
     }
     if (
@@ -998,6 +1006,7 @@ function createRuntimeSkyboxComponent(
   mesh.renderOrder = -1;
   mesh.userData.xriftStudioComponentId = component.id;
   mesh.userData.xriftRuntimeSkybox = true;
+  mesh.userData[XRIFT_SCENE_SKYBOX_USER_DATA_KEY] = true;
   return mesh;
 }
 
