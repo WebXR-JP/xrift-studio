@@ -3,11 +3,11 @@ const exportSet = /* @__PURE__ */ new Set(["Module", "__esModule", "default", "_
 let moduleMap = {
   "./Item": () => {
     dynamicLoadingCss([], false, "./Item");
-    return __federation_import("./__federation_expose_Item-BsffAFGO.js").then((module) => Object.keys(module).every((item) => exportSet.has(item)) ? () => module.default : () => module);
+    return __federation_import("./__federation_expose_Item-2l5UZCVl.js").then((module) => Object.keys(module).every((item) => exportSet.has(item)) ? () => module.default : () => module);
   },
   "./XriftScriptModule_xrift-script": () => {
     dynamicLoadingCss([], false, "./XriftScriptModule_xrift-script");
-    return __federation_import("./__federation_expose_XriftScriptModule_xrift-script-DtMeStUW.js").then((module) => Object.keys(module).every((item) => exportSet.has(item)) ? () => module.default : () => module);
+    return __federation_import("./__federation_expose_XriftScriptModule_xrift-script-C5aWYEQ2.js").then((module) => Object.keys(module).every((item) => exportSet.has(item)) ? () => module.default : () => module);
   },
   "./XriftScriptModule_three": () => {
     dynamicLoadingCss([], false, "./XriftScriptModule_three");
@@ -47,7 +47,7 @@ let moduleMap = {
   },
   "./World": () => {
     dynamicLoadingCss([], false, "./World");
-    return __federation_import("./__federation_expose_World-DFGIFIi1.js").then((module) => Object.keys(module).every((item) => exportSet.has(item)) ? () => module.default : () => module);
+    return __federation_import("./__federation_expose_World-Dx3Xsb0t.js").then((module) => Object.keys(module).every((item) => exportSet.has(item)) ? () => module.default : () => module);
   }
 };
 const seen = {};

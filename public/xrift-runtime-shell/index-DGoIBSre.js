@@ -1,5 +1,5 @@
 import { importShared } from './__federation_fn_import-Cv31_kr6.js';
-import { ak as XriftPlacementProvider, al as HDRLoader, am as EXRLoader, an as InteractivityEngine, ao as INTERACTIVITY_EXECUTED_OPERATIONS, ap as INTERACTIVITY_VALUE_OPERATIONS, aq as XRIFT_SCENE_SKYBOX_USER_DATA_KEY, ar as useXriftRuntimeScope, as as XRIFT_PLAYER_RUNTIME_USER_DATA_KEY, at as useXriftPlacementId, au as xriftPlacedId, av as registerXriftInstanceStateRuntimeBridge, aw as unregisterXriftInstanceStateRuntimeBridge, ax as XriftRuntimeScope, y as XriftShadowMapSettings, ay as createXriftAnimationRuntimeBridge, az as XRIFT_ANIMATION_RUNTIME_USER_DATA_KEY, w as XriftScriptParticleEmitter, s as XriftAudioSource, L as createXriftLightRuntimeBridge, aA as createXriftTextRuntimeBridge, aB as createXriftImageRuntimeBridge, p as XRIFT_LIGHT_RUNTIME_USER_DATA_KEY, aC as XRIFT_TEXT_RUNTIME_USER_DATA_KEY, aD as XRIFT_IMAGE_RUNTIME_USER_DATA_KEY, z as applyLightRuntimeState, aE as applyXriftTextRuntimeOverrides, aF as applyXriftImageRuntimeOverrides, t as XriftInteractionTriggerRuntime, aG as XriftSceneRuntime, x as XriftScriptRoot, a5 as isCompiledScript, aH as withXriftPlacement, ad as resolveXriftGrabSources, u as XriftScriptHost, T as emitXriftInteraction, R as emitXriftGrabHold } from './interaction-trigger-runtime-hcLISsbL.js';
+import { al as XriftPlacementProvider, am as HDRLoader, an as EXRLoader, ao as InteractivityEngine, ap as INTERACTIVITY_EXECUTED_OPERATIONS, aq as INTERACTIVITY_VALUE_OPERATIONS, ar as XRIFT_SCENE_SKYBOX_USER_DATA_KEY, as as useXriftRuntimeScope, at as XRIFT_PLAYER_RUNTIME_USER_DATA_KEY, au as useXriftPlacementId, av as xriftPlacedId, aw as registerXriftInstanceStateRuntimeBridge, ax as unregisterXriftInstanceStateRuntimeBridge, ay as XriftRuntimeScope, y as XriftShadowMapSettings, az as createXriftAnimationRuntimeBridge, aA as XRIFT_ANIMATION_RUNTIME_USER_DATA_KEY, w as XriftScriptParticleEmitter, s as XriftAudioSource, L as createXriftLightRuntimeBridge, aB as createXriftTextRuntimeBridge, aC as createXriftImageRuntimeBridge, p as XRIFT_LIGHT_RUNTIME_USER_DATA_KEY, aD as XRIFT_TEXT_RUNTIME_USER_DATA_KEY, aE as XRIFT_IMAGE_RUNTIME_USER_DATA_KEY, z as applyLightRuntimeState, aF as applyXriftTextRuntimeOverrides, aG as applyXriftImageRuntimeOverrides, t as XriftInteractionTriggerRuntime, aH as XriftSceneRuntime, x as XriftScriptRoot, a5 as isCompiledScript, aI as withXriftPlacement, ad as resolveXriftGrabSources, u as XriftScriptHost, T as emitXriftInteraction, R as emitXriftGrabHold } from './interaction-trigger-runtime-CKSinkHA.js';
 import { T as Text, p as preloadFont } from './troika-three-text.esm-szExcRTD.js';
 import { X as XriftInteractable } from './interactable-DgWIm5Cf.js';
 import { _ as __vitePreload } from './preload-helper-Dea3Szod.js';
@@ -16330,14 +16330,16 @@ function XriftRuntimeSceneEnvironment({ result }) {
         return found;
     }, [result]);
     const ambient = useMemo(() => {
+        if (!settings.ambient.enabled)
+            return null;
         const light = new AmbientLight(settings.ambient.color, settings.ambient.intensity);
         light.name = "xrift-scene-ambient";
         return light;
-    }, [settings.ambient.color, settings.ambient.intensity]);
+    }, [settings.ambient.color, settings.ambient.enabled, settings.ambient.intensity]);
     const skybox = useMemo(() => {
         if (hasOfficialSkybox)
             return null;
-        if (!settings.skybox.enabled && !settings.skybox.iblEnabled)
+        if (!settings.skybox.enabled)
             return null;
         const geometry = createRuntimeSkyGeometry(settings.skybox.projection);
         const material = new ShaderMaterial({
@@ -16444,7 +16446,7 @@ function XriftRuntimeSceneEnvironment({ result }) {
         if (skybox?.material instanceof ShaderMaterial)
             skybox.material.dispose();
     }, [skybox]);
-    return (_jsxs(_Fragment, { children: [_jsx("primitive", { object: ambient }), skybox ? _jsx("primitive", { object: skybox }) : null] }));
+    return (_jsxs(_Fragment, { children: [ambient ? _jsx("primitive", { object: ambient }) : null, skybox ? _jsx("primitive", { object: skybox }) : null] }));
 }
 function resolveRuntimeSceneEnvironmentSettings(value) {
     const settings = isRecord(value) ? value : {};
@@ -16485,6 +16487,7 @@ function resolveRuntimeSceneEnvironmentSettings(value) {
             far: fogFar,
         },
         ambient: {
+            enabled: ambient.enabled !== false,
             color: colorOr(ambient.color, "#ffffff"),
             intensity: numberOr(ambient.intensity, 0.55, 0),
         },
@@ -17294,12 +17297,12 @@ function XriftRuntimeAudioAdapters({ result }) {
     return _jsx(_Fragment, { children: portals });
 }
 function parseRuntimeParticleConfig(value) {
-    const range = (candidate, fallback) => {
+    const range = (candidate, fallback, minValue = -Infinity) => {
         if (!isRecord(candidate))
             return { min: fallback[0], max: fallback[1] };
         return {
-            min: numberOr(candidate.min, fallback[0], 0),
-            max: numberOr(candidate.max, fallback[1], 0),
+            min: numberOr(candidate.min, fallback[0], minValue),
+            max: numberOr(candidate.max, fallback[1], minValue),
         };
     };
     const vec3 = (candidate, fallback) => vec3Or(candidate, fallback);
@@ -17348,10 +17351,10 @@ function parseRuntimeParticleConfig(value) {
         looping: value.looping !== false,
         prewarm: value.prewarm === true,
         simulationSpace: value.simulationSpace === "world" ? "world" : "local",
-        startDelay: range(value.startDelay, [0, 0]),
-        startLifetime: range(value.startLifetime, [1, 2]),
+        startDelay: range(value.startDelay, [0, 0], 0),
+        startLifetime: range(value.startLifetime, [1, 2], 0),
         startSpeed: range(value.startSpeed, [0.5, 1]),
-        startSize: range(value.startSize, [0.08, 0.16]),
+        startSize: range(value.startSize, [0.08, 0.16], 0),
         startRotation: range(value.startRotation, [0, Math.PI * 2]),
         gravity: vec3(value.gravity, [0, -0.35, 0]),
         emission: {
@@ -17367,7 +17370,7 @@ function parseRuntimeParticleConfig(value) {
                 ? value.colorOverLifetime.end
                 : undefined, [1, 0.1, 0.02, 0]),
         },
-        sizeOverLifetime: range(value.sizeOverLifetime, [1, 0.15]),
+        sizeOverLifetime: range(value.sizeOverLifetime, [1, 0.15], 0),
         velocityOverLifetime: {
             linear: vec3(isRecord(value.velocityOverLifetime)
                 ? value.velocityOverLifetime.linear

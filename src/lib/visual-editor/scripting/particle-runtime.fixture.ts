@@ -8,7 +8,9 @@ import {
   evaluateXriftParticleSize,
   evaluateXriftWorldSpaceParticleLocalPosition,
   resolveXriftParticleBirthTime,
+  sortXriftParticleEntries,
   type XriftParticleConfig,
+  type XriftParticleSortEntry,
 } from "../../../../packages/xrift-studio-runtime/src/script/particle";
 import { normalizeParticleProperties } from "../particle-system";
 
@@ -192,6 +194,38 @@ export function runParticleRuntimeFixtureAssertions(): void {
     Math.abs(rotStart - 0) < 0.0001 &&
       Math.abs(rotHalf - Math.PI / 2) < 0.0001,
     `per-particle rotation evaluation drifted: rotStart=${rotStart}, rotHalf=${rotHalf}`,
+  );
+
+  // sortMode must order entries in painter's order (last drawn appears on top).
+  const makeEntry = (key: number): XriftParticleSortEntry => ({
+    x: 0,
+    y: 0,
+    z: 0,
+    r: 1,
+    g: 1,
+    b: 1,
+    a: 1,
+    size: 1,
+    rotation: 0,
+    key,
+  });
+  const byDistance = [makeEntry(2), makeEntry(10), makeEntry(5)];
+  sortXriftParticleEntries(byDistance, "distance");
+  assert(
+    byDistance.map((entry) => entry.key).join(",") === "10,5,2",
+    "distance sortMode must draw farthest particles first",
+  );
+  const byYoungest = [makeEntry(0.2), makeEntry(1.5), makeEntry(0.8)];
+  sortXriftParticleEntries(byYoungest, "youngest");
+  assert(
+    byYoungest.map((entry) => entry.key).join(",") === "1.5,0.8,0.2",
+    "youngest sortMode must draw oldest first so youngest appears on top",
+  );
+  const byOldest = [makeEntry(0.2), makeEntry(1.5), makeEntry(0.8)];
+  sortXriftParticleEntries(byOldest, "oldest");
+  assert(
+    byOldest.map((entry) => entry.key).join(",") === "0.2,0.8,1.5",
+    "oldest sortMode must draw youngest first so oldest appears on top",
   );
 }
 

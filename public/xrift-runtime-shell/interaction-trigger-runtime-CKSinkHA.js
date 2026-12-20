@@ -6482,6 +6482,13 @@ function evaluateXriftParticleSize(config, sizeSeed, normalizedAge) {
 function evaluateXriftParticleRotation(config, rotationSeed) {
   return mix(config.startRotation.min, config.startRotation.max, rotationSeed);
 }
+function sortXriftParticleEntries(entries, sortMode) {
+  if (sortMode === "distance" || sortMode === "youngest") {
+    entries.sort((left, right) => right.key - left.key);
+  } else if (sortMode === "oldest") {
+    entries.sort((left, right) => left.key - right.key);
+  }
+}
 const XriftScriptParticleEmitter = ({ componentId, config, color, opacity, map, displayOpacityScale = 1 }) => {
   const count = Math.max(1, Math.min(1e4, config.maxParticles));
   const authoredEmissionPlan = useMemo$2(() => createXriftParticleEmissionPlan(config), [config]);
@@ -6540,6 +6547,8 @@ const XriftScriptParticleEmitter = ({ componentId, config, color, opacity, map, 
   const currentColor = useMemo$2(() => new Color$2(), []);
   const emitterBasis = useMemo$2(() => new Matrix3(), []);
   const inverseEmitterMatrixWorld = useMemo$2(() => new Matrix4(), []);
+  const cameraLocalPosition = useMemo$2(() => new Vector3(), []);
+  const sortEntriesRef = useRef$2([]);
   useEffect$2(() => {
     elapsedRef.current = 0;
     restartRevisionRef.current = 0;
@@ -6547,7 +6556,7 @@ const XriftScriptParticleEmitter = ({ componentId, config, color, opacity, map, 
   }, [config, worldSlots]);
   useEffect$2(() => () => geometry.dispose(), [geometry]);
   useEffect$2(() => () => material.dispose(), [material]);
-  useFrame$2((_state, delta) => {
+  useFrame$2((state, delta) => {
     const runtime = runtimeBridge.read();
     const restartRevision = runtime.restartRevision ?? 0;
     if (restartRevisionRef.current !== restartRevision) {
@@ -6577,22 +6586,36 @@ const XriftScriptParticleEmitter = ({ componentId, config, color, opacity, map, 
     const emissionPlan = runtime.emissionRate === void 0 ? authoredEmissionPlan : createXriftParticleEmissionPlan(config, runtime.emissionRate);
     const speedMultiplier = Math.max(0, runtime.speedMultiplier ?? 1);
     const points = pointsRef.current;
+    const sortMode = config.renderer.sortMode;
     let useWorldSpace = false;
+    let hasInverseEmitterMatrix = false;
     let emitterMatrixWorld = null;
-    if (config.simulationSpace === "world" && points) {
+    if ((config.simulationSpace === "world" || sortMode === "distance") && points) {
       points.updateWorldMatrix(true, false);
       if (Math.abs(points.matrixWorld.determinant()) > 1e-12) {
         emitterMatrixWorld = points.matrixWorld;
-        emitterBasis.setFromMatrix4(emitterMatrixWorld);
         inverseEmitterMatrixWorld.copy(emitterMatrixWorld).invert();
-        useWorldSpace = true;
+        hasInverseEmitterMatrix = true;
+        if (config.simulationSpace === "world") {
+          emitterBasis.setFromMatrix4(emitterMatrixWorld);
+          useWorldSpace = true;
+        }
       }
     }
+    if (sortMode === "distance") {
+      state.camera.getWorldPosition(cameraLocalPosition);
+      if (hasInverseEmitterMatrix) {
+        cameraLocalPosition.applyMatrix4(inverseEmitterMatrixWorld);
+      }
+    }
+    const sortEntries = sortEntriesRef.current;
+    sortEntries.length = 0;
     let visibleParticleCount = 0;
     for (let index = 0; index < count; index += 1) {
       if (index >= emissionPlan.activeCount) {
         worldSlots.bornAt[index] = Number.NaN;
-        hideParticle(position, colors, sizes, rotations, index);
+        if (sortMode === "none")
+          hideParticle(position, colors, sizes, rotations, index);
         continue;
       }
       const seed = seeds[index];
@@ -6600,14 +6623,16 @@ const XriftScriptParticleEmitter = ({ componentId, config, color, opacity, map, 
       const bornAt = resolveXriftParticleBirthTime(emissionPlan, index, elapsed, startDelay);
       if (bornAt === null) {
         worldSlots.bornAt[index] = Number.NaN;
-        hideParticle(position, colors, sizes, rotations, index);
+        if (sortMode === "none")
+          hideParticle(position, colors, sizes, rotations, index);
         continue;
       }
       const rawAge = elapsed - bornAt;
       const lifetime = Math.max(0.01, mix(config.startLifetime.min, config.startLifetime.max, seed.b));
       if (rawAge < 0 || rawAge > lifetime) {
         worldSlots.bornAt[index] = Number.NaN;
-        hideParticle(position, colors, sizes, rotations, index);
+        if (sortMode === "none")
+          hideParticle(position, colors, sizes, rotations, index);
         continue;
       }
       const age = rawAge;
@@ -6630,13 +6655,48 @@ const XriftScriptParticleEmitter = ({ componentId, config, color, opacity, map, 
         orbitalRotation.set(config.velocityOverLifetime.orbital[0] * age, config.velocityOverLifetime.orbital[1] * age, config.velocityOverLifetime.orbital[2] * age);
         positionValue.applyEuler(orbitalRotation);
       }
-      position.setXYZ(index, positionValue.x, positionValue.y, positionValue.z);
       const startColor = config.colorOverLifetime.start;
       const endColor = config.colorOverLifetime.end;
       currentColor.setRGB(mix(startColor[0], endColor[0], normalizedAge), mix(startColor[1], endColor[1], normalizedAge), mix(startColor[2], endColor[2], normalizedAge), SRGBColorSpace$2);
-      colors.setXYZW(index, currentColor.r, currentColor.g, currentColor.b, mix(startColor[3], endColor[3], normalizedAge));
-      sizes.setX(index, evaluateXriftParticleSize(config, seed.size, normalizedAge));
-      rotations.setX(index, evaluateXriftParticleRotation(config, seed.rotation));
+      const alpha = mix(startColor[3], endColor[3], normalizedAge);
+      const particleSize = evaluateXriftParticleSize(config, seed.size, normalizedAge);
+      const particleRotation = evaluateXriftParticleRotation(config, seed.rotation);
+      if (sortMode === "none") {
+        position.setXYZ(index, positionValue.x, positionValue.y, positionValue.z);
+        colors.setXYZW(index, currentColor.r, currentColor.g, currentColor.b, alpha);
+        sizes.setX(index, particleSize);
+        rotations.setX(index, particleRotation);
+      } else {
+        const dx = positionValue.x - cameraLocalPosition.x;
+        const dy = positionValue.y - cameraLocalPosition.y;
+        const dz = positionValue.z - cameraLocalPosition.z;
+        const key = sortMode === "distance" ? dx * dx + dy * dy + dz * dz : age;
+        sortEntries.push({
+          x: positionValue.x,
+          y: positionValue.y,
+          z: positionValue.z,
+          r: currentColor.r,
+          g: currentColor.g,
+          b: currentColor.b,
+          a: alpha,
+          size: particleSize,
+          rotation: particleRotation,
+          key
+        });
+      }
+    }
+    if (sortMode !== "none") {
+      sortXriftParticleEntries(sortEntries, sortMode);
+      for (let i = 0; i < sortEntries.length; i += 1) {
+        const entry = sortEntries[i];
+        position.setXYZ(i, entry.x, entry.y, entry.z);
+        colors.setXYZW(i, entry.r, entry.g, entry.b, entry.a);
+        sizes.setX(i, entry.size);
+        rotations.setX(i, entry.rotation);
+      }
+      for (let i = sortEntries.length; i < count; i += 1) {
+        hideParticle(position, colors, sizes, rotations, i);
+      }
     }
     position.needsUpdate = true;
     colors.needsUpdate = true;
@@ -14208,4 +14268,4 @@ function XriftInteractionTriggerRuntime({ entityId, grabEntityId, graph, compone
     return null;
 }
 
-export { getXriftInteractionProperty as $, captureXriftWorldSpaceParticleSpawn as A, collectXriftInteractionActions as B, collectXriftInteractionAssetIds as C, collectXriftInteractionEventKinds as D, collectXriftInteractionIssues as E, collectXriftInteractionPrograms as F, createScriptAudioPlayer as G, createScriptResources as H, createXriftAudioSourceRuntimeBridge as I, createXriftInteractionApplier as J, createXriftInteractionHost as K, createXriftLightRuntimeBridge as L, createXriftLightRuntimeResources as M, createXriftParticleEmissionPlan as N, createXriftParticleRuntimeBridge as O, createXriftWorldSpaceParticleSlots as P, defineScript as Q, emitXriftGrabHold as R, ScriptMaterialTextureClonePool as S, emitXriftInteraction as T, evaluateXriftParticleRotation as U, evaluateXriftParticleSize as V, evaluateXriftWorldSpaceParticleLocalPosition as W, XRIFT_AUDIO_SOURCE_RUNTIME_USER_DATA_KEY as X, getXriftGrabEventUsage as Y, getXriftInteractionEventKind as Z, getXriftInteractionProperties as _, XRIFT_INTERACTION_ENTITY_SCOPED_TARGETS as a, getXriftInteractionScope as a0, hasXriftInteractionRuntimeWork as a1, hasXriftInteractionTrigger as a2, hasXriftSelfStartingEntry as a3, invokeScriptEventHandler as a4, isCompiledScript as a5, isXriftGrabEventKind as a6, isXriftInteractionEntityScoped as a7, normalizeScriptAudioOptions as a8, normalizeScriptTextureOptions as a9, createXriftTextRuntimeBridge as aA, createXriftImageRuntimeBridge as aB, XRIFT_TEXT_RUNTIME_USER_DATA_KEY as aC, XRIFT_IMAGE_RUNTIME_USER_DATA_KEY as aD, applyXriftTextRuntimeOverrides as aE, applyXriftImageRuntimeOverrides as aF, XriftSceneRuntime as aG, withXriftPlacement as aH, prop as aa, releaseScriptAudioElement as ab, resolveProps as ac, resolveXriftGrabSources as ad, resolveXriftInteractionEntityId as ae, resolveXriftParticleBirthTime as af, subscribeXriftInteraction as ag, xriftInteractionAllowsUnnamedComponent as ah, xriftInteractionEnumIndex as ai, xriftInteractionTargetHasNoComponent as aj, XriftPlacementProvider as ak, HDRLoader as al, EXRLoader as am, InteractivityEngine as an, INTERACTIVITY_EXECUTED_OPERATIONS as ao, INTERACTIVITY_VALUE_OPERATIONS as ap, XRIFT_SCENE_SKYBOX_USER_DATA_KEY as aq, useXriftRuntimeScope as ar, XRIFT_PLAYER_RUNTIME_USER_DATA_KEY as as, useXriftPlacementId as at, xriftPlacedId as au, registerXriftInstanceStateRuntimeBridge as av, unregisterXriftInstanceStateRuntimeBridge as aw, XriftRuntimeScope as ax, createXriftAnimationRuntimeBridge as ay, XRIFT_ANIMATION_RUNTIME_USER_DATA_KEY as az, XRIFT_INTERACTION_EVENT_KINDS as b, XRIFT_INTERACTION_EVENT_LABELS as c, XRIFT_INTERACTION_EVENT_OPERATIONS as d, XRIFT_INTERACTION_EXTENSION_NAME as e, XRIFT_INTERACTION_OPERATIONS as f, XRIFT_INTERACTION_PLAYER_ENTITY_ID as g, XRIFT_INTERACTION_PROPERTIES as h, XRIFT_INTERACTION_SCENE_ENTITY_ID as i, XRIFT_INTERACTION_SCOPE_LABELS as j, XRIFT_INTERACTION_SCOPE_NOTES as k, XRIFT_INTERACTION_SELF_ENTITY_ID as l, XRIFT_INTERACTION_TARGET_KINDS as m, XRIFT_INTERACTION_TARGET_LABELS as n, XRIFT_LIGHT_BAKED_USER_DATA_KEY as o, XRIFT_LIGHT_RUNTIME_USER_DATA_KEY as p, XRIFT_LIGHT_TYPES as q, XRIFT_PARTICLE_RUNTIME_USER_DATA_KEY as r, XriftAudioSource as s, XriftInteractionTriggerRuntime as t, XriftScriptHost as u, XriftScriptLight as v, XriftScriptParticleEmitter as w, XriftScriptRoot as x, XriftShadowMapSettings as y, applyLightRuntimeState as z };
+export { getXriftInteractionProperty as $, captureXriftWorldSpaceParticleSpawn as A, collectXriftInteractionActions as B, collectXriftInteractionAssetIds as C, collectXriftInteractionEventKinds as D, collectXriftInteractionIssues as E, collectXriftInteractionPrograms as F, createScriptAudioPlayer as G, createScriptResources as H, createXriftAudioSourceRuntimeBridge as I, createXriftInteractionApplier as J, createXriftInteractionHost as K, createXriftLightRuntimeBridge as L, createXriftLightRuntimeResources as M, createXriftParticleEmissionPlan as N, createXriftParticleRuntimeBridge as O, createXriftWorldSpaceParticleSlots as P, defineScript as Q, emitXriftGrabHold as R, ScriptMaterialTextureClonePool as S, emitXriftInteraction as T, evaluateXriftParticleRotation as U, evaluateXriftParticleSize as V, evaluateXriftWorldSpaceParticleLocalPosition as W, XRIFT_AUDIO_SOURCE_RUNTIME_USER_DATA_KEY as X, getXriftGrabEventUsage as Y, getXriftInteractionEventKind as Z, getXriftInteractionProperties as _, XRIFT_INTERACTION_ENTITY_SCOPED_TARGETS as a, getXriftInteractionScope as a0, hasXriftInteractionRuntimeWork as a1, hasXriftInteractionTrigger as a2, hasXriftSelfStartingEntry as a3, invokeScriptEventHandler as a4, isCompiledScript as a5, isXriftGrabEventKind as a6, isXriftInteractionEntityScoped as a7, normalizeScriptAudioOptions as a8, normalizeScriptTextureOptions as a9, XRIFT_ANIMATION_RUNTIME_USER_DATA_KEY as aA, createXriftTextRuntimeBridge as aB, createXriftImageRuntimeBridge as aC, XRIFT_TEXT_RUNTIME_USER_DATA_KEY as aD, XRIFT_IMAGE_RUNTIME_USER_DATA_KEY as aE, applyXriftTextRuntimeOverrides as aF, applyXriftImageRuntimeOverrides as aG, XriftSceneRuntime as aH, withXriftPlacement as aI, prop as aa, releaseScriptAudioElement as ab, resolveProps as ac, resolveXriftGrabSources as ad, resolveXriftInteractionEntityId as ae, resolveXriftParticleBirthTime as af, sortXriftParticleEntries as ag, subscribeXriftInteraction as ah, xriftInteractionAllowsUnnamedComponent as ai, xriftInteractionEnumIndex as aj, xriftInteractionTargetHasNoComponent as ak, XriftPlacementProvider as al, HDRLoader as am, EXRLoader as an, InteractivityEngine as ao, INTERACTIVITY_EXECUTED_OPERATIONS as ap, INTERACTIVITY_VALUE_OPERATIONS as aq, XRIFT_SCENE_SKYBOX_USER_DATA_KEY as ar, useXriftRuntimeScope as as, XRIFT_PLAYER_RUNTIME_USER_DATA_KEY as at, useXriftPlacementId as au, xriftPlacedId as av, registerXriftInstanceStateRuntimeBridge as aw, unregisterXriftInstanceStateRuntimeBridge as ax, XriftRuntimeScope as ay, createXriftAnimationRuntimeBridge as az, XRIFT_INTERACTION_EVENT_KINDS as b, XRIFT_INTERACTION_EVENT_LABELS as c, XRIFT_INTERACTION_EVENT_OPERATIONS as d, XRIFT_INTERACTION_EXTENSION_NAME as e, XRIFT_INTERACTION_OPERATIONS as f, XRIFT_INTERACTION_PLAYER_ENTITY_ID as g, XRIFT_INTERACTION_PROPERTIES as h, XRIFT_INTERACTION_SCENE_ENTITY_ID as i, XRIFT_INTERACTION_SCOPE_LABELS as j, XRIFT_INTERACTION_SCOPE_NOTES as k, XRIFT_INTERACTION_SELF_ENTITY_ID as l, XRIFT_INTERACTION_TARGET_KINDS as m, XRIFT_INTERACTION_TARGET_LABELS as n, XRIFT_LIGHT_BAKED_USER_DATA_KEY as o, XRIFT_LIGHT_RUNTIME_USER_DATA_KEY as p, XRIFT_LIGHT_TYPES as q, XRIFT_PARTICLE_RUNTIME_USER_DATA_KEY as r, XriftAudioSource as s, XriftInteractionTriggerRuntime as t, XriftScriptHost as u, XriftScriptLight as v, XriftScriptParticleEmitter as w, XriftScriptRoot as x, XriftShadowMapSettings as y, applyLightRuntimeState as z };
