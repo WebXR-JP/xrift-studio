@@ -374,6 +374,36 @@ export function evaluateXriftParticleRotation(
   return mix(config.startRotation.min, config.startRotation.max, rotationSeed);
 }
 
+export type XriftParticleSortEntry = {
+  x: number;
+  y: number;
+  z: number;
+  r: number;
+  g: number;
+  b: number;
+  a: number;
+  size: number;
+  rotation: number;
+  key: number;
+};
+
+/**
+ * Sorts active particles into painter's order for `distance`, `youngest`, or
+ * `oldest` sort modes. Later entries draw on top of earlier entries.
+ */
+export function sortXriftParticleEntries(
+  entries: XriftParticleSortEntry[],
+  sortMode: XriftParticleConfig["renderer"]["sortMode"],
+): void {
+  if (sortMode === "distance" || sortMode === "youngest") {
+    // Farther particles (larger distance) or older particles (larger age) draw
+    // first so nearer / younger particles appear on top.
+    entries.sort((left, right) => right.key - left.key);
+  } else if (sortMode === "oldest") {
+    entries.sort((left, right) => left.key - right.key);
+  }
+}
+
 /**
  * One particle implementation for Studio Play and generated World / Item.
  * Script controls are discovered through the stable userData bridge.
@@ -479,6 +509,8 @@ export const XriftScriptParticleEmitter: FC<
   const currentColor = useMemo(() => new Color(), []);
   const emitterBasis = useMemo(() => new Matrix3(), []);
   const inverseEmitterMatrixWorld = useMemo(() => new Matrix4(), []);
+  const cameraLocalPosition = useMemo(() => new Vector3(), []);
+  const sortEntriesRef = useRef<XriftParticleSortEntry[]>([]);
 
   useEffect(() => {
     elapsedRef.current = 0;
@@ -489,7 +521,7 @@ export const XriftScriptParticleEmitter: FC<
   useEffect(() => () => geometry.dispose(), [geometry]);
   useEffect(() => () => material.dispose(), [material]);
 
-  useFrame((_state, delta) => {
+  useFrame((state, delta) => {
     const runtime = runtimeBridge.read();
     const restartRevision = runtime.restartRevision ?? 0;
     if (restartRevisionRef.current !== restartRevision) {
@@ -524,23 +556,36 @@ export const XriftScriptParticleEmitter: FC<
         : createXriftParticleEmissionPlan(config, runtime.emissionRate);
     const speedMultiplier = Math.max(0, runtime.speedMultiplier ?? 1);
     const points = pointsRef.current;
+    const sortMode = config.renderer.sortMode;
     let useWorldSpace = false;
+    let hasInverseEmitterMatrix = false;
     let emitterMatrixWorld: Matrix4 | null = null;
-    if (config.simulationSpace === "world" && points) {
+    if ((config.simulationSpace === "world" || sortMode === "distance") && points) {
       points.updateWorldMatrix(true, false);
       if (Math.abs(points.matrixWorld.determinant()) > 1e-12) {
         emitterMatrixWorld = points.matrixWorld;
-        emitterBasis.setFromMatrix4(emitterMatrixWorld);
         inverseEmitterMatrixWorld.copy(emitterMatrixWorld).invert();
-        useWorldSpace = true;
+        hasInverseEmitterMatrix = true;
+        if (config.simulationSpace === "world") {
+          emitterBasis.setFromMatrix4(emitterMatrixWorld);
+          useWorldSpace = true;
+        }
       }
     }
+    if (sortMode === "distance") {
+      state.camera.getWorldPosition(cameraLocalPosition);
+      if (hasInverseEmitterMatrix) {
+        cameraLocalPosition.applyMatrix4(inverseEmitterMatrixWorld);
+      }
+    }
+    const sortEntries = sortEntriesRef.current;
+    sortEntries.length = 0;
     let visibleParticleCount = 0;
 
     for (let index = 0; index < count; index += 1) {
       if (index >= emissionPlan.activeCount) {
         worldSlots.bornAt[index] = Number.NaN;
-        hideParticle(position, colors, sizes, rotations, index);
+        if (sortMode === "none") hideParticle(position, colors, sizes, rotations, index);
         continue;
       }
       const seed = seeds[index]!;
@@ -557,7 +602,7 @@ export const XriftScriptParticleEmitter: FC<
       );
       if (bornAt === null) {
         worldSlots.bornAt[index] = Number.NaN;
-        hideParticle(position, colors, sizes, rotations, index);
+        if (sortMode === "none") hideParticle(position, colors, sizes, rotations, index);
         continue;
       }
       const rawAge = elapsed - bornAt;
@@ -567,7 +612,7 @@ export const XriftScriptParticleEmitter: FC<
       );
       if (rawAge < 0 || rawAge > lifetime) {
         worldSlots.bornAt[index] = Number.NaN;
-        hideParticle(position, colors, sizes, rotations, index);
+        if (sortMode === "none") hideParticle(position, colors, sizes, rotations, index);
         continue;
       }
       const age = rawAge;
@@ -630,12 +675,6 @@ export const XriftScriptParticleEmitter: FC<
         );
         positionValue.applyEuler(orbitalRotation);
       }
-      position.setXYZ(
-        index,
-        positionValue.x,
-        positionValue.y,
-        positionValue.z,
-      );
       const startColor = config.colorOverLifetime.start;
       const endColor = config.colorOverLifetime.end;
       currentColor.setRGB(
@@ -644,21 +683,64 @@ export const XriftScriptParticleEmitter: FC<
         mix(startColor[2], endColor[2], normalizedAge),
         SRGBColorSpace,
       );
-      colors.setXYZW(
-        index,
-        currentColor.r,
-        currentColor.g,
-        currentColor.b,
-        mix(startColor[3], endColor[3], normalizedAge),
+      const alpha = mix(startColor[3], endColor[3], normalizedAge);
+      const particleSize = evaluateXriftParticleSize(
+        config,
+        seed.size,
+        normalizedAge,
       );
-      sizes.setX(
-        index,
-        evaluateXriftParticleSize(config, seed.size, normalizedAge),
+      const particleRotation = evaluateXriftParticleRotation(
+        config,
+        seed.rotation,
       );
-      rotations.setX(
-        index,
-        evaluateXriftParticleRotation(config, seed.rotation),
-      );
+      if (sortMode === "none") {
+        position.setXYZ(
+          index,
+          positionValue.x,
+          positionValue.y,
+          positionValue.z,
+        );
+        colors.setXYZW(
+          index,
+          currentColor.r,
+          currentColor.g,
+          currentColor.b,
+          alpha,
+        );
+        sizes.setX(index, particleSize);
+        rotations.setX(index, particleRotation);
+      } else {
+        const dx = positionValue.x - cameraLocalPosition.x;
+        const dy = positionValue.y - cameraLocalPosition.y;
+        const dz = positionValue.z - cameraLocalPosition.z;
+        const key =
+          sortMode === "distance" ? dx * dx + dy * dy + dz * dz : age;
+        sortEntries.push({
+          x: positionValue.x,
+          y: positionValue.y,
+          z: positionValue.z,
+          r: currentColor.r,
+          g: currentColor.g,
+          b: currentColor.b,
+          a: alpha,
+          size: particleSize,
+          rotation: particleRotation,
+          key,
+        });
+      }
+    }
+    if (sortMode !== "none") {
+      sortXriftParticleEntries(sortEntries, sortMode);
+      for (let i = 0; i < sortEntries.length; i += 1) {
+        const entry = sortEntries[i]!;
+        position.setXYZ(i, entry.x, entry.y, entry.z);
+        colors.setXYZW(i, entry.r, entry.g, entry.b, entry.a);
+        sizes.setX(i, entry.size);
+        rotations.setX(i, entry.rotation);
+      }
+      for (let i = sortEntries.length; i < count; i += 1) {
+        hideParticle(position, colors, sizes, rotations, i);
+      }
     }
     position.needsUpdate = true;
     colors.needsUpdate = true;

@@ -344,7 +344,7 @@ type RuntimeSceneEnvironmentSettings = {
     center: [number, number, number];
   };
   fog: { enabled: boolean; color: string; near: number; far: number };
-  ambient: { color: string; intensity: number };
+  ambient: { enabled: boolean; color: string; intensity: number };
   camera: { near: number; far: number; fov: number };
 };
 
@@ -407,13 +407,14 @@ function XriftRuntimeSceneEnvironment({ result }: { result: XriftLoadResult }) {
     return found;
   }, [result]);
   const ambient = useMemo(() => {
+    if (!settings.ambient.enabled) return null;
     const light = new AmbientLight(settings.ambient.color, settings.ambient.intensity);
     light.name = "xrift-scene-ambient";
     return light;
-  }, [settings.ambient.color, settings.ambient.intensity]);
+  }, [settings.ambient.color, settings.ambient.enabled, settings.ambient.intensity]);
   const skybox = useMemo(() => {
     if (hasOfficialSkybox) return null;
-    if (!settings.skybox.enabled && !settings.skybox.iblEnabled) return null;
+    if (!settings.skybox.enabled) return null;
     const geometry = createRuntimeSkyGeometry(settings.skybox.projection);
     const material = new ShaderMaterial({
       side: BackSide,
@@ -532,7 +533,7 @@ function XriftRuntimeSceneEnvironment({ result }: { result: XriftLoadResult }) {
 
   return (
     <>
-      <primitive object={ambient} />
+      {ambient ? <primitive object={ambient} /> : null}
       {skybox ? <primitive object={skybox} /> : null}
     </>
   );
@@ -581,6 +582,7 @@ function resolveRuntimeSceneEnvironmentSettings(
       far: fogFar,
     },
     ambient: {
+      enabled: ambient.enabled !== false,
       color: colorOr(ambient.color, "#ffffff"),
       intensity: numberOr(ambient.intensity, 0.55, 0),
     },
@@ -1770,11 +1772,15 @@ function XriftRuntimeAudioAdapters({ result }: { result: XriftLoadResult }) {
 function parseRuntimeParticleConfig(
   value: Record<string, unknown>,
 ): XriftParticleConfig | null {
-  const range = (candidate: unknown, fallback: [number, number]) => {
+  const range = (
+    candidate: unknown,
+    fallback: [number, number],
+    minValue = -Infinity,
+  ) => {
     if (!isRecord(candidate)) return { min: fallback[0], max: fallback[1] };
     return {
-      min: numberOr(candidate.min, fallback[0], 0),
-      max: numberOr(candidate.max, fallback[1], 0),
+      min: numberOr(candidate.min, fallback[0], minValue),
+      max: numberOr(candidate.max, fallback[1], minValue),
     };
   };
   const vec3 = (candidate: unknown, fallback: [number, number, number]) =>
@@ -1830,10 +1836,10 @@ function parseRuntimeParticleConfig(
     looping: value.looping !== false,
     prewarm: value.prewarm === true,
     simulationSpace: value.simulationSpace === "world" ? "world" : "local",
-    startDelay: range(value.startDelay, [0, 0]),
-    startLifetime: range(value.startLifetime, [1, 2]),
+    startDelay: range(value.startDelay, [0, 0], 0),
+    startLifetime: range(value.startLifetime, [1, 2], 0),
     startSpeed: range(value.startSpeed, [0.5, 1]),
-    startSize: range(value.startSize, [0.08, 0.16]),
+    startSize: range(value.startSize, [0.08, 0.16], 0),
     startRotation: range(value.startRotation, [0, Math.PI * 2]),
     gravity: vec3(value.gravity, [0, -0.35, 0]),
     emission: {
@@ -1855,7 +1861,7 @@ function parseRuntimeParticleConfig(
         [1, 0.1, 0.02, 0],
       ),
     },
-    sizeOverLifetime: range(value.sizeOverLifetime, [1, 0.15]),
+    sizeOverLifetime: range(value.sizeOverLifetime, [1, 0.15], 0),
     velocityOverLifetime: {
       linear: vec3(
         isRecord(value.velocityOverLifetime)
