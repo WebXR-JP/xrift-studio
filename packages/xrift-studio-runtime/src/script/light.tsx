@@ -729,7 +729,7 @@ function configureThreeLight(
   }
 }
 
-function applyLightRuntimeState(
+export function applyLightRuntimeState(
   light: Light,
   state: Readonly<XriftLightRuntimeState>,
   baked: boolean,

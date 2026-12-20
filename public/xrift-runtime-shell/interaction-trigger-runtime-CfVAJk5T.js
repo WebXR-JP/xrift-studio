@@ -5503,6 +5503,202 @@ function clamp(value, minimum, maximum) {
         : minimum;
 }
 
+/**
+ * Runtime overrides for a Text panel.
+ *
+ * A Text Component is typeset from one config object, so「押したら文字が変わる」
+ * has nowhere to land unless something can change that object without editing
+ * the Scene. This is that something: the same owner-ordered bridge Light,
+ * Particle and Audio Source already use, parked on the panel object so a
+ * behavior graph or a Script can find it through the Entity it belongs to.
+ *
+ * Overrides are runtime-only. Stop, a restart or a failure removes the owner
+ * and the panel goes back to the authored text, exactly like every other
+ * bridge — nothing here is ever written to the document.
+ */
+const XRIFT_TEXT_RUNTIME_USER_DATA_KEY = "xriftTextRuntime";
+function createXriftTextRuntimeBridge(componentId) {
+    const owners = new Map();
+    let state = {
+        revision: 0,
+        componentId,
+        enabled: null,
+        overrides: {},
+    };
+    const resolve = () => {
+        const merged = {};
+        const ordered = [...owners.values()].sort((left, right) => left.order - right.order || left.key.localeCompare(right.key));
+        // Later owners win field by field, so two Scripts changing different parts
+        // of one sign compose instead of the second erasing the first.
+        for (const owner of ordered)
+            Object.assign(merged, owner.overrides);
+        const { enabled = null, ...rest } = merged;
+        state = {
+            revision: state.revision + 1,
+            componentId,
+            enabled,
+            overrides: rest,
+        };
+    };
+    return {
+        setOwner(owner, order, key, overrides) {
+            owners.set(owner, {
+                order,
+                key,
+                overrides: { ...owners.get(owner)?.overrides, ...overrides },
+            });
+            resolve();
+        },
+        removeOwner(owner) {
+            if (!owners.delete(owner))
+                return;
+            resolve();
+        },
+        read() {
+            return state;
+        },
+    };
+}
+function isXriftTextRuntimeBridge(value) {
+    const candidate = value;
+    return (typeof candidate === "object" &&
+        candidate !== null &&
+        typeof candidate.setOwner === "function" &&
+        typeof candidate.removeOwner === "function" &&
+        typeof candidate.read === "function");
+}
+/**
+ * The config the panel should typeset, after this viewer's overrides.
+ *
+ * An absent override leaves the authored field alone, which is what lets a
+ * graph change only the colour of a sign whose text an author is still editing.
+ */
+function applyXriftTextRuntimeOverrides(config, overrides) {
+    const keys = Object.keys(overrides);
+    if (keys.length === 0)
+        return config;
+    const next = { ...config };
+    if (overrides.text !== undefined)
+        next.text = overrides.text;
+    if (overrides.color !== undefined)
+        next.color = overrides.color;
+    if (overrides.fontSize !== undefined) {
+        next.fontSize = Math.max(0.001, overrides.fontSize);
+    }
+    if (overrides.fontWeight !== undefined) {
+        next.fontWeight = Math.min(900, Math.max(100, overrides.fontWeight));
+    }
+    if (overrides.outlineWidth !== undefined) {
+        next.outlineWidth = Math.max(0, overrides.outlineWidth);
+    }
+    if (overrides.outlineColor !== undefined) {
+        next.outlineColor = overrides.outlineColor;
+    }
+    if (overrides.letterSpacing !== undefined) {
+        next.letterSpacing = overrides.letterSpacing;
+    }
+    if (overrides.lineHeight !== undefined) {
+        next.lineHeight = Math.max(0.1, overrides.lineHeight);
+    }
+    if (overrides.maxWidth !== undefined) {
+        // 0 means「折り返さない」rather than a zero-width column, which would
+        // typeset one character per line.
+        next.maxWidth = overrides.maxWidth > 0 ? overrides.maxWidth : undefined;
+    }
+    if (overrides.textAlign !== undefined)
+        next.textAlign = overrides.textAlign;
+    if (overrides.fontId !== undefined) {
+        // A catalog id replaces the catalog choice; the imported font file wins
+        // over both, so switching faces means dropping it for this viewer.
+        next.fontId = overrides.fontId;
+        next.fontUrl = undefined;
+    }
+    return next;
+}
+
+/**
+ * Runtime overrides for an Image quad.
+ *
+ * An Image Component is drawn from one config object, so「押したら写真が
+ * 消える」or a fade has nowhere to land unless something can change that
+ * object without editing the Scene. This is that something: the same
+ * owner-ordered bridge Text, Light, Particle and Audio Source use, parked on
+ * the quad object so a behavior graph can find it through the Entity it
+ * belongs to.
+ *
+ * Overrides are runtime-only. Stop, a restart or a failure removes the owner
+ * and the picture goes back to the authored look, exactly like every other
+ * bridge — nothing here is ever written to the document.
+ */
+const XRIFT_IMAGE_RUNTIME_USER_DATA_KEY = "xriftImageRuntime";
+function createXriftImageRuntimeBridge(componentId) {
+    const owners = new Map();
+    let state = {
+        revision: 0,
+        componentId,
+        enabled: null,
+        overrides: {},
+    };
+    const resolve = () => {
+        const merged = {};
+        const ordered = [...owners.values()].sort((left, right) => left.order - right.order || left.key.localeCompare(right.key));
+        // Later owners win field by field, so two graphs changing different parts
+        // of one picture compose instead of the second erasing the first.
+        for (const owner of ordered)
+            Object.assign(merged, owner.overrides);
+        const { enabled = null, ...rest } = merged;
+        state = {
+            revision: state.revision + 1,
+            componentId,
+            enabled,
+            overrides: rest,
+        };
+    };
+    return {
+        setOwner(owner, order, key, overrides) {
+            owners.set(owner, {
+                order,
+                key,
+                overrides: { ...owners.get(owner)?.overrides, ...overrides },
+            });
+            resolve();
+        },
+        removeOwner(owner) {
+            if (!owners.delete(owner))
+                return;
+            resolve();
+        },
+        read() {
+            return state;
+        },
+    };
+}
+function isXriftImageRuntimeBridge(value) {
+    const candidate = value;
+    return (typeof candidate === "object" &&
+        candidate !== null &&
+        typeof candidate.setOwner === "function" &&
+        typeof candidate.removeOwner === "function" &&
+        typeof candidate.read === "function");
+}
+/**
+ * The config the quad should draw, after this viewer's overrides.
+ *
+ * An absent override leaves the authored field alone, which is what lets a
+ * graph fade a picture whose tint an author is still editing.
+ */
+function applyXriftImageRuntimeOverrides(config, overrides) {
+    if (Object.keys(overrides).length === 0)
+        return config;
+    const next = { ...config };
+    if (overrides.color !== undefined)
+        next.color = overrides.color;
+    if (overrides.opacity !== undefined) {
+        next.opacity = Math.min(1, Math.max(0, overrides.opacity));
+    }
+    return next;
+}
+
 const {jsx:_jsx$3} = await importShared('react/jsx-runtime');
 
 const {useEffect: useEffect$3,useLayoutEffect,useMemo: useMemo$3,useRef: useRef$3} = await importShared('react');
@@ -10978,53 +11174,6 @@ function isXriftAnimationRuntimeBridge(value) {
         typeof candidate.connect === "function");
 }
 
-/**
- * Runtime overrides for a Text panel.
- *
- * A Text Component is typeset from one config object, so「押したら文字が変わる」
- * has nowhere to land unless something can change that object without editing
- * the Scene. This is that something: the same owner-ordered bridge Light,
- * Particle and Audio Source already use, parked on the panel object so a
- * behavior graph or a Script can find it through the Entity it belongs to.
- *
- * Overrides are runtime-only. Stop, a restart or a failure removes the owner
- * and the panel goes back to the authored text, exactly like every other
- * bridge — nothing here is ever written to the document.
- */
-const XRIFT_TEXT_RUNTIME_USER_DATA_KEY = "xriftTextRuntime";
-function isXriftTextRuntimeBridge(value) {
-    const candidate = value;
-    return (typeof candidate === "object" &&
-        candidate !== null &&
-        typeof candidate.setOwner === "function" &&
-        typeof candidate.removeOwner === "function" &&
-        typeof candidate.read === "function");
-}
-
-/**
- * Runtime overrides for an Image quad.
- *
- * An Image Component is drawn from one config object, so「押したら写真が
- * 消える」or a fade has nowhere to land unless something can change that
- * object without editing the Scene. This is that something: the same
- * owner-ordered bridge Text, Light, Particle and Audio Source use, parked on
- * the quad object so a behavior graph can find it through the Entity it
- * belongs to.
- *
- * Overrides are runtime-only. Stop, a restart or a failure removes the owner
- * and the picture goes back to the authored look, exactly like every other
- * bridge — nothing here is ever written to the document.
- */
-const XRIFT_IMAGE_RUNTIME_USER_DATA_KEY = "xriftImageRuntime";
-function isXriftImageRuntimeBridge(value) {
-    const candidate = value;
-    return (typeof candidate === "object" &&
-        candidate !== null &&
-        typeof candidate.setOwner === "function" &&
-        typeof candidate.removeOwner === "function" &&
-        typeof candidate.read === "function");
-}
-
 const XRIFT_PLAYER_RUNTIME_USER_DATA_KEY = "xriftPlayerRuntime";
 function isXriftPlayerRuntimeBridge(value) {
     const candidate = value;
@@ -13523,8 +13672,9 @@ function createXriftInteractionApplier({ root, componentId, order, selfEntityId 
                 return;
             if (!action.value || action.value.kind === "linked")
                 return;
-            const isRestartTrigger = action.target === "particle" && action.property === "restart";
-            const token = isRestartTrigger
+            const isCommandTrigger = (action.target === "particle" && action.property === "restart") ||
+                (action.target === "audio-source" && action.property === "playback");
+            const token = isCommandTrigger
                 ? `${sharedTokenPrefix}:${++sharedTokenSequence}`
                 : undefined;
             if (token) {
@@ -13933,4 +14083,4 @@ function XriftInteractionTriggerRuntime({ entityId, grabEntityId, graph, compone
     return null;
 }
 
-export { isCompiledScript as $, collectXriftInteractionAssetIds as A, collectXriftInteractionEventKinds as B, collectXriftInteractionIssues as C, collectXriftInteractionPrograms as D, createScriptAudioPlayer as E, createScriptResources as F, createXriftAudioSourceRuntimeBridge as G, createXriftInteractionApplier as H, createXriftInteractionHost as I, createXriftLightRuntimeBridge as J, createXriftLightRuntimeResources as K, createXriftParticleEmissionPlan as L, createXriftParticleRuntimeBridge as M, defineScript as N, emitXriftGrabHold as O, emitXriftInteraction as P, getXriftGrabEventUsage as Q, getXriftInteractionEventKind as R, ScriptMaterialTextureClonePool as S, getXriftInteractionProperties as T, getXriftInteractionProperty as U, getXriftInteractionScope as V, hasXriftInteractionRuntimeWork as W, XRIFT_AUDIO_SOURCE_RUNTIME_USER_DATA_KEY as X, hasXriftInteractionTrigger as Y, hasXriftSelfStartingEntry as Z, invokeScriptEventHandler as _, XRIFT_INTERACTION_ENTITY_SCOPED_TARGETS as a, isXriftGrabEventKind as a0, isXriftInteractionEntityScoped as a1, normalizeScriptAudioOptions as a2, normalizeScriptTextureOptions as a3, prop as a4, releaseScriptAudioElement as a5, resolveProps as a6, resolveXriftGrabSources as a7, resolveXriftInteractionEntityId as a8, resolveXriftParticleBirthTime as a9, subscribeXriftInteraction as aa, xriftInteractionAllowsUnnamedComponent as ab, xriftInteractionEnumIndex as ac, xriftInteractionTargetHasNoComponent as ad, XriftPlacementProvider as ae, HDRLoader as af, EXRLoader as ag, InteractivityEngine as ah, INTERACTIVITY_EXECUTED_OPERATIONS as ai, INTERACTIVITY_VALUE_OPERATIONS as aj, useXriftRuntimeScope as ak, XRIFT_PLAYER_RUNTIME_USER_DATA_KEY as al, useXriftPlacementId as am, xriftPlacedId as an, registerXriftInstanceStateRuntimeBridge as ao, unregisterXriftInstanceStateRuntimeBridge as ap, XriftRuntimeScope as aq, createXriftAnimationRuntimeBridge as ar, XRIFT_ANIMATION_RUNTIME_USER_DATA_KEY as as, XriftSceneRuntime as at, withXriftPlacement as au, XRIFT_INTERACTION_EVENT_KINDS as b, XRIFT_INTERACTION_EVENT_LABELS as c, XRIFT_INTERACTION_EVENT_OPERATIONS as d, XRIFT_INTERACTION_EXTENSION_NAME as e, XRIFT_INTERACTION_OPERATIONS as f, XRIFT_INTERACTION_PLAYER_ENTITY_ID as g, XRIFT_INTERACTION_PROPERTIES as h, XRIFT_INTERACTION_SCENE_ENTITY_ID as i, XRIFT_INTERACTION_SCOPE_LABELS as j, XRIFT_INTERACTION_SCOPE_NOTES as k, XRIFT_INTERACTION_SELF_ENTITY_ID as l, XRIFT_INTERACTION_TARGET_KINDS as m, XRIFT_INTERACTION_TARGET_LABELS as n, XRIFT_LIGHT_BAKED_USER_DATA_KEY as o, XRIFT_LIGHT_RUNTIME_USER_DATA_KEY as p, XRIFT_LIGHT_TYPES as q, XRIFT_PARTICLE_RUNTIME_USER_DATA_KEY as r, XriftAudioSource as s, XriftInteractionTriggerRuntime as t, XriftScriptHost as u, XriftScriptLight as v, XriftScriptParticleEmitter as w, XriftScriptRoot as x, XriftShadowMapSettings as y, collectXriftInteractionActions as z };
+export { invokeScriptEventHandler as $, collectXriftInteractionActions as A, collectXriftInteractionAssetIds as B, collectXriftInteractionEventKinds as C, collectXriftInteractionIssues as D, collectXriftInteractionPrograms as E, createScriptAudioPlayer as F, createScriptResources as G, createXriftAudioSourceRuntimeBridge as H, createXriftInteractionApplier as I, createXriftInteractionHost as J, createXriftLightRuntimeBridge as K, createXriftLightRuntimeResources as L, createXriftParticleEmissionPlan as M, createXriftParticleRuntimeBridge as N, defineScript as O, emitXriftGrabHold as P, emitXriftInteraction as Q, getXriftGrabEventUsage as R, ScriptMaterialTextureClonePool as S, getXriftInteractionEventKind as T, getXriftInteractionProperties as U, getXriftInteractionProperty as V, getXriftInteractionScope as W, XRIFT_AUDIO_SOURCE_RUNTIME_USER_DATA_KEY as X, hasXriftInteractionRuntimeWork as Y, hasXriftInteractionTrigger as Z, hasXriftSelfStartingEntry as _, XRIFT_INTERACTION_ENTITY_SCOPED_TARGETS as a, isCompiledScript as a0, isXriftGrabEventKind as a1, isXriftInteractionEntityScoped as a2, normalizeScriptAudioOptions as a3, normalizeScriptTextureOptions as a4, prop as a5, releaseScriptAudioElement as a6, resolveProps as a7, resolveXriftGrabSources as a8, resolveXriftInteractionEntityId as a9, applyXriftImageRuntimeOverrides as aA, XriftSceneRuntime as aB, withXriftPlacement as aC, resolveXriftParticleBirthTime as aa, subscribeXriftInteraction as ab, xriftInteractionAllowsUnnamedComponent as ac, xriftInteractionEnumIndex as ad, xriftInteractionTargetHasNoComponent as ae, XriftPlacementProvider as af, HDRLoader as ag, EXRLoader as ah, InteractivityEngine as ai, INTERACTIVITY_EXECUTED_OPERATIONS as aj, INTERACTIVITY_VALUE_OPERATIONS as ak, XRIFT_SCENE_SKYBOX_USER_DATA_KEY as al, useXriftRuntimeScope as am, XRIFT_PLAYER_RUNTIME_USER_DATA_KEY as an, useXriftPlacementId as ao, xriftPlacedId as ap, registerXriftInstanceStateRuntimeBridge as aq, unregisterXriftInstanceStateRuntimeBridge as ar, XriftRuntimeScope as as, createXriftAnimationRuntimeBridge as at, XRIFT_ANIMATION_RUNTIME_USER_DATA_KEY as au, createXriftTextRuntimeBridge as av, createXriftImageRuntimeBridge as aw, XRIFT_TEXT_RUNTIME_USER_DATA_KEY as ax, XRIFT_IMAGE_RUNTIME_USER_DATA_KEY as ay, applyXriftTextRuntimeOverrides as az, XRIFT_INTERACTION_EVENT_KINDS as b, XRIFT_INTERACTION_EVENT_LABELS as c, XRIFT_INTERACTION_EVENT_OPERATIONS as d, XRIFT_INTERACTION_EXTENSION_NAME as e, XRIFT_INTERACTION_OPERATIONS as f, XRIFT_INTERACTION_PLAYER_ENTITY_ID as g, XRIFT_INTERACTION_PROPERTIES as h, XRIFT_INTERACTION_SCENE_ENTITY_ID as i, XRIFT_INTERACTION_SCOPE_LABELS as j, XRIFT_INTERACTION_SCOPE_NOTES as k, XRIFT_INTERACTION_SELF_ENTITY_ID as l, XRIFT_INTERACTION_TARGET_KINDS as m, XRIFT_INTERACTION_TARGET_LABELS as n, XRIFT_LIGHT_BAKED_USER_DATA_KEY as o, XRIFT_LIGHT_RUNTIME_USER_DATA_KEY as p, XRIFT_LIGHT_TYPES as q, XRIFT_PARTICLE_RUNTIME_USER_DATA_KEY as r, XriftAudioSource as s, XriftInteractionTriggerRuntime as t, XriftScriptHost as u, XriftScriptLight as v, XriftScriptParticleEmitter as w, XriftScriptRoot as x, XriftShadowMapSettings as y, applyLightRuntimeState as z };

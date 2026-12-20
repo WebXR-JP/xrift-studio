@@ -1440,9 +1440,10 @@ export function createXriftInteractionApplier({
       // is not running. The local write already happened, so nothing is lost.
       if (!bridge) return;
       if (!action.value || action.value.kind === "linked") return;
-      const isRestartTrigger =
-        action.target === "particle" && action.property === "restart";
-      const token = isRestartTrigger
+      const isCommandTrigger =
+        (action.target === "particle" && action.property === "restart") ||
+        (action.target === "audio-source" && action.property === "playback");
+      const token = isCommandTrigger
         ? `${sharedTokenPrefix}:${++sharedTokenSequence}`
         : undefined;
       if (token) {

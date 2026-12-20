@@ -758,7 +758,8 @@ function assertEveryEntityMarkerIsResolved(): void {
     });
     restartApplier.share(restartAction);
     restartApplier.share(restartAction);
-    assert(sent.length === 2, "each shared particle.restart press must be broadcast");
+    const afterRestartCount = sent.length;
+    assert(afterRestartCount === 2, "each shared particle.restart press must be broadcast");
     const firstToken = sent[0]![1].token;
     const secondToken = sent[1]![1].token;
     assert(
@@ -772,6 +773,26 @@ function assertEveryEntityMarkerIsResolved(): void {
         restartApplier.consumeOwnSharedToken?.(firstToken) === false &&
         restartApplier.consumeOwnSharedToken?.("remote:1") === false,
       "consumeOwnSharedToken must match each locally sent token once and ignore remote tokens",
+    );
+    const playAction = action({
+      entityId: "entity-speaker",
+      componentId: "component-audio-se",
+      target: "audio-source",
+      property: "playback",
+      value: { kind: "enum", value: "play" },
+      shared: true,
+    });
+    restartApplier.share(playAction);
+    restartApplier.share(playAction);
+    const afterPlayCount = sent.length;
+    assert(afterPlayCount === 4, "each shared audio-source.playback press must be broadcast");
+    const firstPlayToken = sent[2]![1].token;
+    const secondPlayToken = sent[3]![1].token;
+    assert(
+      typeof firstPlayToken === "string" &&
+        typeof secondPlayToken === "string" &&
+        firstPlayToken !== secondPlayToken,
+      "repeated shared audio-source.playback payloads must carry distinct tokens",
     );
     restartApplier.dispose();
     unregisterXriftInstanceStateRuntimeBridge(scope, bridge);
