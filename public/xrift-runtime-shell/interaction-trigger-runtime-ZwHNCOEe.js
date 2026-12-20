@@ -12887,6 +12887,9 @@ function createXriftInteractionApplier({ root, componentId, order, selfEntityId 
     };
     const particleOverrides = new Map();
     let particleRestarts = 0;
+    const ownSharedTokens = new Set();
+    const sharedTokenPrefix = Math.random().toString(36).slice(2, 10);
+    let sharedTokenSequence = 0;
     const applyParticle = (target, action) => {
         forEachOwnedBridge(target, ownEntityId(action.entityId), XRIFT_PARTICLE_RUNTIME_USER_DATA_KEY, isParticleBridge, (bridge) => {
             const state = bridge.read();
@@ -13520,6 +13523,18 @@ function createXriftInteractionApplier({ root, componentId, order, selfEntityId 
                 return;
             if (!action.value || action.value.kind === "linked")
                 return;
+            const isRestartTrigger = action.target === "particle" && action.property === "restart";
+            const token = isRestartTrigger
+                ? `${sharedTokenPrefix}:${++sharedTokenSequence}`
+                : undefined;
+            if (token) {
+                ownSharedTokens.add(token);
+                if (ownSharedTokens.size > 64) {
+                    const oldest = ownSharedTokens.values().next().value;
+                    if (oldest !== undefined)
+                        ownSharedTokens.delete(oldest);
+                }
+            }
             bridge.send(xriftSharedActionStateId({
                 // Resolved, not the sentinel: `__xrift_self__` names a different
                 // Entity in every graph that uses it, and one id must mean one thing.
@@ -13527,9 +13542,13 @@ function createXriftInteractionApplier({ root, componentId, order, selfEntityId 
                 componentId: action.componentId,
                 targetKind: action.target,
                 property: action.property,
-            }), { value: action.value });
+            }), token ? { value: action.value, token } : { value: action.value });
+        },
+        consumeOwnSharedToken(token) {
+            return ownSharedTokens.delete(token);
         },
         dispose() {
+            ownSharedTokens.clear();
             // Overrides are runtime-only, exactly like a Script's: leaving them
             // applied after Stop would show values the document never had.
             for (const bridge of animationOwners)
@@ -13898,6 +13917,9 @@ function XriftInteractionTriggerRuntime({ entityId, grabEntityId, graph, compone
             const action = sharedActions.get(stateId);
             if (!action)
                 return;
+            if (payload.token && applier.consumeOwnSharedToken?.(payload.token)) {
+                return;
+            }
             const value = payload.value;
             if (!value || value.kind === "linked")
                 return;

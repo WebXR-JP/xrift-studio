@@ -1453,6 +1453,7 @@ function XriftRuntimeParticleAdapters({ result }: { result: XriftLoadResult }) {
           <Fragment key={`${entity.id}:${component.id}`}>{createPortal(
             <XriftScriptParticleEmitter
               key={`${entity.id}:${component.id}`}
+              componentId={component.id}
               config={config}
               color="#ffffff"
               opacity={1}
