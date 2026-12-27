@@ -184,7 +184,14 @@ fn validate_authoring_state(state: &serde_json::Value) -> Result<(), String> {
             || !run["terminalReason"].is_null() && !["write-limit", "pass-limit", "no-progress", "failure-limit", "elapsed-limit", "cancelled", "completed"].contains(&run["terminalReason"].as_str().unwrap_or("")) { return Err(invalid()); }
         let budget = run["budget"].as_object().ok_or_else(invalid)?;
         let ranges = [("maxWrites", 1, 4096), ("maxPasses", 1, 32), ("maxNoProgress", 1, 6), ("maxConsecutiveFailures", 1, 6), ("maxElapsedMs", 1000, 3_600_000)];
-        if budget.len() != ranges.len() || ranges.iter().any(|(key, min, max)| !budget[*key].as_u64().is_some_and(|value| value >= *min && value <= *max)) { return Err(invalid()); }
+        if budget.len() != ranges.len() || ranges.iter().any(|(key, min, max)| {
+            let value = &budget[*key];
+            if *key == "maxElapsedMs" && value.is_null() {
+                false
+            } else {
+                !value.as_u64().is_some_and(|v| v >= *min && v <= *max)
+            }
+        }) { return Err(invalid()); }
         if let Some(pending) = run.get("pendingWrite") {
             if !authoring_text(&pending["requestId"], 160) || !authoring_text(&pending["fingerprint"], 256)
                 || pending.get("planFingerprint").is_some_and(|value| !authoring_fingerprint(value))
@@ -487,6 +494,14 @@ mod tests {
         for pointer in ["/run/budget/maxWrites", "/run/budget/maxPasses", "/run/budget/maxNoProgress", "/run/budget/maxConsecutiveFailures", "/run/budget/maxElapsedMs"] {
             let mut value = state(); *value.pointer_mut(pointer).unwrap() = 0.into();
             assert!(validate_authoring_state(&value).is_err(), "{pointer}");
+        }
+        let mut unbounded_time = state();
+        unbounded_time["run"]["budget"]["maxElapsedMs"] = serde_json::Value::Null;
+        validate_authoring_state(&unbounded_time).unwrap();
+        for bad in [serde_json::json!(3_600_001), serde_json::json!("900000"), serde_json::json!(false)] {
+            let mut value = state();
+            value["run"]["budget"]["maxElapsedMs"] = bad;
+            assert!(validate_authoring_state(&value).is_err());
         }
         let mut value = state(); value["run"]["writes"] = (-1).into(); assert!(validate_authoring_state(&value).is_err());
         let mut value = state(); value["run"]["terminalReason"] = "unknown".into(); assert!(validate_authoring_state(&value).is_err());

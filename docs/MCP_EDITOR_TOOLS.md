@@ -64,11 +64,11 @@ Studio に同梱している `xrift-studio-mcp-sidecar` は、MCP サーバー�
 
 ワールド制作の開始・再開には `begin_world_authoring` / `get_world_authoring`、画像判定の記録には `review_world_authoring`、完成条件の確認には `complete_world_authoring`、制作ランの停止には `cancel_world_authoring` を使う。いずれも Studio に内蔵されており、利用者側のソースコードや追加ランナーは不要である。`capture_scene_view` は保存パスに加えて MCP の画像データを直接返す。制作状態の保存と鮮度判定の詳細は [ワールド制作ハーネス](./WORLD_AUTHORING_HARNESS.md) を参照する。
 
-`begin_world_authoring` で開始する新しい制作ランには累積の上限（予算）がある。既定値は、変更 256 回、画像確認 8 回、進展なし 3 回、連続失敗 3 回、経過時間 900,000ms である。任意の `budget` 引数で `maxWrites`・`maxPasses`・`maxNoProgress`・`maxConsecutiveFailures`・`maxElapsedMs` を指定できる。書き込みは実行前に予約して保存し、失敗した試行も回数に含める。`get_world_authoring` の `state.run` には上限・累積回数・直近 128 件のジャーナルが入り、`writeAdmission`、`terminalReason`、`canComplete`、`reasons`、`nextActions` から次の操作を判断する。外部クライアント内部の推論回数は Studio 側から見えないため集計対象外である。
+`begin_world_authoring` で開始する新しい制作ランには累積の上限（予算）がある。既定値は、変更 256 回、画像確認 8 回、進展なし 3 回、連続失敗 3 回、経過時間上限なし（`maxElapsedMs: null`）である。対話や外部クライアントの思考時間・休憩・利用枠リセット待ちで止まらないよう、経過時間は既定では制限しない。任意の `budget` 引数で `maxWrites`・`maxPasses`・`maxNoProgress`・`maxConsecutiveFailures`・`maxElapsedMs`（`null` または `1000..=3_600_000`）を指定できる。書き込みは実行前に予約して保存し、失敗した試行も回数に含める。`get_world_authoring` の `state.run` には上限・累積回数・直近 128 件のジャーナルが入り、`writeAdmission`、`terminalReason`、`canComplete`、`reasons`、`nextActions` から次の操作を判断する。外部クライアント内部の推論回数は Studio 側から見えないため集計対象外である。
 
-上限に達した制作ランでは、新たな制作書き込みが拒否される。読み取り・カメラ操作・撮影は引き続き利用でき、最後に許可された工程で現在の証拠が揃っていれば完了できる。`complete_world_authoring` は、最新シーンと保存済みフィンガープリントの一致、`spawn`・`iso` 両視点の画像、同一シーンに対する全条件の合格、および処理中の書き込みや保存が存在しないことを共通のゲートで検証する。未確認や保存待ちがある場合は `completionAccepted: false` と理由を返す。`replaceExisting` を使っても、同じ依頼の予算が自動リセットされることはない。
+上限に達した制作ランでは、新たな制作書き込みが拒否される。読み取り・カメラ操作・撮影は引き続き利用でき、最後に許可された工程で現在の証拠が揃っていれば完了できる。`complete_world_authoring` は、最新シーンと保存済みフィンガープリントの一致、`spawn`・`iso` 両視点の画像、同一シーンに対する全条件の合格、および処理中の書き込みや保存が存在しないことを共通のゲートで検証する。未確認や保存待ちがある場合は `completionAccepted: false` と理由を返す。`elapsed-limit`（明示指定または旧版で保存された経過時間上限）を含め、Studio 側の制作上限はアカウントの利用制限ではなく、時間経過では解除されない。`replaceExisting` を使っても、同じ依頼の予算が自動リセットされることはない。
 
-`cancel_world_authoring` は後続の書き込みを止め、撮影やレビューの完了証拠を無効化する一方で、シーン・素材・保存済みファイルはそのまま残す。MCP ブローカーはツールを直列処理するため、現在実行中のツールが完了したあとで停止要求を処理する（実行中プロセスの強制終了とは異なる）。停止した制作ランは完了できない。制作ランを持たない旧履歴や、明示的な制作ランを開始していない小規模な直接編集との互換性は維持している。
+`cancel_world_authoring` は後続の書き込みを止め、撮影やレビューの完了証拠を無効化する一方で、シーン・素材・保存済みファイルはそのまま残す。MCP ブローカーはツールを直列処理するため、現在実行中のツールが完了したあとで停止要求を処理する（実行中プロセスの強制終了とは異なる）。停止した制作ランは完了できず、MCP からの書き込みを再開するには保存状態を確認したうえで `begin_world_authoring`（`replaceExisting: true`）で新しい制作目標を開始する必要がある。制作ランを持たない旧履歴や、明示的な制作ランを開始していない小規模な直接編集との互換性は維持している。
 
 制作の実行権は常に 1 つに限定する。MCP の制作ランが実行中、または上限到達により停止中である間は、UI や MCP からの ChatGPT 新規制作・再開を拒否する。MCP ランが `cancelled` または `completed` になれば ChatGPT を開始できる。逆に ChatGPT が実行中の間は `begin_world_authoring` を拒否する。`project` サーフェス入口の `create_blender_model` も、永続化された同じ制作ランの書き込み予算をファイル生成前に検査し、実行結果を記録する。
 

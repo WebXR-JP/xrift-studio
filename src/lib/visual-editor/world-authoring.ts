@@ -6,7 +6,7 @@ import { chatgptPlanningSnapshot } from "./chatgpt-plan-guards";
 import type { PrototypeVisualProject } from "./prototype-project";
 
 export type AuthoringCapture = { id: string; view: "spawn" | "iso"; fingerprint: string; path: string };
-export type AuthoringBudget = { maxWrites: number; maxPasses: number; maxNoProgress: number; maxConsecutiveFailures: number; maxElapsedMs: number };
+export type AuthoringBudget = { maxWrites: number; maxPasses: number; maxNoProgress: number; maxConsecutiveFailures: number; maxElapsedMs: number | null };
 export type AuthoringTerminalReason = "write-limit" | "pass-limit" | "no-progress" | "failure-limit" | "elapsed-limit" | "cancelled" | "completed";
 export type AuthoringJournalEvent = { sequence: number; kind: "begin" | "write-start" | "write-changed" | "write-noop" | "write-failed" | "capture" | "review" | "complete" | "cancel" | "scene-changed";
   tool: string; at: string; fingerprint: string; reason?: string };
@@ -23,7 +23,8 @@ export type WorldAuthoringState = {
   run?: WorldAuthoringRun;
   activity: { tool: string; at: string; fingerprint: string };
 };
-export const DEFAULT_AUTHORING_BUDGET: Readonly<AuthoringBudget> = Object.freeze({ maxWrites: 256, maxPasses: 8, maxNoProgress: 3, maxConsecutiveFailures: 3, maxElapsedMs: 900_000 });
+/** Optional elapsed-time limit stays off by default so interactive client sessions do not expire mid-work. */
+export const DEFAULT_AUTHORING_BUDGET: Readonly<AuthoringBudget> = Object.freeze({ maxWrites: 256, maxPasses: 8, maxNoProgress: 3, maxConsecutiveFailures: 3, maxElapsedMs: null });
 const limits: Record<keyof AuthoringBudget, readonly [number, number]> = { maxWrites: [1, 4096], maxPasses: [1, 32], maxNoProgress: [1, 6], maxConsecutiveFailures: [1, 6], maxElapsedMs: [1000, 3_600_000] };
 const object = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === "object" && !Array.isArray(value);
 const text = (value: unknown, max: number): value is string => typeof value === "string" && Boolean(value.trim()) && value.length <= max && !/[\u0000-\u0008\u000b-\u001f\u007f]/u.test(value);
@@ -32,12 +33,16 @@ const fingerprintValue = (value: unknown) => text(value, 256);
 const timestamp = (value: unknown): value is string => typeof value === "string" && Number.isFinite(Date.parse(value));
 const terminalMessages: Record<AuthoringTerminalReason, string> = {
   "write-limit": "制作の変更回数が上限に達しました", "pass-limit": "制作の見直し回数が上限に達しました", "no-progress": "変更または見直しが続けて進まなかったため停止しました",
-  "failure-limit": "制作の操作が続けて失敗したため停止しました", "elapsed-limit": "制作の時間が上限に達しました", cancelled: "制作を停止しました", completed: "この制作は完了しています",
+  "failure-limit": "制作の操作が続けて失敗したため停止しました", "elapsed-limit": "この制作目標の時間上限に達しました（アカウントの利用制限ではないため、時間経過では解除されません）", cancelled: "制作を停止しました", completed: "この制作は完了しています",
 };
 export function parseAuthoringBudget(value?: unknown): AuthoringBudget {
   if (value !== undefined && (!object(value) || Object.keys(value).some(key => !Object.prototype.hasOwnProperty.call(limits, key)))) throw new Error("制作の上限を確認してください。");
   const budget = { ...DEFAULT_AUTHORING_BUDGET, ...(value as Partial<AuthoringBudget> | undefined) };
-  for (const key of Object.keys(limits) as (keyof AuthoringBudget)[]) if (!Number.isSafeInteger(budget[key]) || budget[key] < limits[key][0] || budget[key] > limits[key][1]) throw new Error("制作の上限を確認してください。");
+  for (const key of Object.keys(limits) as (keyof AuthoringBudget)[]) {
+    const entry = budget[key];
+    if (key === "maxElapsedMs" && entry === null) continue;
+    if (!Number.isSafeInteger(entry) || (entry as number) < limits[key][0] || (entry as number) > limits[key][1]) throw new Error("制作の上限を確認してください。");
+  }
   return budget;
 }
 
@@ -86,7 +91,7 @@ export function authoringTerminalReason(state: WorldAuthoringState, now = Date.n
   const run = state.run;
   if (!run) return null;
   if (run.terminalReason) return run.terminalReason;
-  if (now - Date.parse(run.startedAt) >= run.budget.maxElapsedMs) return "elapsed-limit";
+  if (run.budget.maxElapsedMs !== null && now - Date.parse(run.startedAt) >= run.budget.maxElapsedMs) return "elapsed-limit";
   if (run.writes >= run.budget.maxWrites) return "write-limit";
   if (run.passes >= run.budget.maxPasses) return "pass-limit";
   if (run.consecutiveFailures >= run.budget.maxConsecutiveFailures) return "failure-limit";

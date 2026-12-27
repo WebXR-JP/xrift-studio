@@ -120,8 +120,9 @@ test('ChatGPT and MCP share the exact saved, observed and approved completion ga
 });
 
 test('a finite run freezes budgets and preserves cumulative write admission across JSON reload', () => {
-  assert.deepEqual(parseAuthoringBudget(), { maxWrites: 256, maxPasses: 8, maxNoProgress: 3, maxConsecutiveFailures: 3, maxElapsedMs: 900000 });
-  for (const budget of [{ maxWrites: 0 }, { maxPasses: 33 }, { maxNoProgress: NaN }, { maxElapsedMs: 3600001 }, { modelCalls: 5 }, { constructor: 1 }]) assert.throws(() => parseAuthoringBudget(budget));
+  assert.deepEqual(parseAuthoringBudget(), { maxWrites: 256, maxPasses: 8, maxNoProgress: 3, maxConsecutiveFailures: 3, maxElapsedMs: null });
+  assert.deepEqual(parseAuthoringBudget({ maxElapsedMs: null }), { maxWrites: 256, maxPasses: 8, maxNoProgress: 3, maxConsecutiveFailures: 3, maxElapsedMs: null });
+  for (const budget of [{ maxWrites: 0 }, { maxPasses: 33 }, { maxNoProgress: NaN }, { maxElapsedMs: 3600001 }, { maxElapsedMs: undefined }, { modelCalls: 5 }, { constructor: 1 }]) assert.throws(() => parseAuthoringBudget(budget));
   let state = begin({ maxWrites: 2 });
   state = beginAuthoringWrite(state, 'update_transform', 'write-1', 'scene-a');
   assert.equal(state.run.writes, 1);
@@ -157,11 +158,18 @@ test('failed attempts and no-op writes consume request-wide budgets without inve
   assert.equal(authoringTerminalReason(noProgress), 'no-progress');
 });
 
-test('elapsed and inspection limits persist, and completion is still allowed on the final permitted pass', () => {
+test('elapsed limit is disabled by default, enforces explicit limits, and stays readable for legacy runs', () => {
+  const defaultRun = begin();
+  defaultRun.run.startedAt = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+  assert.equal(authoringTerminalReason(defaultRun), null);
+  assert.equal(beginAuthoringWrite(defaultRun, 'create_primitive', 'after-break', 'scene-a').run.writes, 1);
+  const legacy = structuredClone(begin());
+  legacy.run.budget.maxElapsedMs = 900_000;
+  assert.equal(readAuthoringState(JSON.parse(JSON.stringify(legacy))).run.budget.maxElapsedMs, 900_000);
   const expired = begin({ maxElapsedMs: 1000 });
   expired.run.startedAt = new Date(Date.now() - 1001).toISOString();
   assert.equal(authoringTerminalReason(expired), 'elapsed-limit');
-  assert.throws(() => beginAuthoringWrite(expired, 'create_primitive', 'late', 'scene-a'), /時間/);
+  assert.throws(() => beginAuthoringWrite(expired, 'create_primitive', 'late', 'scene-a'), /時間上限.*アカウントの利用制限ではない.*時間経過では解除されません/);
   let state = capture(capture(begin({ maxPasses: 1 }), 'spawn'), 'iso');
   assert.equal(authoringTerminalReason(state), 'pass-limit');
   state = review(review(state, 'Tree visible'), 'Within budget');
