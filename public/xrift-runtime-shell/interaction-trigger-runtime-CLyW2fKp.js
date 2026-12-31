@@ -4243,7 +4243,7 @@ const {createContext: createContext$2,useContext: useContext$2,useEffect: useEff
 
 const {useFrame: useFrame$5,useThree: useThree$3} = await importShared('@react-three/fiber');
 
-const {AmbientLight: AmbientLight$1,Color: Color$3,EquirectangularReflectionMapping,Fog: Fog$1,Group,LinearSRGBColorSpace: LinearSRGBColorSpace$2,SRGBColorSpace: SRGBColorSpace$3,TextureLoader: TextureLoader$1} = await importShared('three');
+const {AmbientLight: AmbientLight$1,Color: Color$3,EquirectangularReflectionMapping,Fog: Fog$1,Group,LinearSRGBColorSpace: LinearSRGBColorSpace$2,PerspectiveCamera,DoubleSide,ShaderMaterial: ShaderMaterial$1,SRGBColorSpace: SRGBColorSpace$3,TextureLoader: TextureLoader$1} = await importShared('three');
 const XRIFT_SCENE_RUNTIME_USER_DATA_KEY = "xriftSceneRuntime";
 /**
  * The authored compositor values, published for whoever needs to read them.
@@ -4256,6 +4256,13 @@ const XRIFT_SCENE_RUNTIME_USER_DATA_KEY = "xriftSceneRuntime";
  * bright.
  */
 const XRIFT_SCENE_POSTPROCESSING_BASELINE_USER_DATA_KEY = "xriftScenePostprocessingBaseline";
+function publishXriftScenePostprocessingBaseline(root, baseline) {
+    const holder = root.userData;
+    holder[XRIFT_SCENE_POSTPROCESSING_BASELINE_USER_DATA_KEY] = baseline;
+    return () => {
+        delete holder[XRIFT_SCENE_POSTPROCESSING_BASELINE_USER_DATA_KEY];
+    };
+}
 function readXriftScenePostprocessingBaseline(root) {
     const candidate = root.userData[XRIFT_SCENE_POSTPROCESSING_BASELINE_USER_DATA_KEY];
     return typeof candidate === "object" && candidate !== null
@@ -4561,16 +4568,22 @@ async function loadEquirectangularTexture(asset) {
  */
 function syncSkyboxImage(state, assets, current, onLoaded) {
     const wanted = state.skyboxImage;
-    if ((current.current?.assetId ?? null) === wanted)
+    const asset = wanted ? assets?.[wanted] : undefined;
+    if ((current.current?.assetId ?? null) === wanted &&
+        (current.current?.assetUrl ?? undefined) === asset?.url) {
         return;
+    }
     current.current?.texture?.dispose();
     if (!wanted) {
         current.current = null;
         return;
     }
-    const entry = { assetId: wanted, texture: null };
+    const entry = {
+        assetId: wanted,
+        assetUrl: asset?.url,
+        texture: null,
+    };
     current.current = entry;
-    const asset = assets?.[wanted];
     if (!asset)
         return;
     void loadEquirectangularTexture(asset)
@@ -4698,6 +4711,17 @@ function applySky(scene, state, authored, override) {
             }
             delete authored.skyVisible;
         }
+        if (authored.skyUniforms) {
+            for (const [material, saved] of authored.skyUniforms) {
+                if (saved.exposure !== undefined && material.uniforms.uExposure) {
+                    material.uniforms.uExposure.value = saved.exposure;
+                }
+                if (saved.rotation !== undefined && material.uniforms.uRotation) {
+                    material.uniforms.uRotation.value = saved.rotation;
+                }
+            }
+            delete authored.skyUniforms;
+        }
         if ("background" in authored) {
             scene.background = authored.background ?? null;
             delete authored.background;
@@ -4744,6 +4768,9 @@ function applySky(scene, state, authored, override) {
     // visibility change as well as a `scene.background` one.
     const skyVisible = authored.skyVisible ?? new Map();
     authored.skyVisible = skyVisible;
+    const skyUniforms = authored.skyUniforms ??
+        new Map();
+    authored.skyUniforms = skyUniforms;
     const backgroundOn = state.skybox ?? true;
     scene.traverse((object) => {
         if (!isAuthoredSky(object))
@@ -4752,6 +4779,33 @@ function applySky(scene, state, authored, override) {
             skyVisible.set(object, object.visible);
         // A swapped image replaces a mesh sky too, so the mesh has to step aside.
         object.visible = backgroundOn && !override;
+        const material = object.material;
+        if (!(material instanceof ShaderMaterial$1))
+            return;
+        let saved = skyUniforms.get(material);
+        if (!saved) {
+            saved = {
+                ...(typeof material.uniforms.uExposure?.value === "number"
+                    ? { exposure: material.uniforms.uExposure.value }
+                    : {}),
+                ...(typeof material.uniforms.uRotation?.value === "number"
+                    ? { rotation: material.uniforms.uRotation.value }
+                    : {}),
+            };
+            skyUniforms.set(material, saved);
+        }
+        if (state.skyboxExposure !== null && material.uniforms.uExposure) {
+            material.uniforms.uExposure.value = state.skyboxExposure;
+        }
+        else if (saved.exposure !== undefined && material.uniforms.uExposure) {
+            material.uniforms.uExposure.value = saved.exposure;
+        }
+        if (state.skyboxRotation !== null && material.uniforms.uRotation) {
+            material.uniforms.uRotation.value = (state.skyboxRotation * Math.PI) / 180;
+        }
+        else if (saved.rotation !== undefined && material.uniforms.uRotation) {
+            material.uniforms.uRotation.value = saved.rotation;
+        }
     });
     if (state.skybox === false) {
         scene.background = null;
@@ -4759,7 +4813,9 @@ function applySky(scene, state, authored, override) {
     else if (override) {
         scene.background = override;
     }
-    else if (state.skybox === true) {
+    else {
+        // Revert to the authored background while a replacement loads or after
+        // skyboxImage is cleared, so a disposed override texture never stays bound.
         scene.background = authored.background ?? null;
     }
     const iblOn = state.skyboxIbl;
@@ -4769,7 +4825,7 @@ function applySky(scene, state, authored, override) {
     else if (override) {
         scene.environment = override;
     }
-    else if (iblOn === true) {
+    else {
         scene.environment = authored.environment ?? null;
     }
     if (state.skyboxExposure !== null) {
@@ -4783,23 +4839,22 @@ function applySky(scene, state, authored, override) {
     }
 }
 function applyCamera(camera, state, authored) {
-    const perspective = camera;
-    if (!Number.isFinite(perspective.fov))
+    if (!(camera instanceof PerspectiveCamera))
         return;
     if (state.cameraFov === null) {
         if (authored.cameraFov !== undefined) {
-            perspective.fov = authored.cameraFov;
-            perspective.updateProjectionMatrix();
+            camera.fov = authored.cameraFov;
+            camera.updateProjectionMatrix();
             delete authored.cameraFov;
         }
         return;
     }
     if (authored.cameraFov === undefined)
-        authored.cameraFov = perspective.fov;
-    if (perspective.fov === state.cameraFov)
+        authored.cameraFov = camera.fov;
+    if (camera.fov === state.cameraFov)
         return;
-    perspective.fov = state.cameraFov;
-    perspective.updateProjectionMatrix();
+    camera.fov = state.cameraFov;
+    camera.updateProjectionMatrix();
 }
 function applyEnvironment(scene, camera, state, authored, override) {
     applyFog(scene, state, authored);
@@ -4836,6 +4891,7 @@ function XriftSceneRuntime({ enabled = true, assets, }) {
     const fadeRef = useRef$5(null);
     const authoredExposure = useRef$5(null);
     const appliedRevision = useRef$5(null);
+    const appliedAssets = useRef$5(assets);
     const skyboxTexture = useRef$5(null);
     const authored = useRef$5({});
     const lastCamera = useRef$5(null);
@@ -4863,7 +4919,7 @@ function XriftSceneRuntime({ enabled = true, assets, }) {
             appliedRevision.current = null;
         };
     }, [scene]);
-    useFrame$5(({ camera, gl, size }) => {
+    useFrame$5(({ camera, gl }) => {
         lastCamera.current = camera;
         const state = bridge.read();
         if (state.exposure === null) {
@@ -4878,8 +4934,10 @@ function XriftSceneRuntime({ enabled = true, assets, }) {
             }
             gl.toneMappingExposure = state.exposure;
         }
-        if (appliedRevision.current !== state.revision) {
+        if (appliedRevision.current !== state.revision ||
+            appliedAssets.current !== assets) {
             appliedRevision.current = state.revision;
+            appliedAssets.current = assets;
             syncSkyboxImage(state, assets, skyboxTexture, () => {
                 // An image that finishes decoding after its write has to be put up on
                 // its own: the revision it belonged to is already applied, and waiting
@@ -4898,22 +4956,12 @@ function XriftSceneRuntime({ enabled = true, assets, }) {
         const material = mesh.material;
         material.opacity = state.fade;
         material.color.setRGB(state.fadeColor[0], state.fadeColor[1], state.fadeColor[2], LinearSRGBColorSpace$2);
-        // Parked just in front of the near plane and scaled to the frustum, so the
-        // cover works at any field of view without a second render pass.
-        const distance = 0.12;
-        mesh.position.copy(camera.position);
-        mesh.quaternion.copy(camera.quaternion);
-        mesh.translateZ(-distance);
-        const perspective = camera;
-        const height = Number.isFinite(perspective.fov)
-            ? 2 * distance * Math.tan(((perspective.fov ?? 60) * Math.PI) / 360)
-            : distance * 2;
-        const aspect = size.height === 0 ? 1 : size.width / size.height;
-        mesh.scale.set(height * aspect * 1.2, height * 1.2, 1);
     });
     if (!enabled)
         return null;
-    return (_jsxs$2("mesh", { ref: fadeRef, renderOrder: 10000, frustumCulled: false, visible: false, children: [_jsx$5("planeGeometry", { args: [1, 1] }), _jsx$5("meshBasicMaterial", { transparent: true, depthTest: false, depthWrite: false, toneMapped: false, opacity: 0 })] }));
+    return (_jsxs$2("mesh", { ref: fadeRef, renderOrder: 10000, frustumCulled: false, visible: false, children: [_jsx$5("planeGeometry", { args: [2, 2] }), _jsx$5("meshBasicMaterial", { side: DoubleSide, fog: false, onBeforeCompile: (shader) => {
+                    shader.vertexShader = "void main() { gl_Position = vec4(position.xy, 0.0, 1.0); }";
+                }, transparent: true, depthTest: false, depthWrite: false, toneMapped: false, opacity: 0 })] }));
 }
 
 const {Fragment:_Fragment$1,jsx:_jsx$4,jsxs:_jsxs$1} = await importShared('react/jsx-runtime');
@@ -4942,8 +4990,16 @@ function XriftShadowMapSettings({ type }) {
         }
         invalidate();
         return () => {
+            const current = gl.shadowMap.type;
             gl.shadowMap.type = previous;
             gl.shadowMap.needsUpdate = true;
+            if (current !== previous) {
+                scene.traverse((object) => {
+                    const material = object.material;
+                    for (const entry of Array.isArray(material) ? material : material ? [material] : [])
+                        entry.needsUpdate = true;
+                });
+            }
         };
     }, [gl, invalidate, scene, type]);
     return null;
@@ -14268,4 +14324,4 @@ function XriftInteractionTriggerRuntime({ entityId, grabEntityId, graph, compone
     return null;
 }
 
-export { getXriftInteractionProperty as $, captureXriftWorldSpaceParticleSpawn as A, collectXriftInteractionActions as B, collectXriftInteractionAssetIds as C, collectXriftInteractionEventKinds as D, collectXriftInteractionIssues as E, collectXriftInteractionPrograms as F, createScriptAudioPlayer as G, createScriptResources as H, createXriftAudioSourceRuntimeBridge as I, createXriftInteractionApplier as J, createXriftInteractionHost as K, createXriftLightRuntimeBridge as L, createXriftLightRuntimeResources as M, createXriftParticleEmissionPlan as N, createXriftParticleRuntimeBridge as O, createXriftWorldSpaceParticleSlots as P, defineScript as Q, emitXriftGrabHold as R, ScriptMaterialTextureClonePool as S, emitXriftInteraction as T, evaluateXriftParticleRotation as U, evaluateXriftParticleSize as V, evaluateXriftWorldSpaceParticleLocalPosition as W, XRIFT_AUDIO_SOURCE_RUNTIME_USER_DATA_KEY as X, getXriftGrabEventUsage as Y, getXriftInteractionEventKind as Z, getXriftInteractionProperties as _, XRIFT_INTERACTION_ENTITY_SCOPED_TARGETS as a, getXriftInteractionScope as a0, hasXriftInteractionRuntimeWork as a1, hasXriftInteractionTrigger as a2, hasXriftSelfStartingEntry as a3, invokeScriptEventHandler as a4, isCompiledScript as a5, isXriftGrabEventKind as a6, isXriftInteractionEntityScoped as a7, normalizeScriptAudioOptions as a8, normalizeScriptTextureOptions as a9, XRIFT_ANIMATION_RUNTIME_USER_DATA_KEY as aA, createXriftTextRuntimeBridge as aB, createXriftImageRuntimeBridge as aC, XRIFT_TEXT_RUNTIME_USER_DATA_KEY as aD, XRIFT_IMAGE_RUNTIME_USER_DATA_KEY as aE, applyXriftTextRuntimeOverrides as aF, applyXriftImageRuntimeOverrides as aG, XriftSceneRuntime as aH, withXriftPlacement as aI, prop as aa, releaseScriptAudioElement as ab, resolveProps as ac, resolveXriftGrabSources as ad, resolveXriftInteractionEntityId as ae, resolveXriftParticleBirthTime as af, sortXriftParticleEntries as ag, subscribeXriftInteraction as ah, xriftInteractionAllowsUnnamedComponent as ai, xriftInteractionEnumIndex as aj, xriftInteractionTargetHasNoComponent as ak, XriftPlacementProvider as al, HDRLoader as am, EXRLoader as an, InteractivityEngine as ao, INTERACTIVITY_EXECUTED_OPERATIONS as ap, INTERACTIVITY_VALUE_OPERATIONS as aq, XRIFT_SCENE_SKYBOX_USER_DATA_KEY as ar, useXriftRuntimeScope as as, XRIFT_PLAYER_RUNTIME_USER_DATA_KEY as at, useXriftPlacementId as au, xriftPlacedId as av, registerXriftInstanceStateRuntimeBridge as aw, unregisterXriftInstanceStateRuntimeBridge as ax, XriftRuntimeScope as ay, createXriftAnimationRuntimeBridge as az, XRIFT_INTERACTION_EVENT_KINDS as b, XRIFT_INTERACTION_EVENT_LABELS as c, XRIFT_INTERACTION_EVENT_OPERATIONS as d, XRIFT_INTERACTION_EXTENSION_NAME as e, XRIFT_INTERACTION_OPERATIONS as f, XRIFT_INTERACTION_PLAYER_ENTITY_ID as g, XRIFT_INTERACTION_PROPERTIES as h, XRIFT_INTERACTION_SCENE_ENTITY_ID as i, XRIFT_INTERACTION_SCOPE_LABELS as j, XRIFT_INTERACTION_SCOPE_NOTES as k, XRIFT_INTERACTION_SELF_ENTITY_ID as l, XRIFT_INTERACTION_TARGET_KINDS as m, XRIFT_INTERACTION_TARGET_LABELS as n, XRIFT_LIGHT_BAKED_USER_DATA_KEY as o, XRIFT_LIGHT_RUNTIME_USER_DATA_KEY as p, XRIFT_LIGHT_TYPES as q, XRIFT_PARTICLE_RUNTIME_USER_DATA_KEY as r, XriftAudioSource as s, XriftInteractionTriggerRuntime as t, XriftScriptHost as u, XriftScriptLight as v, XriftScriptParticleEmitter as w, XriftScriptRoot as x, XriftShadowMapSettings as y, applyLightRuntimeState as z };
+export { getXriftInteractionProperty as $, captureXriftWorldSpaceParticleSpawn as A, collectXriftInteractionActions as B, collectXriftInteractionAssetIds as C, collectXriftInteractionEventKinds as D, collectXriftInteractionIssues as E, collectXriftInteractionPrograms as F, createScriptAudioPlayer as G, createScriptResources as H, createXriftAudioSourceRuntimeBridge as I, createXriftInteractionApplier as J, createXriftInteractionHost as K, createXriftLightRuntimeBridge as L, createXriftLightRuntimeResources as M, createXriftParticleEmissionPlan as N, createXriftParticleRuntimeBridge as O, createXriftWorldSpaceParticleSlots as P, defineScript as Q, emitXriftGrabHold as R, ScriptMaterialTextureClonePool as S, emitXriftInteraction as T, evaluateXriftParticleRotation as U, evaluateXriftParticleSize as V, evaluateXriftWorldSpaceParticleLocalPosition as W, XRIFT_AUDIO_SOURCE_RUNTIME_USER_DATA_KEY as X, getXriftGrabEventUsage as Y, getXriftInteractionEventKind as Z, getXriftInteractionProperties as _, XRIFT_INTERACTION_ENTITY_SCOPED_TARGETS as a, getXriftInteractionScope as a0, hasXriftInteractionRuntimeWork as a1, hasXriftInteractionTrigger as a2, hasXriftSelfStartingEntry as a3, invokeScriptEventHandler as a4, isCompiledScript as a5, isXriftGrabEventKind as a6, isXriftInteractionEntityScoped as a7, normalizeScriptAudioOptions as a8, normalizeScriptTextureOptions as a9, XriftRuntimeScope as aA, XriftSceneRuntime as aB, createXriftAnimationRuntimeBridge as aC, XRIFT_ANIMATION_RUNTIME_USER_DATA_KEY as aD, createXriftTextRuntimeBridge as aE, createXriftImageRuntimeBridge as aF, XRIFT_TEXT_RUNTIME_USER_DATA_KEY as aG, XRIFT_IMAGE_RUNTIME_USER_DATA_KEY as aH, applyXriftTextRuntimeOverrides as aI, applyXriftImageRuntimeOverrides as aJ, withXriftPlacement as aK, prop as aa, releaseScriptAudioElement as ab, resolveProps as ac, resolveXriftGrabSources as ad, resolveXriftInteractionEntityId as ae, resolveXriftParticleBirthTime as af, sortXriftParticleEntries as ag, subscribeXriftInteraction as ah, xriftInteractionAllowsUnnamedComponent as ai, xriftInteractionEnumIndex as aj, xriftInteractionTargetHasNoComponent as ak, publishXriftScenePostprocessingBaseline as al, findXriftSceneRuntimeBridge as am, XriftPlacementProvider as an, HDRLoader as ao, EXRLoader as ap, InteractivityEngine as aq, INTERACTIVITY_EXECUTED_OPERATIONS as ar, INTERACTIVITY_VALUE_OPERATIONS as as, XRIFT_SCENE_SKYBOX_USER_DATA_KEY as at, useXriftRuntimeScope as au, XRIFT_PLAYER_RUNTIME_USER_DATA_KEY as av, useXriftPlacementId as aw, xriftPlacedId as ax, registerXriftInstanceStateRuntimeBridge as ay, unregisterXriftInstanceStateRuntimeBridge as az, XRIFT_INTERACTION_EVENT_KINDS as b, XRIFT_INTERACTION_EVENT_LABELS as c, XRIFT_INTERACTION_EVENT_OPERATIONS as d, XRIFT_INTERACTION_EXTENSION_NAME as e, XRIFT_INTERACTION_OPERATIONS as f, XRIFT_INTERACTION_PLAYER_ENTITY_ID as g, XRIFT_INTERACTION_PROPERTIES as h, XRIFT_INTERACTION_SCENE_ENTITY_ID as i, XRIFT_INTERACTION_SCOPE_LABELS as j, XRIFT_INTERACTION_SCOPE_NOTES as k, XRIFT_INTERACTION_SELF_ENTITY_ID as l, XRIFT_INTERACTION_TARGET_KINDS as m, XRIFT_INTERACTION_TARGET_LABELS as n, XRIFT_LIGHT_BAKED_USER_DATA_KEY as o, XRIFT_LIGHT_RUNTIME_USER_DATA_KEY as p, XRIFT_LIGHT_TYPES as q, XRIFT_PARTICLE_RUNTIME_USER_DATA_KEY as r, XriftAudioSource as s, XriftInteractionTriggerRuntime as t, XriftScriptHost as u, XriftScriptLight as v, XriftScriptParticleEmitter as w, XriftScriptRoot as x, XriftShadowMapSettings as y, applyLightRuntimeState as z };
