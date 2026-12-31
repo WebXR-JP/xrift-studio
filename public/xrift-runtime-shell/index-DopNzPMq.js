@@ -1,11 +1,11 @@
-import { importShared } from './__federation_fn_import-Cv31_kr6.js';
-import { al as XriftPlacementProvider, am as HDRLoader, an as EXRLoader, ao as InteractivityEngine, ap as INTERACTIVITY_EXECUTED_OPERATIONS, aq as INTERACTIVITY_VALUE_OPERATIONS, ar as XRIFT_SCENE_SKYBOX_USER_DATA_KEY, as as useXriftRuntimeScope, at as XRIFT_PLAYER_RUNTIME_USER_DATA_KEY, au as useXriftPlacementId, av as xriftPlacedId, aw as registerXriftInstanceStateRuntimeBridge, ax as unregisterXriftInstanceStateRuntimeBridge, ay as XriftRuntimeScope, y as XriftShadowMapSettings, az as createXriftAnimationRuntimeBridge, aA as XRIFT_ANIMATION_RUNTIME_USER_DATA_KEY, w as XriftScriptParticleEmitter, s as XriftAudioSource, L as createXriftLightRuntimeBridge, aB as createXriftTextRuntimeBridge, aC as createXriftImageRuntimeBridge, p as XRIFT_LIGHT_RUNTIME_USER_DATA_KEY, aD as XRIFT_TEXT_RUNTIME_USER_DATA_KEY, aE as XRIFT_IMAGE_RUNTIME_USER_DATA_KEY, z as applyLightRuntimeState, aF as applyXriftTextRuntimeOverrides, aG as applyXriftImageRuntimeOverrides, t as XriftInteractionTriggerRuntime, aH as XriftSceneRuntime, x as XriftScriptRoot, a5 as isCompiledScript, aI as withXriftPlacement, ad as resolveXriftGrabSources, u as XriftScriptHost, T as emitXriftInteraction, R as emitXriftGrabHold } from './interaction-trigger-runtime-CKSinkHA.js';
-import { T as Text, p as preloadFont } from './troika-three-text.esm-szExcRTD.js';
-import { X as XriftInteractable } from './interactable-DgWIm5Cf.js';
+import { importShared } from './__federation_fn_import-XWDrd14C.js';
+import { al as XriftPlacementProvider, am as HDRLoader, an as EXRLoader, ao as InteractivityEngine, ap as INTERACTIVITY_EXECUTED_OPERATIONS, aq as INTERACTIVITY_VALUE_OPERATIONS, ar as XRIFT_SCENE_SKYBOX_USER_DATA_KEY, as as useXriftRuntimeScope, at as XRIFT_PLAYER_RUNTIME_USER_DATA_KEY, au as useXriftPlacementId, av as xriftPlacedId, aw as registerXriftInstanceStateRuntimeBridge, ax as unregisterXriftInstanceStateRuntimeBridge, ay as XriftRuntimeScope, y as XriftShadowMapSettings, az as createXriftAnimationRuntimeBridge, aA as XRIFT_ANIMATION_RUNTIME_USER_DATA_KEY, w as XriftScriptParticleEmitter, s as XriftAudioSource, L as createXriftLightRuntimeBridge, aB as createXriftTextRuntimeBridge, aC as createXriftImageRuntimeBridge, p as XRIFT_LIGHT_RUNTIME_USER_DATA_KEY, aD as XRIFT_TEXT_RUNTIME_USER_DATA_KEY, aE as XRIFT_IMAGE_RUNTIME_USER_DATA_KEY, z as applyLightRuntimeState, aF as applyXriftTextRuntimeOverrides, aG as applyXriftImageRuntimeOverrides, t as XriftInteractionTriggerRuntime, aH as XriftSceneRuntime, x as XriftScriptRoot, a5 as isCompiledScript, aI as withXriftPlacement, ad as resolveXriftGrabSources, u as XriftScriptHost, T as emitXriftInteraction, R as emitXriftGrabHold } from './interaction-trigger-runtime-BoxMoUQU.js';
+import { T as Text, p as preloadFont } from './troika-three-text.esm-DQv4nlZM.js';
+import { X as XriftInteractable } from './interactable-WLjhccgL.js';
 import { _ as __vitePreload } from './preload-helper-Dea3Szod.js';
-import { G as GLTFLoader, c as clone } from './GLTFLoader-CrGugxCy.js';
-import { DRACOLoader } from './__federation_shared_three/addons/loaders/DRACOLoader.js-1ybSt2LY.js';
-import { KTX2Loader } from './__federation_shared_three/addons/loaders/KTX2Loader.js-BTHEZ17d.js';
+import { G as GLTFLoader, c as clone } from './GLTFLoader-D84pRISI.js';
+import { DRACOLoader } from './__federation_shared_three/addons/loaders/DRACOLoader.js-DlFxvVqz.js';
+import { KTX2Loader } from './__federation_shared_three/addons/loaders/KTX2Loader.js-BwPWH7AC.js';
 
 /**
  * Coordinates this far below the mesh's own size are float noise, not shape.
@@ -14879,7 +14879,7 @@ class XriftThreeLoader {
     const dracoLoader = new DRACOLoader(this.manager).setDecoderPath(dracoDecoderPath);
     loader.setDRACOLoader(dracoLoader);
     if (asset.openBrush?.renderer === "three-icosa") {
-      const { createOpenBrushMaterialExtension } = await __vitePreload(async () => { const { createOpenBrushMaterialExtension } = await import('./material-extension-D5hK7-pW.js');return { createOpenBrushMaterialExtension }},true              ?[]:void 0);
+      const { createOpenBrushMaterialExtension } = await __vitePreload(async () => { const { createOpenBrushMaterialExtension } = await import('./material-extension-B6eTOc1Y.js');return { createOpenBrushMaterialExtension }},true              ?[]:void 0);
       loader.register((parser) => createOpenBrushMaterialExtension(parser, asset.openBrush.brushBaseUrl));
     }
     let gltf;

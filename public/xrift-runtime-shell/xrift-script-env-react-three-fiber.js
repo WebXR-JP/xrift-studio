@@ -1,1 +1,1 @@
-export { namespace } from "./__federation_expose_XriftScriptModule_react-three-fiber-Dm_vBj41.js";
+export { namespace } from "./__federation_expose_XriftScriptModule_react-three-fiber-zLZLLM4t.js";

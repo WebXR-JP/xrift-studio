@@ -3,51 +3,51 @@ const exportSet = /* @__PURE__ */ new Set(["Module", "__esModule", "default", "_
 let moduleMap = {
   "./Item": () => {
     dynamicLoadingCss([], false, "./Item");
-    return __federation_import("./__federation_expose_Item-2l5UZCVl.js").then((module) => Object.keys(module).every((item) => exportSet.has(item)) ? () => module.default : () => module);
+    return __federation_import("./__federation_expose_Item-BfLBrXmg.js").then((module) => Object.keys(module).every((item) => exportSet.has(item)) ? () => module.default : () => module);
   },
   "./XriftScriptModule_xrift-script": () => {
     dynamicLoadingCss([], false, "./XriftScriptModule_xrift-script");
-    return __federation_import("./__federation_expose_XriftScriptModule_xrift-script-C5aWYEQ2.js").then((module) => Object.keys(module).every((item) => exportSet.has(item)) ? () => module.default : () => module);
+    return __federation_import("./__federation_expose_XriftScriptModule_xrift-script-C7InfEl9.js").then((module) => Object.keys(module).every((item) => exportSet.has(item)) ? () => module.default : () => module);
   },
   "./XriftScriptModule_three": () => {
     dynamicLoadingCss([], false, "./XriftScriptModule_three");
-    return __federation_import("./__federation_expose_XriftScriptModule_three-oZUFz2_q.js").then((module) => Object.keys(module).every((item) => exportSet.has(item)) ? () => module.default : () => module);
+    return __federation_import("./__federation_expose_XriftScriptModule_three-B7jd88EB.js").then((module) => Object.keys(module).every((item) => exportSet.has(item)) ? () => module.default : () => module);
   },
   "./XriftScriptModule_react": () => {
     dynamicLoadingCss([], false, "./XriftScriptModule_react");
-    return __federation_import("./__federation_expose_XriftScriptModule_react-F_AScvWn.js").then((module) => Object.keys(module).every((item) => exportSet.has(item)) ? () => module.default : () => module);
+    return __federation_import("./__federation_expose_XriftScriptModule_react-cPQ5v5WW.js").then((module) => Object.keys(module).every((item) => exportSet.has(item)) ? () => module.default : () => module);
   },
   "./XriftScriptModule_react-jsx-runtime": () => {
     dynamicLoadingCss([], false, "./XriftScriptModule_react-jsx-runtime");
-    return __federation_import("./__federation_expose_XriftScriptModule_react-jsx-runtime-DGOjff2C.js").then((module) => Object.keys(module).every((item) => exportSet.has(item)) ? () => module.default : () => module);
+    return __federation_import("./__federation_expose_XriftScriptModule_react-jsx-runtime-KHYOy1C-.js").then((module) => Object.keys(module).every((item) => exportSet.has(item)) ? () => module.default : () => module);
   },
   "./XriftScriptModule_react-three-fiber": () => {
     dynamicLoadingCss([], false, "./XriftScriptModule_react-three-fiber");
-    return __federation_import("./__federation_expose_XriftScriptModule_react-three-fiber-Dm_vBj41.js").then((module) => Object.keys(module).every((item) => exportSet.has(item)) ? () => module.default : () => module);
+    return __federation_import("./__federation_expose_XriftScriptModule_react-three-fiber-zLZLLM4t.js").then((module) => Object.keys(module).every((item) => exportSet.has(item)) ? () => module.default : () => module);
   },
   "./XriftScriptModule_react-three-drei": () => {
     dynamicLoadingCss([], false, "./XriftScriptModule_react-three-drei");
-    return __federation_import("./__federation_expose_XriftScriptModule_react-three-drei-ByjZf_U6.js").then((module) => Object.keys(module).every((item) => exportSet.has(item)) ? () => module.default : () => module);
+    return __federation_import("./__federation_expose_XriftScriptModule_react-three-drei-BFXUaNSN.js").then((module) => Object.keys(module).every((item) => exportSet.has(item)) ? () => module.default : () => module);
   },
   "./XriftScriptModule_react-three-uikit": () => {
     dynamicLoadingCss([], false, "./XriftScriptModule_react-three-uikit");
-    return __federation_import("./__federation_expose_XriftScriptModule_react-three-uikit-BodHfkOx.js").then((module) => Object.keys(module).every((item) => exportSet.has(item)) ? () => module.default : () => module);
+    return __federation_import("./__federation_expose_XriftScriptModule_react-three-uikit-4cUfxIyj.js").then((module) => Object.keys(module).every((item) => exportSet.has(item)) ? () => module.default : () => module);
   },
   "./XriftScriptModule_pmndrs-uikit": () => {
     dynamicLoadingCss([], false, "./XriftScriptModule_pmndrs-uikit");
-    return __federation_import("./__federation_expose_XriftScriptModule_pmndrs-uikit-Dtd91D4A.js").then((module) => Object.keys(module).every((item) => exportSet.has(item)) ? () => module.default : () => module);
+    return __federation_import("./__federation_expose_XriftScriptModule_pmndrs-uikit--nn4eAg5.js").then((module) => Object.keys(module).every((item) => exportSet.has(item)) ? () => module.default : () => module);
   },
   "./XriftScriptModule_react-three-rapier": () => {
     dynamicLoadingCss([], false, "./XriftScriptModule_react-three-rapier");
-    return __federation_import("./__federation_expose_XriftScriptModule_react-three-rapier-BnuRAslB.js").then((module) => Object.keys(module).every((item) => exportSet.has(item)) ? () => module.default : () => module);
+    return __federation_import("./__federation_expose_XriftScriptModule_react-three-rapier-Bf38OQ_7.js").then((module) => Object.keys(module).every((item) => exportSet.has(item)) ? () => module.default : () => module);
   },
   "./XriftScriptModule_xrift-world-components": () => {
     dynamicLoadingCss([], false, "./XriftScriptModule_xrift-world-components");
-    return __federation_import("./__federation_expose_XriftScriptModule_xrift-world-components-CzceEa7q.js").then((module) => Object.keys(module).every((item) => exportSet.has(item)) ? () => module.default : () => module);
+    return __federation_import("./__federation_expose_XriftScriptModule_xrift-world-components-BOoVo-g_.js").then((module) => Object.keys(module).every((item) => exportSet.has(item)) ? () => module.default : () => module);
   },
   "./World": () => {
     dynamicLoadingCss([], false, "./World");
-    return __federation_import("./__federation_expose_World-Dx3Xsb0t.js").then((module) => Object.keys(module).every((item) => exportSet.has(item)) ? () => module.default : () => module);
+    return __federation_import("./__federation_expose_World-pGPjp12e.js").then((module) => Object.keys(module).every((item) => exportSet.has(item)) ? () => module.default : () => module);
   }
 };
 const seen = {};
