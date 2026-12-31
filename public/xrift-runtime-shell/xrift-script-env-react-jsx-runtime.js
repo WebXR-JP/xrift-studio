@@ -1,1 +1,1 @@
-export { namespace } from "./__federation_expose_XriftScriptModule_react-jsx-runtime-DGOjff2C.js";
+export { namespace } from "./__federation_expose_XriftScriptModule_react-jsx-runtime-KHYOy1C-.js";

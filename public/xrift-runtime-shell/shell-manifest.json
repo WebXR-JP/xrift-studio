@@ -1,8 +1,8 @@
 {
-  "version": "7eee99d11c9a",
+  "version": "af00180c3bd7",
   "runtimeContract": "2026-12-12-item-placement-v1",
-  "cliVersion": "0.27.0",
-  "worldComponentsVersion": "0.77.1",
+  "cliVersion": "0.27.1",
+  "worldComponentsVersion": "0.82.0",
   "entry": "remoteEntry.js",
   "modules": [
     "./World",
@@ -22,22 +22,22 @@
     "@xrift/world-components": "xrift-script-env-xrift-world-components.js"
   },
   "files": [
-    "GLTFLoader-CrGugxCy.js",
-    "__federation_expose_Item-2l5UZCVl.js",
-    "__federation_expose_World-Dx3Xsb0t.js",
-    "__federation_expose_XriftScriptModule_pmndrs-uikit-Dtd91D4A.js",
-    "__federation_expose_XriftScriptModule_react-F_AScvWn.js",
-    "__federation_expose_XriftScriptModule_react-jsx-runtime-DGOjff2C.js",
-    "__federation_expose_XriftScriptModule_react-three-drei-ByjZf_U6.js",
-    "__federation_expose_XriftScriptModule_react-three-fiber-Dm_vBj41.js",
-    "__federation_expose_XriftScriptModule_react-three-rapier-BnuRAslB.js",
-    "__federation_expose_XriftScriptModule_react-three-uikit-BodHfkOx.js",
-    "__federation_expose_XriftScriptModule_three-oZUFz2_q.js",
-    "__federation_expose_XriftScriptModule_xrift-script-C5aWYEQ2.js",
-    "__federation_expose_XriftScriptModule_xrift-world-components-CzceEa7q.js",
-    "__federation_fn_import-Cv31_kr6.js",
-    "__federation_shared_three/addons/loaders/DRACOLoader.js-1ybSt2LY.js",
-    "__federation_shared_three/addons/loaders/KTX2Loader.js-BTHEZ17d.js",
+    "GLTFLoader-D84pRISI.js",
+    "__federation_expose_Item-BfLBrXmg.js",
+    "__federation_expose_World-pGPjp12e.js",
+    "__federation_expose_XriftScriptModule_pmndrs-uikit--nn4eAg5.js",
+    "__federation_expose_XriftScriptModule_react-cPQ5v5WW.js",
+    "__federation_expose_XriftScriptModule_react-jsx-runtime-KHYOy1C-.js",
+    "__federation_expose_XriftScriptModule_react-three-drei-BFXUaNSN.js",
+    "__federation_expose_XriftScriptModule_react-three-fiber-zLZLLM4t.js",
+    "__federation_expose_XriftScriptModule_react-three-rapier-Bf38OQ_7.js",
+    "__federation_expose_XriftScriptModule_react-three-uikit-4cUfxIyj.js",
+    "__federation_expose_XriftScriptModule_three-B7jd88EB.js",
+    "__federation_expose_XriftScriptModule_xrift-script-C7InfEl9.js",
+    "__federation_expose_XriftScriptModule_xrift-world-components-BOoVo-g_.js",
+    "__federation_fn_import-XWDrd14C.js",
+    "__federation_shared_three/addons/loaders/DRACOLoader.js-DlFxvVqz.js",
+    "__federation_shared_three/addons/loaders/KTX2Loader.js-BwPWH7AC.js",
     "basis_transcoder-VXdx5NbI.wasm",
     "basis_transcoder-o4Hde_L7.js",
     "draco_decoder-C32yEggz.wasm",
@@ -45,15 +45,15 @@
     "draco_decoder-fzg4nYZr.js",
     "draco_wasm_wrapper-DxJM36Ib.js",
     "draco_wasm_wrapper-fZCQGLGb.js",
-    "index-DGoIBSre.js",
-    "interactable-DgWIm5Cf.js",
-    "interaction-trigger-runtime-CKSinkHA.js",
-    "material-extension-D5hK7-pW.js",
+    "index-DopNzPMq.js",
+    "interactable-WLjhccgL.js",
+    "interaction-trigger-runtime-BoxMoUQU.js",
+    "material-extension-B6eTOc1Y.js",
     "preload-helper-Dea3Szod.js",
     "rapier-BEkZi1Ii.js",
     "remoteEntry.js",
-    "seat-DS1wtnCt.js",
-    "troika-three-text.esm-szExcRTD.js",
+    "seat-B-vryTHN.js",
+    "troika-three-text.esm-DQv4nlZM.js",
     "worker-_Lh8Vt-i.js",
     "xrift-script-env-pmndrs-uikit.js",
     "xrift-script-env-react-jsx-runtime.js",
@@ -68,124 +68,124 @@
     "xrift-world-scripts.js"
   ],
   "dependencies": {
-    "GLTFLoader-CrGugxCy.js": [
-      "__federation_fn_import-Cv31_kr6.js"
+    "GLTFLoader-D84pRISI.js": [
+      "__federation_fn_import-XWDrd14C.js"
     ],
-    "__federation_expose_Item-2l5UZCVl.js": [
-      "__federation_fn_import-Cv31_kr6.js",
-      "index-DGoIBSre.js",
+    "__federation_expose_Item-BfLBrXmg.js": [
+      "__federation_fn_import-XWDrd14C.js",
+      "index-DopNzPMq.js",
       "xrift-world-scripts.js"
     ],
-    "__federation_expose_World-Dx3Xsb0t.js": [
-      "__federation_fn_import-Cv31_kr6.js",
-      "index-DGoIBSre.js",
+    "__federation_expose_World-pGPjp12e.js": [
+      "__federation_fn_import-XWDrd14C.js",
+      "index-DopNzPMq.js",
       "xrift-world-scripts.js"
     ],
-    "__federation_expose_XriftScriptModule_pmndrs-uikit-Dtd91D4A.js": [
-      "__federation_fn_import-Cv31_kr6.js"
+    "__federation_expose_XriftScriptModule_pmndrs-uikit--nn4eAg5.js": [
+      "__federation_fn_import-XWDrd14C.js"
     ],
-    "__federation_expose_XriftScriptModule_react-F_AScvWn.js": [
-      "__federation_fn_import-Cv31_kr6.js"
+    "__federation_expose_XriftScriptModule_react-cPQ5v5WW.js": [
+      "__federation_fn_import-XWDrd14C.js"
     ],
-    "__federation_expose_XriftScriptModule_react-jsx-runtime-DGOjff2C.js": [
-      "__federation_fn_import-Cv31_kr6.js"
+    "__federation_expose_XriftScriptModule_react-jsx-runtime-KHYOy1C-.js": [
+      "__federation_fn_import-XWDrd14C.js"
     ],
-    "__federation_expose_XriftScriptModule_react-three-drei-ByjZf_U6.js": [
-      "__federation_fn_import-Cv31_kr6.js"
+    "__federation_expose_XriftScriptModule_react-three-drei-BFXUaNSN.js": [
+      "__federation_fn_import-XWDrd14C.js"
     ],
-    "__federation_expose_XriftScriptModule_react-three-fiber-Dm_vBj41.js": [
-      "__federation_fn_import-Cv31_kr6.js"
+    "__federation_expose_XriftScriptModule_react-three-fiber-zLZLLM4t.js": [
+      "__federation_fn_import-XWDrd14C.js"
     ],
-    "__federation_expose_XriftScriptModule_react-three-rapier-BnuRAslB.js": [
-      "__federation_fn_import-Cv31_kr6.js"
+    "__federation_expose_XriftScriptModule_react-three-rapier-Bf38OQ_7.js": [
+      "__federation_fn_import-XWDrd14C.js"
     ],
-    "__federation_expose_XriftScriptModule_react-three-uikit-BodHfkOx.js": [
-      "__federation_fn_import-Cv31_kr6.js"
+    "__federation_expose_XriftScriptModule_react-three-uikit-4cUfxIyj.js": [
+      "__federation_fn_import-XWDrd14C.js"
     ],
-    "__federation_expose_XriftScriptModule_three-oZUFz2_q.js": [
-      "__federation_fn_import-Cv31_kr6.js"
+    "__federation_expose_XriftScriptModule_three-B7jd88EB.js": [
+      "__federation_fn_import-XWDrd14C.js"
     ],
-    "__federation_expose_XriftScriptModule_xrift-script-C5aWYEQ2.js": [
-      "interactable-DgWIm5Cf.js",
-      "interaction-trigger-runtime-CKSinkHA.js",
-      "seat-DS1wtnCt.js"
+    "__federation_expose_XriftScriptModule_xrift-script-C7InfEl9.js": [
+      "interactable-WLjhccgL.js",
+      "interaction-trigger-runtime-BoxMoUQU.js",
+      "seat-B-vryTHN.js"
     ],
-    "__federation_expose_XriftScriptModule_xrift-world-components-CzceEa7q.js": [
-      "__federation_fn_import-Cv31_kr6.js",
-      "interactable-DgWIm5Cf.js",
-      "seat-DS1wtnCt.js"
+    "__federation_expose_XriftScriptModule_xrift-world-components-BOoVo-g_.js": [
+      "__federation_fn_import-XWDrd14C.js",
+      "interactable-WLjhccgL.js",
+      "seat-B-vryTHN.js"
     ],
-    "__federation_fn_import-Cv31_kr6.js": [],
-    "__federation_shared_three/addons/loaders/DRACOLoader.js-1ybSt2LY.js": [
-      "__federation_fn_import-Cv31_kr6.js"
+    "__federation_fn_import-XWDrd14C.js": [],
+    "__federation_shared_three/addons/loaders/DRACOLoader.js-DlFxvVqz.js": [
+      "__federation_fn_import-XWDrd14C.js"
     ],
-    "__federation_shared_three/addons/loaders/KTX2Loader.js-BTHEZ17d.js": [
-      "__federation_fn_import-Cv31_kr6.js"
+    "__federation_shared_three/addons/loaders/KTX2Loader.js-BwPWH7AC.js": [
+      "__federation_fn_import-XWDrd14C.js"
     ],
     "basis_transcoder-o4Hde_L7.js": [],
     "draco_decoder-fzg4nYZr.js": [],
     "draco_wasm_wrapper-DxJM36Ib.js": [],
     "draco_wasm_wrapper-fZCQGLGb.js": [],
-    "index-DGoIBSre.js": [
-      "GLTFLoader-CrGugxCy.js",
-      "__federation_fn_import-Cv31_kr6.js",
-      "__federation_shared_three/addons/loaders/DRACOLoader.js-1ybSt2LY.js",
-      "__federation_shared_three/addons/loaders/KTX2Loader.js-BTHEZ17d.js",
-      "interactable-DgWIm5Cf.js",
-      "interaction-trigger-runtime-CKSinkHA.js",
-      "material-extension-D5hK7-pW.js",
+    "index-DopNzPMq.js": [
+      "GLTFLoader-D84pRISI.js",
+      "__federation_fn_import-XWDrd14C.js",
+      "__federation_shared_three/addons/loaders/DRACOLoader.js-DlFxvVqz.js",
+      "__federation_shared_three/addons/loaders/KTX2Loader.js-BwPWH7AC.js",
+      "interactable-WLjhccgL.js",
+      "interaction-trigger-runtime-BoxMoUQU.js",
+      "material-extension-B6eTOc1Y.js",
       "preload-helper-Dea3Szod.js",
-      "troika-three-text.esm-szExcRTD.js"
+      "troika-three-text.esm-DQv4nlZM.js"
     ],
-    "interactable-DgWIm5Cf.js": [
-      "__federation_fn_import-Cv31_kr6.js"
+    "interactable-WLjhccgL.js": [
+      "__federation_fn_import-XWDrd14C.js"
     ],
-    "interaction-trigger-runtime-CKSinkHA.js": [
-      "__federation_fn_import-Cv31_kr6.js"
+    "interaction-trigger-runtime-BoxMoUQU.js": [
+      "__federation_fn_import-XWDrd14C.js"
     ],
-    "material-extension-D5hK7-pW.js": [
-      "__federation_fn_import-Cv31_kr6.js"
+    "material-extension-B6eTOc1Y.js": [
+      "__federation_fn_import-XWDrd14C.js"
     ],
     "preload-helper-Dea3Szod.js": [],
     "rapier-BEkZi1Ii.js": [],
     "remoteEntry.js": [],
-    "seat-DS1wtnCt.js": [
-      "__federation_fn_import-Cv31_kr6.js",
-      "interactable-DgWIm5Cf.js"
+    "seat-B-vryTHN.js": [
+      "__federation_fn_import-XWDrd14C.js",
+      "interactable-WLjhccgL.js"
     ],
-    "troika-three-text.esm-szExcRTD.js": [
-      "__federation_fn_import-Cv31_kr6.js"
+    "troika-three-text.esm-DQv4nlZM.js": [
+      "__federation_fn_import-XWDrd14C.js"
     ],
     "worker-_Lh8Vt-i.js": [],
     "xrift-script-env-pmndrs-uikit.js": [
-      "__federation_expose_XriftScriptModule_pmndrs-uikit-Dtd91D4A.js"
+      "__federation_expose_XriftScriptModule_pmndrs-uikit--nn4eAg5.js"
     ],
     "xrift-script-env-react-jsx-runtime.js": [
-      "__federation_expose_XriftScriptModule_react-jsx-runtime-DGOjff2C.js"
+      "__federation_expose_XriftScriptModule_react-jsx-runtime-KHYOy1C-.js"
     ],
     "xrift-script-env-react-three-drei.js": [
-      "__federation_expose_XriftScriptModule_react-three-drei-ByjZf_U6.js"
+      "__federation_expose_XriftScriptModule_react-three-drei-BFXUaNSN.js"
     ],
     "xrift-script-env-react-three-fiber.js": [
-      "__federation_expose_XriftScriptModule_react-three-fiber-Dm_vBj41.js"
+      "__federation_expose_XriftScriptModule_react-three-fiber-zLZLLM4t.js"
     ],
     "xrift-script-env-react-three-rapier.js": [
-      "__federation_expose_XriftScriptModule_react-three-rapier-BnuRAslB.js"
+      "__federation_expose_XriftScriptModule_react-three-rapier-Bf38OQ_7.js"
     ],
     "xrift-script-env-react-three-uikit.js": [
-      "__federation_expose_XriftScriptModule_react-three-uikit-BodHfkOx.js"
+      "__federation_expose_XriftScriptModule_react-three-uikit-4cUfxIyj.js"
     ],
     "xrift-script-env-react.js": [
-      "__federation_expose_XriftScriptModule_react-F_AScvWn.js"
+      "__federation_expose_XriftScriptModule_react-cPQ5v5WW.js"
     ],
     "xrift-script-env-three.js": [
-      "__federation_expose_XriftScriptModule_three-oZUFz2_q.js"
+      "__federation_expose_XriftScriptModule_three-B7jd88EB.js"
     ],
     "xrift-script-env-xrift-script.js": [
-      "__federation_expose_XriftScriptModule_xrift-script-C5aWYEQ2.js"
+      "__federation_expose_XriftScriptModule_xrift-script-C7InfEl9.js"
     ],
     "xrift-script-env-xrift-world-components.js": [
-      "__federation_expose_XriftScriptModule_xrift-world-components-CzceEa7q.js"
+      "__federation_expose_XriftScriptModule_xrift-world-components-BOoVo-g_.js"
     ],
     "xrift-world-scripts.js": []
   }
