@@ -470,10 +470,10 @@ export function WebUploadDialog({ bundle, projectPath, thumbnailRefreshKey, thum
             <label htmlFor="web-upload-token" className="text-xs font-semibold text-zinc-700">XRift APIキー</label>
             <a href="https://app.xrift.net/settings" target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-xs font-medium text-brand-600 underline underline-offset-2">設定画面で取得 <ExternalLink size={12} aria-hidden="true" /></a>
           </div>
-          <div className="flex items-center gap-2">
+          <form onSubmit={(event) => event.preventDefault()} className="flex items-center gap-2">
             <input ref={tokenInput} id="web-upload-token" type={showToken ? "text" : "password"} value={token} onChange={(event) => { tokenEdited.current = true; setSavedKeyInUse(false); setToken(event.target.value); setCredentialMessage(null); }} placeholder="xrift_sk_..." autoComplete="current-password" spellCheck={false} disabled={running} className="min-h-11 min-w-0 flex-1 rounded-md border border-zinc-300 px-3 font-mono text-sm focus-visible:border-brand-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-100" />
             <button type="button" onClick={() => setShowToken(!showToken)} disabled={running} aria-label={showToken ? "APIキーを隠す" : "APIキーを表示"} className="flex min-h-11 min-w-11 items-center justify-center rounded-md border border-zinc-300 text-zinc-600 disabled:opacity-50">{showToken ? <EyeOff size={16} /> : <Eye size={16} />}</button>
-          </div>
+          </form>
           <p className="text-xs leading-relaxed text-zinc-500">XRiftの設定画面で<code>{scope}</code>権限を付けて発行してください。キーはプロジェクトデータやブラウザのローカル領域には保存されません。</p>
           {canSaveWithBrowser ? <div className="space-y-2 rounded-lg border border-zinc-200 bg-zinc-50 p-3 text-xs text-zinc-700">
             <p className="leading-relaxed text-zinc-600">送信が完了したら、この画面からブラウザのパスワード管理機能へキーを保存できます。保存と端末間の同期はブラウザの設定に従います。</p>
