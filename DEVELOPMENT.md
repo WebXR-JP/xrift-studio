@@ -150,13 +150,13 @@ src-tauri/                 Rust バックエンド（Tauri v2）
 
 ### 同梱する制作ツールのバージョン
 
-初回セットアップで導入するバージョンは `src-tauri/src/runtime_installation.rs` で管理しています。現在の基準は Node.js **24.21.0** と `@xrift/cli` **0.27.0** です。初回導入時にこれらをインストールし、古いバージョンが入っている場合はセットアップ画面から更新します（推奨版以上の安定版が入っている場合はそのまま維持します）。Node.js の保存先はバージョンごとに分かれますが、CLI・ログイン情報・作品フォルダーはそのまま引き継がれます。
+初回セットアップで導入するバージョンは `src-tauri/src/runtime_installation.rs` で管理しています。現在の基準は Node.js **24.21.0** と `@xrift/cli` **0.27.1** です。初回導入時にこれらをインストールし、古いバージョンが入っている場合はセットアップ画面から更新します（推奨版以上の安定版が入っている場合はそのまま維持します）。Node.js の保存先はバージョンごとに分かれますが、CLI・ログイン情報・作品フォルダーはそのまま引き継がれます。
 
 CLI はアプリ専用の Node.js から公式の `dist/index.js` を直接呼び出します。ログインシェルによる `PATH` やホームディレクトリの書き換えを避けるため `sh -c` を経由します。セットアップと更新は同時実行できないよう排他制御し、完了表示の前に `--version` で起動できることを確認しています。
 
-Studio は公式ワールドテンプレートと同じ SDK **0.2.1** を使います。ワールド公開時は、ビルド成果物の `<Item itemId>` と `xrift.json` の `world.items` を CLI が照合します。SDK 経由の公開でも `xrift.json` にある Item ID を公開オプションへ引き継ぎ、プロジェクトルートで実行してタイトルと除外設定を渡します。`check world --build` / `check item --build` ではビルドが走らないため、種類を自動判定する **`check --build`** を使っています。コンパイラや公開用ランタイムシェルの生成では、想定構成に合う公式テンプレートを明示指定します。
+Studio は SDK **0.3.0** を使います。ワールド公開時は、ビルド成果物の `<Item itemId>` と `xrift.json` の `world.items` を CLI が照合します。SDK 経由の公開でも `xrift.json` にある Item ID を公開オプションへ引き継ぎ、プロジェクトルートで実行してタイトルと除外設定を渡します。`check world --build` / `check item --build` ではビルドが走らないため、種類を自動判定する **`check --build`** を使っています。コンパイラや公開用ランタイムシェルの生成では、想定構成に合う公式テンプレートを明示指定します。
 
-Item 配置には `@xrift/world-components` **0.77.1** の公式 `Item` を使います（2026-12-12 に [components のソース](https://github.com/WebXR-JP/xrift-world-components/tree/1ce33b79eece3b89b398fb2013bf88f0b2e555f6) と [world-template のソース](https://github.com/WebXR-JP/xrift-world-template/tree/b5412206e112dbc2db3a611a0321e83685251b5f) を確認済み）。配置ごとの固定 `placementId`、`world.items` 宣言、`remoteEntry.js` の `./Item` 公開、公式の共有依存ラベルを維持し、生成する Vite 設定には SDK 0.2.1 の `xriftDev()` を含めます。Studio の編集・Play 用ローダーはネイティブ側で認証を処理して配信 URL のみを返し、公開先のワールドでは XRift 本体の `ItemLoader` を使います。
+Item 配置には `@xrift/world-components` **0.82.0** の公式 `Item` を使います（配置仕様は 2026-12-12 に 0.77.1 時点の [components のソース](https://github.com/WebXR-JP/xrift-world-components/tree/1ce33b79eece3b89b398fb2013bf88f0b2e555f6) と [world-template のソース](https://github.com/WebXR-JP/xrift-world-template/tree/b5412206e112dbc2db3a611a0321e83685251b5f) で確認済み）。配置ごとの固定 `placementId`、`world.items` 宣言、`remoteEntry.js` の `./Item` 公開、公式の共有依存ラベルを維持し、生成する Vite 設定には SDK 0.3.0 の `xriftDev()` を含めます。Studio の編集・Play 用ローダーはネイティブ側で認証を処理して配信 URL のみを返し、公開先のワールドでは XRift 本体の `ItemLoader` を使います。
 
 Classic プロジェクトでは、`npm run dev:vr` で公式テンプレートの HTTPS プレビューを起動できます。`npm run build` は公開用のワールドやアイテムを生成します。開発専用の VR エミュレーターは公開物に含めず、`npm run preview` を実行したときにプレビュー用のファイルを別に生成します。
 
