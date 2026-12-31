@@ -204,6 +204,7 @@ function parseArguments(argv) {
       if (!argv[index + 1] || argv[index + 1].startsWith("--")) throw new Error("--template-dir requires a directory");
       options.templateDir = path.resolve(argv[++index]);
     }
+    else if (argument === "--if-stale") options.ifStale = true;
     else if (argument === "--keep-temp") options.keepTemp = true;
     else if (argument === "--help" || argument === "-h") options.help = true;
     else throw new Error(`Unknown argument: ${argument}`);
@@ -241,13 +242,21 @@ async function main() {
   const options = parseArguments(process.argv.slice(2));
   if (options.help) {
     process.stdout.write(
-      "Usage: node scripts/build-world-runtime-shell.mjs [--out <dir>] [--keep-temp] [--template-dir <official-template-checkout>]\n",
+      "Usage: node scripts/build-world-runtime-shell.mjs [--if-stale] [--out <dir>] [--keep-temp] [--template-dir <official-template-checkout>]\n",
     );
     return 0;
   }
 
   const outputDir = path.resolve(repoRoot, options.out);
   const runtimeContract = await readRuntimeContractVersion();
+  if (options.ifStale) {
+    const manifest = await fs.readFile(path.join(outputDir, "shell-manifest.json"), "utf8")
+      .catch(error => {
+        if (error.code !== "ENOENT") throw error;
+        return null;
+      });
+    if (manifest && JSON.parse(manifest).runtimeContract === runtimeContract) return 0;
+  }
   const scriptSpecifiers = await readScriptSpecifiers();
   const cliVersion = await readBundledCliVersion();
   const npmrc = await fs.readFile(path.join(repoRoot, ".npmrc"), "utf8");

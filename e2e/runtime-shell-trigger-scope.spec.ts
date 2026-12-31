@@ -240,3 +240,23 @@ test("デスクトップ版の公開で生成したItemを2つ置いても、片
   expectOnlyTheFirstPlacementMoved(result);
   expect(errors).toEqual([]);
 });
+
+test("同じShaderを空と床に使っても空の太陽色を維持する", async ({ page }) => {
+  await page.goto("/e2e.html?scenario=ready");
+  const colors = await page.evaluate(async url =>
+    (await import(/* @vite-ignore */ url)).sharedSkyUniforms(), FIXTURE_URL);
+  expect(colors.sky).toEqual({ kind: "color", value: "#f13809" });
+  expect(colors.mesh.kind).toBe("vector");
+});
+
+test("無効なEntityにだけTriggerがあってもシーン操作と未ベイクの照明を維持する", async ({ page }) => {
+  const errors = collectErrors(page);
+  await page.goto("/e2e.html?scenario=ready");
+  const world = await page.evaluate(async url =>
+    (await import(/* @vite-ignore */ url)).buildDisabledTriggerWorld(), FIXTURE_URL);
+  await servePublished(page, "xrift-runtime-shell", world);
+  const result = await page.evaluate(async url =>
+    (await import(/* @vite-ignore */ url)).inspectDisabledTriggerWorld(), FIXTURE_URL);
+  expect(result).toEqual({ light: true, image: true, noIbl: true, fov: 33, pixel: [255, 0, 0, 255] });
+  expect(errors).toEqual([]);
+});
