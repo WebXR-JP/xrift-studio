@@ -491,8 +491,10 @@ export class XriftThreeLoader {
       texture.wrapS = runtimeTextureWrapping(asset.sampler.wrapS);
       texture.wrapT = runtimeTextureWrapping(asset.sampler.wrapT);
     } else {
+      if (asset.sourceFormat === "image") texture.colorSpace = SRGBColorSpace;
       texture.mapping = EquirectangularReflectionMapping;
     }
+    texture.needsUpdate = true;
     return texture;
   }
 

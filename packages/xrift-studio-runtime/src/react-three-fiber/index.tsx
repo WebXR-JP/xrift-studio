@@ -132,7 +132,21 @@ import {
   XriftThreeLoader,
   type XriftLoadResult,
 } from "../three/index.js";
-import { advanceObjectTimeUniforms } from "../shader-time.js";
+import {
+  advanceMaterialTimeUniforms,
+  advanceObjectTimeUniforms,
+} from "../shader-time.js";
+import {
+  configureClassicShaderSkyMaterial,
+  createClassicShaderMaterial,
+} from "../classic-shader-runtime.js";
+import {
+  applySkyShaderDrivenUniforms,
+  fitInfiniteSkyMeshScale,
+  isRenderableClassicSkyShader,
+  syncInfiniteSkyMeshPosition,
+  XRIFT_INFINITE_SKY_RADIUS,
+} from "../skybox-runtime.js";
 import { updateMToonMaterials } from "../mtoon-runtime.js";
 import {
   XriftScriptParticleEmitter,
@@ -332,11 +346,13 @@ type RuntimeSceneEnvironmentSettings = {
     iblEnabled: boolean;
     projection: "infinite" | "box" | "dome";
     imageAssetId?: string;
+    materialAssetId?: string;
     topColor: string;
     bottomColor: string;
     offset: number;
     exponent: number;
     rotationDegrees: number;
+    flipY: boolean;
     exposure: number;
     meshPosition: [number, number, number];
     meshRotationDegrees: [number, number, number];
@@ -396,9 +412,42 @@ function XriftRuntimeSceneEnvironment({ result }: { result: XriftLoadResult }) {
     () => resolveRuntimeSceneEnvironmentSettings(result.manifest.scenes[result.manifest.entryScene]?.settings),
     [result],
   );
+  const imageAsset = settings.skybox.imageAssetId
+    ? result.manifest.assets[settings.skybox.imageAssetId]
+    : undefined;
   const imageTexture = settings.skybox.imageAssetId
     ? result.textures.get(settings.skybox.imageAssetId) ?? null
     : null;
+  const imageSourceFormat =
+    imageAsset?.kind === "skybox" || imageAsset?.kind === "texture"
+      ? imageAsset.sourceFormat
+      : undefined;
+  const imageAssetFlipY =
+    imageAsset?.kind === "skybox" || imageAsset?.kind === "texture"
+      ? imageAsset.flipY
+      : false;
+  const resolvedFlipY = imageAssetFlipY !== settings.skybox.flipY;
+  // Clone before applying skybox colorSpace/flipY/mapping so a texture shared
+  // with a mesh keeps its own import settings.
+  const skyTexture = useMemo(() => {
+    if (!imageTexture) return null;
+    const cloned = imageTexture.clone();
+    if (imageSourceFormat !== "hdr" && imageSourceFormat !== "exr") {
+      cloned.colorSpace = SRGBColorSpace;
+    }
+    cloned.flipY = resolvedFlipY;
+    cloned.mapping = EquirectangularReflectionMapping;
+    cloned.needsUpdate = true;
+    return cloned;
+  }, [imageSourceFormat, imageTexture, resolvedFlipY]);
+  const skyShaderAsset = settings.skybox.materialAssetId
+    ? result.manifest.assets[settings.skybox.materialAssetId]
+    : undefined;
+  const skyShader =
+    skyShaderAsset?.kind === "material" &&
+    isRenderableClassicSkyShader(skyShaderAsset.shader)
+      ? skyShaderAsset.shader
+      : null;
   const hasOfficialSkybox = useMemo(() => {
     let found = false;
     result.root.traverse((object) => {
@@ -406,6 +455,10 @@ function XriftRuntimeSceneEnvironment({ result }: { result: XriftLoadResult }) {
     });
     return found;
   }, [result]);
+  // Match SceneViewport and compile.ts: a Sky Shader owns the visible sky
+  // while the image path still drives IBL when enabled.
+  const shaderDrawsSky =
+    !hasOfficialSkybox && settings.skybox.enabled && skyShader !== null;
   const ambient = useMemo(() => {
     if (!settings.ambient.enabled) return null;
     const light = new AmbientLight(settings.ambient.color, settings.ambient.intensity);
@@ -415,7 +468,36 @@ function XriftRuntimeSceneEnvironment({ result }: { result: XriftLoadResult }) {
   const skybox = useMemo(() => {
     if (hasOfficialSkybox) return null;
     if (!settings.skybox.enabled) return null;
+    if (shaderDrawsSky && skyShader) {
+      const geometry = createRuntimeSkyGeometry(settings.skybox.projection);
+      const material = configureClassicShaderSkyMaterial(
+        createClassicShaderMaterial(skyShader),
+      );
+      applySkyShaderDrivenUniforms(material, settings.skybox);
+      const mesh = new Mesh(geometry, material);
+      mesh.name = "xrift-scene-skybox";
+      mesh.frustumCulled = false;
+      mesh.renderOrder = -1;
+      mesh.userData[XRIFT_SCENE_SKYBOX_USER_DATA_KEY] = true;
+      if (settings.skybox.projection === "infinite") {
+        mesh.scale.setScalar(XRIFT_INFINITE_SKY_RADIUS);
+      } else {
+        mesh.position.fromArray(settings.skybox.meshPosition);
+        mesh.rotation.set(
+          (settings.skybox.meshRotationDegrees[0] * Math.PI) / 180,
+          (settings.skybox.meshRotationDegrees[1] * Math.PI) / 180,
+          (settings.skybox.meshRotationDegrees[2] * Math.PI) / 180,
+        );
+        mesh.scale.fromArray(settings.skybox.meshScale);
+      }
+      return mesh;
+    }
+    if (settings.skybox.projection === "infinite" && skyTexture) return null;
     const geometry = createRuntimeSkyGeometry(settings.skybox.projection);
+    const center =
+      settings.skybox.projection === "infinite"
+        ? ([0, 0, 0] as const)
+        : settings.skybox.center;
     const material = new ShaderMaterial({
       side: BackSide,
       depthTest: false,
@@ -423,15 +505,15 @@ function XriftRuntimeSceneEnvironment({ result }: { result: XriftLoadResult }) {
       vertexShader: RUNTIME_SKYBOX_VERTEX_SHADER,
       fragmentShader: RUNTIME_SKYBOX_FRAGMENT_SHADER,
       uniforms: {
-        uTexture: { value: imageTexture },
-        uHasTexture: { value: Boolean(imageTexture) },
+        uTexture: { value: skyTexture },
+        uHasTexture: { value: Boolean(skyTexture) },
         uTopColor: { value: new Color(settings.skybox.topColor) },
         uBottomColor: { value: new Color(settings.skybox.bottomColor) },
         uOffset: { value: settings.skybox.offset },
         uExponent: { value: settings.skybox.exponent },
         uExposure: { value: settings.skybox.exposure },
         uRotation: { value: (settings.skybox.rotationDegrees * Math.PI) / 180 },
-        uCenter: { value: new Vector3(...settings.skybox.center) },
+        uCenter: { value: new Vector3(center[0], center[1], center[2]) },
       },
     });
     const mesh = new Mesh(geometry, material);
@@ -440,7 +522,7 @@ function XriftRuntimeSceneEnvironment({ result }: { result: XriftLoadResult }) {
     mesh.renderOrder = -1;
     mesh.userData[XRIFT_SCENE_SKYBOX_USER_DATA_KEY] = true;
     if (settings.skybox.projection === "infinite") {
-      mesh.scale.setScalar(100);
+      mesh.scale.setScalar(XRIFT_INFINITE_SKY_RADIUS);
     } else {
       mesh.position.fromArray(settings.skybox.meshPosition);
       mesh.rotation.set(
@@ -453,13 +535,14 @@ function XriftRuntimeSceneEnvironment({ result }: { result: XriftLoadResult }) {
     return mesh;
   }, [
     hasOfficialSkybox,
-    imageTexture,
+    shaderDrawsSky,
+    skyShader,
+    skyTexture,
     settings.skybox.bottomColor,
     settings.skybox.center,
     settings.skybox.enabled,
     settings.skybox.exponent,
     settings.skybox.exposure,
-    settings.skybox.iblEnabled,
     settings.skybox.meshPosition,
     settings.skybox.meshRotationDegrees,
     settings.skybox.meshScale,
@@ -468,9 +551,15 @@ function XriftRuntimeSceneEnvironment({ result }: { result: XriftLoadResult }) {
     settings.skybox.rotationDegrees,
     settings.skybox.topColor,
   ]);
+  const cameraWorldPosition = useMemo(() => new Vector3(), []);
+  const localSkyPosition = useMemo(() => new Vector3(), []);
+  const parentSkyScale = useMemo(() => new Vector3(), []);
 
   useEffect(() => {
     const previousFog = scene.fog;
+    const previousBackground = scene.background;
+    const previousBackgroundIntensity = scene.backgroundIntensity;
+    const previousBackgroundRotation = scene.backgroundRotation.clone();
     const previousEnvironment = scene.environment;
     const previousEnvironmentIntensity = scene.environmentIntensity;
     const previousEnvironmentRotation = scene.environmentRotation.clone();
@@ -480,6 +569,7 @@ function XriftRuntimeSceneEnvironment({ result }: { result: XriftLoadResult }) {
       far: typedCamera.far,
       fov: typedCamera.fov,
     };
+    const rotationRadians = (settings.skybox.rotationDegrees * Math.PI) / 180;
     if (settings.fog.enabled) {
       scene.fog = new Fog(settings.fog.color, settings.fog.near, settings.fog.far);
     } else {
@@ -491,20 +581,31 @@ function XriftRuntimeSceneEnvironment({ result }: { result: XriftLoadResult }) {
       typedCamera.fov = settings.camera.fov;
       typedCamera.updateProjectionMatrix();
     }
-    if (imageTexture && settings.skybox.iblEnabled) {
-      imageTexture.mapping = EquirectangularReflectionMapping;
-      scene.environment = imageTexture;
+    if (
+      !hasOfficialSkybox &&
+      settings.skybox.enabled &&
+      !shaderDrawsSky &&
+      settings.skybox.projection === "infinite" &&
+      skyTexture
+    ) {
+      scene.background = skyTexture;
+      scene.backgroundIntensity = settings.skybox.exposure;
+      scene.backgroundRotation.set(0, rotationRadians, 0);
+    }
+    if (skyTexture && settings.skybox.iblEnabled) {
+      scene.environment = skyTexture;
       scene.environmentIntensity = settings.skybox.exposure;
-      scene.environmentRotation.set(
-        0,
-        (settings.skybox.rotationDegrees * Math.PI) / 180,
-        0,
-      );
-    } else if (settings.skybox.iblEnabled) {
+      scene.environmentRotation.set(0, rotationRadians, 0);
+    } else {
+      // Clear any host-provided default environment when Studio authored IBL
+      // off or without a sky texture, matching Edit and Play.
       scene.environment = null;
     }
     return () => {
       scene.fog = previousFog;
+      scene.background = previousBackground;
+      scene.backgroundIntensity = previousBackgroundIntensity;
+      scene.backgroundRotation.copy(previousBackgroundRotation);
       scene.environment = previousEnvironment;
       scene.environmentIntensity = previousEnvironmentIntensity;
       scene.environmentRotation.copy(previousEnvironmentRotation);
@@ -515,13 +616,55 @@ function XriftRuntimeSceneEnvironment({ result }: { result: XriftLoadResult }) {
         typedCamera.updateProjectionMatrix();
       }
     };
-  }, [camera, imageTexture, scene, settings]);
+  }, [camera, hasOfficialSkybox, scene, settings, shaderDrawsSky, skyTexture]);
 
-  useFrame(() => {
-    if (skybox && settings.skybox.projection === "infinite") {
-      skybox.position.copy(camera.position);
+  useLayoutEffect(() => {
+    if (!skybox || settings.skybox.projection !== "infinite") return;
+    syncInfiniteSkyMeshPosition(
+      skybox,
+      camera,
+      cameraWorldPosition,
+      localSkyPosition,
+    );
+    fitInfiniteSkyMeshScale(
+      skybox,
+      camera,
+      parentSkyScale,
+      XRIFT_INFINITE_SKY_RADIUS,
+    );
+  }, [
+    camera,
+    cameraWorldPosition,
+    localSkyPosition,
+    parentSkyScale,
+    settings.skybox.projection,
+    skybox,
+  ]);
+
+  useFrame(({ clock }) => {
+    if (!skybox) return;
+    if (settings.skybox.projection === "infinite") {
+      syncInfiniteSkyMeshPosition(
+        skybox,
+        camera,
+        cameraWorldPosition,
+        localSkyPosition,
+      );
+      fitInfiniteSkyMeshScale(
+        skybox,
+        camera,
+        parentSkyScale,
+        XRIFT_INFINITE_SKY_RADIUS,
+      );
+    }
+    if (skybox.material instanceof ShaderMaterial) {
+      advanceMaterialTimeUniforms(skybox.material, clock.getElapsedTime());
     }
   });
+
+  // Declared after the scene effect so cleanup restores scene.background and
+  // scene.environment before disposing the cloned texture.
+  useEffect(() => () => skyTexture?.dispose(), [skyTexture]);
 
   useEffect(
     () => () => {
@@ -551,6 +694,10 @@ function resolveRuntimeSceneEnvironmentSettings(
     typeof skybox.imageAssetId === "string" && skybox.imageAssetId.trim()
       ? skybox.imageAssetId
       : undefined;
+  const materialAssetId =
+    typeof skybox.materialAssetId === "string" && skybox.materialAssetId.trim()
+      ? skybox.materialAssetId
+      : undefined;
   const near = numberOr(camera.near, 0.1, 0.0001);
   const far = Math.max(numberOr(camera.far, 2000, 0.0001), near + 0.0001);
   const fogNear = numberOr(fog.near, 120, 0);
@@ -564,11 +711,13 @@ function resolveRuntimeSceneEnvironmentSettings(
           ? skybox.projection
           : "infinite",
       ...(imageAssetId ? { imageAssetId } : {}),
+      ...(materialAssetId ? { materialAssetId } : {}),
       topColor: colorOr(skybox.topColor, "#87ceeb"),
       bottomColor: colorOr(skybox.bottomColor, "#ffffff"),
       offset: numberOr(skybox.offset, 0, -1),
       exponent: numberOr(skybox.exponent, 1, 0.01),
       rotationDegrees: numberOr(skybox.rotationDegrees, 0, -360),
+      flipY: skybox.flipY === true,
       exposure: numberOr(skybox.exposure, 1, 0),
       meshPosition: vec3Or(skybox.meshPosition, [0, 0, 0]),
       meshRotationDegrees: vec3Or(skybox.meshRotationDegrees, [0, 0, 0]),
@@ -775,12 +924,12 @@ function XriftRuntimeOfficialComponentAdapters({
 
   useFrame(() => {
     for (const skybox of targets.skyboxes) {
-      if (!skybox.parent) {
-        skybox.position.copy(camera.position);
-        continue;
-      }
-      skybox.parent.worldToLocal(targetWorldPosition.copy(camera.position));
-      skybox.position.copy(targetWorldPosition);
+      syncInfiniteSkyMeshPosition(
+        skybox,
+        camera,
+        cameraWorldPosition,
+        targetWorldPosition,
+      );
     }
 
     cameraWorldPosition.setFromMatrixPosition(camera.matrixWorld);

@@ -23,6 +23,10 @@ import { createWorldPlaySeatStore } from "./world-play-seat-store";
 import { materialSurfaceProps } from "../../lib/visual-editor/material-surface";
 import { XriftMToonMaterial } from "../../../packages/xrift-studio-runtime/src/mtoon-material";
 import { XriftModelInstancing } from "../../../packages/xrift-studio-runtime/src/script/model-instancing";
+import {
+  fitInfiniteSkyMeshScale,
+  syncInfiniteSkyMeshPosition,
+} from "../../../packages/xrift-studio-runtime/src/skybox-runtime";
 import { collectModelInstancingEntities } from "../../lib/visual-editor/model-instancing";
 import {
   emptySceneGrabSources,
@@ -4742,10 +4746,19 @@ function ProjectedSkyboxPreview({
       texture,
     ],
   );
+  const cameraWorldPosition = useMemo(() => new Vector3(), []);
+  const localSkyPosition = useMemo(() => new Vector3(), []);
+  const parentSkyScale = useMemo(() => new Vector3(), []);
   useEffect(() => () => geometry.dispose(), [geometry]);
   useFrame(({ camera }) => {
     if (settings.projection === "infinite" && meshRef.current) {
-      meshRef.current.position.copy(camera.position);
+      syncInfiniteSkyMeshPosition(
+        meshRef.current,
+        camera,
+        cameraWorldPosition,
+        localSkyPosition,
+      );
+      fitInfiniteSkyMeshScale(meshRef.current, camera, parentSkyScale);
     }
   });
 
@@ -4926,9 +4939,19 @@ function SkyShaderPreview({
     }
   }, [driven, material]);
 
+  const cameraWorldPosition = useMemo(() => new Vector3(), []);
+  const localSkyPosition = useMemo(() => new Vector3(), []);
+  const parentSkyScale = useMemo(() => new Vector3(), []);
+
   useFrame(({ camera, clock }) => {
     if (settings.projection === "infinite" && meshRef.current) {
-      meshRef.current.position.copy(camera.position);
+      syncInfiniteSkyMeshPosition(
+        meshRef.current,
+        camera,
+        cameraWorldPosition,
+        localSkyPosition,
+      );
+      fitInfiniteSkyMeshScale(meshRef.current, camera, parentSkyScale);
     }
     advanceMaterialTimeUniforms(material, clock.getElapsedTime());
   });

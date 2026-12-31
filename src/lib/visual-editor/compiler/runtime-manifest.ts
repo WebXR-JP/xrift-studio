@@ -34,7 +34,10 @@ import { isPublishedAsKtx2 } from "../texture-conversion";
 import { resolveRenderedTextFontId } from "../../../../packages/xrift-studio-runtime/src/text-font-catalog";
 import { isXriftExtrudeProfile } from "../../../../packages/xrift-studio-runtime/src/extrude-profile";
 import { normalizeXriftCylinderGeometryOptions } from "../../../../packages/xrift-studio-runtime/src/cylinder-geometry";
-import { publishedSceneClassicShader } from "./classic-shader-publish";
+import {
+  publishedSceneClassicShader,
+  publishedSkyClassicShader,
+} from "./classic-shader-publish";
 import { createScriptAssetRuntimeDescriptor } from "../scripting/asset-runtime";
 
 /**
@@ -644,10 +647,18 @@ function compileRuntimeMaterialShader(
   // still holds.
   if (shader?.kind !== "classic-r3f") return JSON.parse(JSON.stringify(shader));
   // The descriptor the generated world emits for the Entity that wears the
-  // Material. One that no mesh wears follows the Scene alone.
+  // Material, or for the Sky Shader slot. One that neither uses follows the
+  // Scene alone.
+  const entrySettings = entryScene
+    ? resolveSceneSettings(entryScene.settings)
+    : undefined;
   const published =
     publishedClassicShaders.get(asset.id) ??
-    (entryScene ? publishedSceneClassicShader(shader, entryScene) : shader);
+    (entrySettings?.skybox.materialAssetId === asset.id
+      ? publishedSkyClassicShader(shader, entrySettings.skybox)
+      : entryScene
+        ? publishedSceneClassicShader(shader, entryScene)
+        : shader);
   return JSON.parse(JSON.stringify(published));
 }
 
