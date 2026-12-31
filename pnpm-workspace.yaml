@@ -13,11 +13,12 @@ allowBuilds:
 # @xrift/code-security is the checker the official CLI runs before an upload;
 # the browser's pre-send check has to judge by the same release.
 minimumReleaseAgeExclude:
-  - "@xrift/world-components@0.77.1"
-  - "@xrift/code-security@0.5.0"
+  - "@xrift/world-components@0.82.0"
+  - "@xrift/code-security@0.5.1"
+  - "@xrift/sdk@0.3.0"
 
 overrides:
   dompurify: 3.4.12
 
 patchedDependencies:
-  '@xrift/world-components@0.77.1': patches/@xrift__world-components@0.77.1.patch
+  '@xrift/world-components@0.82.0': patches/@xrift__world-components@0.82.0.patch
