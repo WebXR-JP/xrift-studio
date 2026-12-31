@@ -37,6 +37,7 @@ import {
   SubtractiveBlending,
   Texture,
   TextureLoader,
+  UVMapping,
   WebGLRenderer,
 } from "three";
 import { createXriftExtrudeGeometry } from "../extrude-geometry.js";
@@ -263,6 +264,7 @@ export class XriftThreeLoader {
     const interactionAnimationCuesByEntity = new Map<string, InteractivityAnimationCue[]>();
     const springBones: VrmSpringBoneRuntime[] = [];
     const spawnPoints = new Map<string, Object3D>();
+    const spawnPointByEntity = new Map<string, Array<{ id: string; object: Object3D }>>();
 
     for (const entity of Object.values(entryScene.entities)) {
       const group = new Group();
@@ -298,7 +300,11 @@ export class XriftThreeLoader {
           !component.enabled &&
           component.type === "mesh" &&
           component.collisionOnly === true;
-        if (!component.enabled && !collisionOnly) continue;
+        // Keep disabled lights and audio sources so Scripts and Node Graphs
+        // can discover and enable them at runtime, matching Play and JSX.
+        const keepDisabled =
+          component.type === "light" || component.type === "audio-source";
+        if (!component.enabled && !collisionOnly && !keepDisabled) continue;
         const object = this.createComponentObject({
           component,
           entity,
@@ -321,11 +327,14 @@ export class XriftThreeLoader {
             object.userData.xriftCollisionOnlyMesh = true;
           }
           group.add(object);
-          if (
-            component.type === "spawn-point" ||
-            isRuntimeSpawnPointComponent(component)
-          ) {
-            spawnPoints.set(component.id, object);
+          const isPlayerSpawnPoint =
+            (component.type === "spawn-point" && component.target === "player") ||
+            (isRuntimeSpawnPointComponent(component) &&
+              component.properties.target !== "item-preview");
+          if (isPlayerSpawnPoint) {
+            const list = spawnPointByEntity.get(entity.id) ?? [];
+            list.push({ id: component.id, object });
+            spawnPointByEntity.set(entity.id, list);
           }
         }
       }
@@ -338,6 +347,24 @@ export class XriftThreeLoader {
           billboardWrapper.add(child);
         }
       }
+    }
+    const visitedSpawnEntities = new Set<string>();
+    const collectSpawnPoints = (entityId: string, ancestorEnabled: boolean): void => {
+      if (visitedSpawnEntities.has(entityId)) return;
+      visitedSpawnEntities.add(entityId);
+      const entity = entryScene.entities[entityId];
+      if (!entity) return;
+      const enabled = ancestorEnabled && entity.enabled;
+      if (!enabled) return;
+      for (const entry of spawnPointByEntity.get(entity.id) ?? []) {
+        spawnPoints.set(entry.id, entry.object);
+      }
+      for (const childId of entity.children) {
+        collectSpawnPoints(childId, enabled);
+      }
+    };
+    for (const rootId of entryScene.rootEntityIds) {
+      collectSpawnPoints(rootId, true);
     }
     attachMToonOutlines(root);
     return {
@@ -487,7 +514,7 @@ export class XriftThreeLoader {
             : await new TextureLoader(this.manager).loadAsync(url);
     texture.flipY = asset.flipY;
     if (asset.kind === "texture") {
-      if (asset.colorSpace === "srgb") texture.colorSpace = SRGBColorSpace;
+      if (asset.colorSpace !== "linear") texture.colorSpace = SRGBColorSpace;
       texture.wrapS = runtimeTextureWrapping(asset.sampler.wrapS);
       texture.wrapT = runtimeTextureWrapping(asset.sampler.wrapT);
     } else {
@@ -581,13 +608,15 @@ export class XriftThreeLoader {
             : !transparent;
       const commonParameters = {
         color: new Color(red, green, blue),
-        opacity: alphaMode === "OPAQUE" && blendMode === "normal" ? 1 : alpha,
+        opacity: alphaMode === "OPAQUE" ? 1 : alpha,
         transparent,
         depthWrite,
         blending,
         alphaTest:
-          alphaMode === "MASK" && typeof properties.alphaCutoff === "number"
-            ? properties.alphaCutoff
+          alphaMode === "MASK"
+            ? typeof properties.alphaCutoff === "number"
+              ? properties.alphaCutoff
+              : 0.5
             : 0,
         alphaToCoverage: properties.alphaToCoverage === true,
         ...(properties.doubleSided === true ? { side: DoubleSide } : {}),
@@ -595,7 +624,7 @@ export class XriftThreeLoader {
       const material = asRecord(properties.extensions)?.KHR_materials_unlit !== undefined
         ? new MeshBasicMaterial(commonParameters)
         : new MeshStandardMaterial({ ...commonParameters,
-          metalness: typeof pbr?.metallicFactor === "number" ? pbr.metallicFactor : 0,
+          metalness: typeof pbr?.metallicFactor === "number" ? pbr.metallicFactor : 1,
           roughness: typeof pbr?.roughnessFactor === "number" ? pbr.roughnessFactor : 1 });
       const baseColorTexture = asRecord(pbr?.baseColorTexture);
       const resolveTexture = (
@@ -668,6 +697,12 @@ export class XriftThreeLoader {
       if (emissive) {
         const [red = 0, green = 0, blue = 0] = emissive;
         material.emissive = new Color(red, green, blue);
+      }
+      const emissiveStrength = asRecord(
+        asRecord(properties.extensions)?.KHR_materials_emissive_strength,
+      )?.emissiveStrength;
+      if (typeof emissiveStrength === "number" && Number.isFinite(emissiveStrength)) {
+        material.emissiveIntensity = emissiveStrength;
       }
       material.name = asset.name;
       materials.set(asset.id, material);
@@ -1273,6 +1308,13 @@ function runtimeAuthoredSurfaceMaterial(
   if (asset?.kind !== "material" || typeof asset.properties.color !== "string" || !(source instanceof MeshBasicMaterial || source instanceof MeshStandardMaterial)) return source;
   const material = source.clone();
   material.color.set(asset.properties.color);
+  if (material instanceof MeshStandardMaterial) {
+    const emissive = asNumberArray(asset.properties.emissiveFactor, 3);
+    if (emissive) {
+      const [red = 0, green = 0, blue = 0] = emissive;
+      material.emissive.setRGB(red, green, blue, SRGBColorSpace);
+    }
+  }
   material.onBeforeCompile = source.onBeforeCompile;
   material.customProgramCacheKey = source.customProgramCacheKey;
   return material;
@@ -1283,6 +1325,7 @@ function configureMaterialTexture(
   textureInfo: Record<string, unknown>,
 ): Texture {
   const texture = source.clone();
+  texture.mapping = UVMapping;
   const texCoord = textureInfo.texCoord;
   if (typeof texCoord === "number" && Number.isInteger(texCoord) && texCoord >= 0) {
     texture.channel = texCoord;
@@ -1463,8 +1506,10 @@ function applyModelMaterials(
           const source = textures.get(binding.textureAssetId);
           if (!source) continue;
           const texture = source.clone();
+          texture.mapping = UVMapping;
           // Brush GLSL performs its own color conversion, as in the editor.
           texture.colorSpace = NoColorSpace;
+          texture.needsUpdate = true;
           shaderTextures[uniformName] = texture;
         }
         const properties = materialAsset.properties;
@@ -1612,7 +1657,11 @@ function applyModelPose(
       if (nodeTransform.visible === false) object.visible = false;
     }
     const rotation = component.modelPose?.bones[object.name];
-    if (rotation) {
+    if (
+      rotation &&
+      (object as Object3D & { isBone?: boolean }).isBone === true &&
+      rotation.every((value) => Number.isFinite(value))
+    ) {
       object.rotation.x += rotation[0];
       object.rotation.y += rotation[1];
       object.rotation.z += rotation[2];
@@ -1621,8 +1670,11 @@ function applyModelPose(
       return;
     }
     for (const [name, weight] of Object.entries(component.modelPose?.morphTargets ?? {})) {
+      if (typeof weight !== "number" || !Number.isFinite(weight)) continue;
       const index = object.morphTargetDictionary[name];
-      if (index !== undefined) object.morphTargetInfluences[index] = weight;
+      if (index !== undefined) {
+        object.morphTargetInfluences[index] = Math.max(0, Math.min(1, weight));
+      }
     }
   });
   root.updateMatrixWorld(true);
@@ -1703,7 +1755,7 @@ function createLight(
   } else if (component.lightType === "hemisphere") {
     light = new HemisphereLight(
       component.color,
-      component.groundColor ?? "#20242d",
+      component.groundColor ?? "#334155",
       component.intensity,
     );
   } else if (component.lightType === "point") {
@@ -1721,7 +1773,7 @@ function createLight(
       component.intensity,
       component.distance ?? 0,
       component.angle ?? Math.PI / 3,
-      component.penumbra ?? 0,
+      component.penumbra ?? 0.5,
       component.decay ?? 2,
     );
     spot.castShadow = component.castShadow;
@@ -1766,6 +1818,7 @@ function createLight(
     light.target.position.fromArray(component.targetPosition ?? [0, 0, -1]);
     light.add(light.target);
   }
+  light.visible = component.enabled;
   light.userData.xriftStudioComponentId = component.id;
   return light;
 }

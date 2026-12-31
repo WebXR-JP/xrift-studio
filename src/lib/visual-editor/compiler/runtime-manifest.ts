@@ -132,11 +132,9 @@ function compileRuntimeScene(
           ),
         ]),
     ),
-    settings: scene.settings
-      ? (JSON.parse(
-          JSON.stringify(resolveSceneSettings(scene.settings)),
-        ) as Record<string, unknown>)
-      : undefined,
+    settings: JSON.parse(
+      JSON.stringify(resolveSceneSettings(scene.settings)),
+    ) as Record<string, unknown>,
   };
 }
 

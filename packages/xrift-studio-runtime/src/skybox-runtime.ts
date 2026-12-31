@@ -52,6 +52,7 @@ export function fitInfiniteSkyMeshScale(
   camera: Camera,
   parentScale: Vector3,
   desiredWorldRadius = XRIFT_INFINITE_SKY_RADIUS,
+  geometryRadius = 1,
 ): void {
   let worldRadius = desiredWorldRadius;
   if (
@@ -67,7 +68,7 @@ export function fitInfiniteSkyMeshScale(
       Math.min(farCeiling, Math.max(nearFloor, camera.far * 0.5)),
     );
   }
-  let divisor = 1;
+  let divisor = geometryRadius > 0 ? geometryRadius : 1;
   if (mesh.parent) {
     mesh.parent.getWorldScale(parentScale);
     const maxAxis = Math.max(
@@ -76,7 +77,7 @@ export function fitInfiniteSkyMeshScale(
       Math.abs(parentScale.z),
     );
     if (Number.isFinite(maxAxis) && maxAxis > 0.0001) {
-      divisor = maxAxis;
+      divisor *= maxAxis;
     }
   }
   mesh.scale.setScalar(worldRadius / divisor);

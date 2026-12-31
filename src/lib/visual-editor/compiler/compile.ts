@@ -2519,21 +2519,24 @@ function renderSceneEnvironment(
   const src = useCompiledAssetUrl(assetPath);
   const texture = useLoader(${loaderName}, src);
   const configuredTexture = useMemo(() => {
-    ${hdrSkybox ? "" : exrSkybox ? "" : "texture.colorSpace = SRGBColorSpace;"}
-    texture.flipY = flipY;
-    texture.mapping = EquirectangularReflectionMapping;
-    texture.needsUpdate = true;
-    return texture;
+    const next = texture.clone();
+    ${hdrSkybox ? "" : exrSkybox ? "" : "next.colorSpace = SRGBColorSpace;"}
+    next.flipY = flipY;
+    next.mapping = EquirectangularReflectionMapping;
+    next.needsUpdate = true;
+    return next;
   }, [flipY, texture]);
+  useEffect(() => () => configuredTexture.dispose(), [configuredTexture]);
   return <XRiftStudioProjectedSkybox texture={configuredTexture} />;
 };`
           : `const XRiftStudioImageSkybox: FC<{ assetPath: string; rotation: number; flipY: boolean; exposure: number }> = ({ assetPath, rotation, flipY, exposure }) => {
   const scene = useThree((state) => state.scene);
   const src = useCompiledAssetUrl(assetPath);
-  const texture = useLoader(${loaderName}, src);
+  const sourceTexture = useLoader(${loaderName}, src);
   useEffect(() => {
 ${imageBackgroundSnapshot}
 ${imageIblSnapshot}
+    const texture = sourceTexture.clone();
     ${hdrSkybox ? "" : exrSkybox ? "" : "texture.colorSpace = SRGBColorSpace;"}
     texture.flipY = flipY;
     texture.mapping = EquirectangularReflectionMapping;
@@ -2543,8 +2546,9 @@ ${imageIblApply}
     return () => {
 ${imageBackgroundRestore}
 ${imageIblRestore}
+      texture.dispose();
     };
-  }, [exposure, flipY, rotation, scene, texture]);
+  }, [exposure, flipY, rotation, scene, sourceTexture]);
   return null;
 };`,
       );
@@ -2592,26 +2596,46 @@ ${imageIblRestore}
     content.push("<XRiftStudioClearEnvironment />");
   }
 
-  if (settings.fog.enabled) {
-    context.reactValueImports.add("useEffect");
-    context.fiberImports.add("useThree");
-    context.threeValueImports.add("Fog");
-    context.supportDeclarations.set(
-      "scene-environment:fog",
-      `const XRiftStudioSceneFog: FC = () => {
+  context.reactValueImports.add("useEffect");
+  context.fiberImports.add("useThree");
+  if (settings.fog.enabled) context.threeValueImports.add("Fog");
+  context.supportDeclarations.set(
+    "scene-environment:fog",
+    `const XRiftStudioSceneFog: FC = () => {
   const scene = useThree((state) => state.scene);
   useEffect(() => {
     const previousFog = scene.fog;
-    scene.fog = new Fog(${JSON.stringify(settings.fog.color)}, ${formatNumber(settings.fog.near)}, ${formatNumber(settings.fog.far)});
+    scene.fog = ${settings.fog.enabled ? `new Fog(${JSON.stringify(settings.fog.color)}, ${formatNumber(settings.fog.near)}, ${formatNumber(settings.fog.far)})` : "null"};
     return () => {
       scene.fog = previousFog;
     };
   }, [scene]);
   return null;
 };`,
-    );
-    content.unshift("<XRiftStudioSceneFog />");
-  }
+  );
+  // Push after XriftSceneRuntime so unmount restores runtime overrides before
+  // putting the host scene's original fog back.
+  content.push("<XRiftStudioSceneFog />");
+
+  context.threeValueImports.add("PerspectiveCamera");
+  context.supportDeclarations.set(
+    "scene-environment:camera-fov",
+    `const XRiftStudioSceneCamera: FC = () => {
+  const camera = useThree((state) => state.camera);
+  useEffect(() => {
+    if (!(camera instanceof PerspectiveCamera)) return;
+    const previousFov = camera.fov;
+    camera.fov = ${formatNumber(settings.camera.fov)};
+    camera.updateProjectionMatrix();
+    return () => {
+      camera.fov = previousFov;
+      camera.updateProjectionMatrix();
+    };
+  }, [camera]);
+  return null;
+};`,
+  );
+  content.push("<XRiftStudioSceneCamera />");
 
   return content;
 }
@@ -2848,7 +2872,7 @@ function renderEntity(
   for (const wrapper of scriptWrappers.reverse()) {
     children = wrapper.replace(/\/>$/, `>\n${indent(children, 1)}\n</XriftScriptHost>`);
   }
-  for (const wrapper of wrappers) {
+  for (const wrapper of wrappers.slice().reverse()) {
     if (wrapper.childrenRequired && (!holdsContent || !children.trim())) {
       // A Seat or Interactable with nothing inside has nothing a player can
       // point at, in Play and in the published world alike. Leaving it out
@@ -3382,11 +3406,13 @@ function renderMeshMaxDistance(
 const XriftMeshMaxDistance: FC<XriftMeshMaxDistanceProps> = ({ maxDistance, children }) => {
   const ref = useRef<Group>(null);
   const worldPosition = useRef(new Vector3());
+  const cameraWorldPosition = useRef(new Vector3());
   useFrame(({ camera }) => {
     const target = ref.current;
     if (!target) return;
     target.getWorldPosition(worldPosition.current);
-    target.visible = camera.position.distanceTo(worldPosition.current) <= maxDistance;
+    camera.getWorldPosition(cameraWorldPosition.current);
+    target.visible = cameraWorldPosition.current.distanceTo(worldPosition.current) <= maxDistance;
   });
   return <group ref={ref}>{children}</group>;
 };`,
@@ -6130,9 +6156,19 @@ function renderLight(
   context.reactTypeImports.add("FC");
   const urlConstant = registerAssetUrl(texture, runtimeUrl, context);
   const componentName = generatedIdentifier("CompiledSpotLight", light.id);
+  context.reactValueImports.add("useEffect");
+  context.reactValueImports.add("useMemo");
+  context.threeValueImports.add("SRGBColorSpace");
   context.supportDeclarations.set(`spot-map:${componentName}`, `const ${componentName}: FC = () => {
   const spotMapUrl = useCompiledAssetUrl(${urlConstant});
-  const spotMap = ${usesKtx2 ? "useCompiledKtx2" : "useTexture"}(spotMapUrl);
+  const sourceSpotMap = ${usesKtx2 ? "useCompiledKtx2" : "useTexture"}(spotMapUrl);
+  const spotMap = useMemo(() => {
+    const next = sourceSpotMap.clone();
+    next.colorSpace = SRGBColorSpace;
+    next.needsUpdate = true;
+    return next;
+  }, [sourceSpotMap]);
+  useEffect(() => () => spotMap.dispose(), [spotMap]);
   return ${lightJsx};
 };`);
   return `<${componentName} />`;

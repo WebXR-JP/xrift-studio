@@ -41,11 +41,14 @@ import {
   type Mesh,
   type MeshBasicMaterial,
   type Object3D,
-  type PerspectiveCamera,
+  PerspectiveCamera,
+  Quaternion,
   type Scene,
+  ShaderMaterial,
   SRGBColorSpace,
   type Texture,
   TextureLoader,
+  Vector3,
 } from "three";
 // Statically imported, not fetched on demand: a published world is built with
 // no dynamic import, so a graph that swaps to an HDR sky has to find its
@@ -551,11 +554,14 @@ type AuthoredScene = {
    */
   ownedAmbient?: AmbientLight;
   skyVisible?: Map<Object3D, boolean>;
+  skyUniforms?: Map<ShaderMaterial, { exposure?: number; rotation?: number }>;
 };
 
 type SkyboxTextureState = {
   /** Asset the texture belongs to, so a slow load cannot land after a change. */
   assetId: string;
+  /** URL started for this entry; undefined allows retry once assets arrive. */
+  assetUrl: string | undefined;
   texture: Texture | null;
 };
 
@@ -603,15 +609,24 @@ function syncSkyboxImage(
   onLoaded: () => void,
 ): void {
   const wanted = state.skyboxImage;
-  if ((current.current?.assetId ?? null) === wanted) return;
+  const asset = wanted ? assets?.[wanted] : undefined;
+  if (
+    (current.current?.assetId ?? null) === wanted &&
+    (current.current?.assetUrl ?? undefined) === asset?.url
+  ) {
+    return;
+  }
   current.current?.texture?.dispose();
   if (!wanted) {
     current.current = null;
     return;
   }
-  const entry: SkyboxTextureState = { assetId: wanted, texture: null };
+  const entry: SkyboxTextureState = {
+    assetId: wanted,
+    assetUrl: asset?.url,
+    texture: null,
+  };
   current.current = entry;
-  const asset = assets?.[wanted];
   if (!asset) return;
   void loadEquirectangularTexture(asset)
     .then((texture) => {
@@ -759,6 +774,17 @@ function applySky(
       }
       delete authored.skyVisible;
     }
+    if (authored.skyUniforms) {
+      for (const [material, saved] of authored.skyUniforms) {
+        if (saved.exposure !== undefined && material.uniforms.uExposure) {
+          material.uniforms.uExposure.value = saved.exposure;
+        }
+        if (saved.rotation !== undefined && material.uniforms.uRotation) {
+          material.uniforms.uRotation.value = saved.rotation;
+        }
+      }
+      delete authored.skyUniforms;
+    }
     if ("background" in authored) {
       scene.background = authored.background ?? null;
       delete authored.background;
@@ -805,19 +831,49 @@ function applySky(
   // visibility change as well as a `scene.background` one.
   const skyVisible = authored.skyVisible ?? new Map<Object3D, boolean>();
   authored.skyVisible = skyVisible;
+  const skyUniforms =
+    authored.skyUniforms ??
+    new Map<ShaderMaterial, { exposure?: number; rotation?: number }>();
+  authored.skyUniforms = skyUniforms;
   const backgroundOn = state.skybox ?? true;
   scene.traverse((object) => {
     if (!isAuthoredSky(object)) return;
     if (!skyVisible.has(object)) skyVisible.set(object, object.visible);
     // A swapped image replaces a mesh sky too, so the mesh has to step aside.
     object.visible = backgroundOn && !override;
+    const material = (object as Object3D & { material?: unknown }).material;
+    if (!(material instanceof ShaderMaterial)) return;
+    let saved = skyUniforms.get(material);
+    if (!saved) {
+      saved = {
+        ...(typeof material.uniforms.uExposure?.value === "number"
+          ? { exposure: material.uniforms.uExposure.value }
+          : {}),
+        ...(typeof material.uniforms.uRotation?.value === "number"
+          ? { rotation: material.uniforms.uRotation.value }
+          : {}),
+      };
+      skyUniforms.set(material, saved);
+    }
+    if (state.skyboxExposure !== null && material.uniforms.uExposure) {
+      material.uniforms.uExposure.value = state.skyboxExposure;
+    } else if (saved.exposure !== undefined && material.uniforms.uExposure) {
+      material.uniforms.uExposure.value = saved.exposure;
+    }
+    if (state.skyboxRotation !== null && material.uniforms.uRotation) {
+      material.uniforms.uRotation.value = (state.skyboxRotation * Math.PI) / 180;
+    } else if (saved.rotation !== undefined && material.uniforms.uRotation) {
+      material.uniforms.uRotation.value = saved.rotation;
+    }
   });
 
   if (state.skybox === false) {
     scene.background = null;
   } else if (override) {
     scene.background = override;
-  } else if (state.skybox === true) {
+  } else {
+    // Revert to the authored background while a replacement loads or after
+    // skyboxImage is cleared, so a disposed override texture never stays bound.
     scene.background = authored.background ?? null;
   }
 
@@ -826,7 +882,7 @@ function applySky(
     scene.environment = null;
   } else if (override) {
     scene.environment = override;
-  } else if (iblOn === true) {
+  } else {
     scene.environment = authored.environment ?? null;
   }
 
@@ -846,20 +902,19 @@ function applyCamera(
   state: XriftSceneRuntimeState,
   authored: AuthoredScene,
 ): void {
-  const perspective = camera as PerspectiveCamera;
-  if (!Number.isFinite(perspective.fov)) return;
+  if (!(camera instanceof PerspectiveCamera)) return;
   if (state.cameraFov === null) {
     if (authored.cameraFov !== undefined) {
-      perspective.fov = authored.cameraFov;
-      perspective.updateProjectionMatrix();
+      camera.fov = authored.cameraFov;
+      camera.updateProjectionMatrix();
       delete authored.cameraFov;
     }
     return;
   }
-  if (authored.cameraFov === undefined) authored.cameraFov = perspective.fov;
-  if (perspective.fov === state.cameraFov) return;
-  perspective.fov = state.cameraFov;
-  perspective.updateProjectionMatrix();
+  if (authored.cameraFov === undefined) authored.cameraFov = camera.fov;
+  if (camera.fov === state.cameraFov) return;
+  camera.fov = state.cameraFov;
+  camera.updateProjectionMatrix();
 }
 
 function applyEnvironment(
@@ -922,9 +977,17 @@ export function XriftSceneRuntime({
   const fadeRef = useRef<Mesh>(null);
   const authoredExposure = useRef<number | null>(null);
   const appliedRevision = useRef<number | null>(null);
+  const appliedAssets = useRef<Readonly<Record<string, XriftSceneRuntimeAsset>> | undefined>(
+    assets,
+  );
   const skyboxTexture = useRef<SkyboxTextureState | null>(null);
   const authored = useRef<AuthoredScene>({});
   const lastCamera = useRef<Camera | null>(null);
+  const cameraWorldPosition = useMemo(() => new Vector3(), []);
+  const cameraWorldQuaternion = useMemo(() => new Quaternion(), []);
+  const parentWorldQuaternion = useMemo(() => new Quaternion(), []);
+  const localFadePosition = useMemo(() => new Vector3(), []);
+  const forward = useMemo(() => new Vector3(), []);
 
   useEffect(() => {
     if (!enabled) return;
@@ -967,8 +1030,12 @@ export function XriftSceneRuntime({
       gl.toneMappingExposure = state.exposure;
     }
 
-    if (appliedRevision.current !== state.revision) {
+    if (
+      appliedRevision.current !== state.revision ||
+      appliedAssets.current !== assets
+    ) {
       appliedRevision.current = state.revision;
+      appliedAssets.current = assets;
       syncSkyboxImage(state, assets, skyboxTexture, () => {
         // An image that finishes decoding after its write has to be put up on
         // its own: the revision it belonged to is already applied, and waiting
@@ -1003,16 +1070,34 @@ export function XriftSceneRuntime({
       state.fadeColor[2],
       LinearSRGBColorSpace,
     );
-    // Parked just in front of the near plane and scaled to the frustum, so the
-    // cover works at any field of view without a second render pass.
-    const distance = 0.12;
-    mesh.position.copy(camera.position);
-    mesh.quaternion.copy(camera.quaternion);
-    mesh.translateZ(-distance);
-    const perspective = camera as PerspectiveCamera;
-    const height = Number.isFinite(perspective.fov)
-      ? 2 * distance * Math.tan(((perspective.fov ?? 60) * Math.PI) / 360)
-      : distance * 2;
+    // Parked just in front of the near plane in world space and scaled to the
+    // frustum, so the cover works inside nested camera rigs and at any near/fov.
+    const distance =
+      camera instanceof PerspectiveCamera && Number.isFinite(camera.near) && camera.near > 0
+        ? Math.max(camera.near * 1.2, 0.12)
+        : 0.12;
+    const safeDistance =
+      camera instanceof PerspectiveCamera && Number.isFinite(camera.far) && camera.far > 0
+        ? Math.min(distance, camera.far * 0.5)
+        : distance;
+    camera.getWorldPosition(cameraWorldPosition);
+    camera.getWorldQuaternion(cameraWorldQuaternion);
+    forward.set(0, 0, -safeDistance).applyQuaternion(cameraWorldQuaternion);
+    cameraWorldPosition.add(forward);
+    if (mesh.parent) {
+      mesh.parent.updateWorldMatrix(true, false);
+      mesh.parent.worldToLocal(localFadePosition.copy(cameraWorldPosition));
+      mesh.position.copy(localFadePosition);
+      mesh.parent.getWorldQuaternion(parentWorldQuaternion);
+      mesh.quaternion.copy(parentWorldQuaternion.invert().multiply(cameraWorldQuaternion));
+    } else {
+      mesh.position.copy(cameraWorldPosition);
+      mesh.quaternion.copy(cameraWorldQuaternion);
+    }
+    const height =
+      camera instanceof PerspectiveCamera && Number.isFinite(camera.fov)
+        ? 2 * safeDistance * Math.tan((camera.fov * Math.PI) / 360)
+        : safeDistance * 2;
     const aspect = size.height === 0 ? 1 : size.width / size.height;
     mesh.scale.set(height * aspect * 1.2, height * 1.2, 1);
   });

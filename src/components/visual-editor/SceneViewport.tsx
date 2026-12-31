@@ -670,6 +670,7 @@ function RenderDistanceGate({
 }) {
   const ref = useRef<Group | null>(null);
   const worldPosition = useMemo(() => new Vector3(), []);
+  const cameraWorldPosition = useMemo(() => new Vector3(), []);
   useFrame(({ camera }) => {
     const group = ref.current;
     if (!group) return;
@@ -678,7 +679,8 @@ function RenderDistanceGate({
       return;
     }
     group.getWorldPosition(worldPosition);
-    group.visible = camera.position.distanceTo(worldPosition) <= maxDistance;
+    camera.getWorldPosition(cameraWorldPosition);
+    group.visible = cameraWorldPosition.distanceTo(worldPosition) <= maxDistance;
   });
   // three reads renderOrder per object, so it has to reach the children rather
   // than sit on the group: setting it here alone would order the group against
@@ -1057,8 +1059,11 @@ function TerrainMeshVisual({
           map={materialTextures.baseColorMap}
           {...materialSurfaceProps(material?.properties, materialTextures.opacityMap)}
           opacity={opacity}
-          transparent={alphaMode === "BLEND"}
-          depthWrite={alphaMode !== "BLEND"}
+          transparent={alphaProps.transparent}
+          depthWrite={alphaProps.depthWrite}
+          alphaTest={alphaProps.alphaTest}
+          alphaToCoverage={alphaProps.alphaToCoverage}
+          blending={THREE_BLENDING[alphaProps.blending]}
           side={DoubleSide}
         />
       ) : viewportMaterialStyle === "wireframe" ||
@@ -1309,10 +1314,11 @@ export function PrimitiveMeshVisual({
       material?.properties.extensions.KHR_materials_emissive_strength
         ?.emissiveStrength ?? 1,
     opacity,
-    transparent: alphaMode === "BLEND",
-    depthWrite: alphaMode !== "BLEND",
-    alphaTest:
-      alphaMode === "MASK" ? (material?.properties.alphaCutoff ?? 0.5) : 0,
+    transparent: alphaProps.transparent,
+    depthWrite: alphaProps.depthWrite,
+    alphaTest: alphaProps.alphaTest,
+    alphaToCoverage: alphaProps.alphaToCoverage,
+    blending: THREE_BLENDING[alphaProps.blending],
     map: materialTextures.baseColorMap,
     ...materialSurfaceProps(material?.properties, materialTextures.opacityMap),
     metalnessMap: materialTextures.metallicRoughnessMap,
@@ -1395,15 +1401,16 @@ export function PrimitiveMeshVisual({
       ) : materialIsUnlit ? (
         // KHR_materials_unlit replaces the shading model instead of adding to
         // it, so the viewport drops to Basic exactly where the compiler does.
-        // The ref is left off for the same reason the viewport's own unlit
-        // style leaves it off: only the base colour map reaches this branch.
         <meshBasicMaterial
           color={litMaterialProps.color}
           opacity={litMaterialProps.opacity}
           transparent={litMaterialProps.transparent}
           depthWrite={litMaterialProps.depthWrite}
           alphaTest={litMaterialProps.alphaTest}
+          alphaToCoverage={litMaterialProps.alphaToCoverage}
+          blending={litMaterialProps.blending}
           map={litMaterialProps.map}
+          {...materialSurfaceProps(material?.properties, materialTextures.opacityMap)}
           side={litMaterialProps.side}
         />
       ) : materialIsPhysical ? (
