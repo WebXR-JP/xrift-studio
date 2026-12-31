@@ -560,8 +560,8 @@ function sanitizeBindings(value: unknown): ShortcutBinding[] {
   });
 }
 
-function normalizeKey(key: string): string {
-  return key.trim().toLowerCase();
+function normalizeKey(key: string | undefined): string {
+  return typeof key === "string" ? key.trim().toLowerCase() : "";
 }
 
 const KEY_DISPLAY_NAMES: Readonly<Record<string, string>> = {

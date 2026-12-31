@@ -6,7 +6,7 @@ import {
 } from "./shortcuts";
 
 type KeyInit = {
-  key: string;
+  key?: string;
   code?: string;
   primary?: boolean;
   shift?: boolean;
@@ -65,6 +65,7 @@ export function runEditorShortcutFixtureAssertions(): void {
   assertEqual(commandId({ key: "", code: "Digit0", primary: true, shift: true }), "layout.reset", "Ctrl/Cmd+Shift+0 resets the layout on a Japanese keyboard");
   assertEqual(commandId({ key: "Process", code: "KeyD", primary: true }), null, "a key the IME is handling is not a shortcut");
   assertEqual(commandId({ key: "d", code: "KeyD", primary: true, isComposing: true }), null, "composing text is not a shortcut");
+  assertEqual(commandId({ key: undefined, code: undefined }), null, "a synthetic event without key or code is ignored");
   assertEqual(commandId({ key: "Delete", code: "Delete" }), "edit.delete", "named keys still match by name");
 
   const suppress = (init: KeyInit, matched = true) => {
@@ -89,6 +90,7 @@ export function runEditorShortcutFixtureAssertions(): void {
   // Unmodified keys and AltGr (Ctrl+Alt on Windows) are not the browser's.
   assert(!suppress({ key: "w", code: "KeyW" }), "W alone is not a browser shortcut");
   assert(!suppress({ key: "d", code: "KeyD", primary: true, alt: true }, false), "AltGr characters are typed normally");
+  assert(!suppress({ key: undefined, code: undefined, primary: true }, false), "a synthetic event without key or code is not suppressed");
 }
 
 function assert(condition: unknown, message: string): asserts condition {
