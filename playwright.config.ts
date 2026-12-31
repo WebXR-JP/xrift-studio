@@ -48,10 +48,10 @@ export default defineConfig({
     },
   ],
   webServer: {
-    command: `pnpm exec vite --host localhost --port ${port} --mode e2e`,
+    command: `pnpm runtime:shell:prepare && pnpm exec vite --host localhost --port ${port} --mode e2e`,
     url: `${baseURL}/e2e.html?scenario=ready`,
     reuseExistingServer: !isCI,
-    timeout: 120_000,
+    timeout: 600_000,
     stdout: "ignore",
     stderr: "pipe",
   },

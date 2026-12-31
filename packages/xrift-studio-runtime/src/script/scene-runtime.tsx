@@ -42,13 +42,12 @@ import {
   type MeshBasicMaterial,
   type Object3D,
   PerspectiveCamera,
-  Quaternion,
+  DoubleSide,
   type Scene,
   ShaderMaterial,
   SRGBColorSpace,
   type Texture,
   TextureLoader,
-  Vector3,
 } from "three";
 // Statically imported, not fetched on demand: a published world is built with
 // no dynamic import, so a graph that swaps to an HDR sky has to find its
@@ -983,11 +982,6 @@ export function XriftSceneRuntime({
   const skyboxTexture = useRef<SkyboxTextureState | null>(null);
   const authored = useRef<AuthoredScene>({});
   const lastCamera = useRef<Camera | null>(null);
-  const cameraWorldPosition = useMemo(() => new Vector3(), []);
-  const cameraWorldQuaternion = useMemo(() => new Quaternion(), []);
-  const parentWorldQuaternion = useMemo(() => new Quaternion(), []);
-  const localFadePosition = useMemo(() => new Vector3(), []);
-  const forward = useMemo(() => new Vector3(), []);
 
   useEffect(() => {
     if (!enabled) return;
@@ -1014,7 +1008,7 @@ export function XriftSceneRuntime({
     };
   }, [scene]);
 
-  useFrame(({ camera, gl, size }) => {
+  useFrame(({ camera, gl }) => {
     lastCamera.current = camera;
     const state = bridge.read();
 
@@ -1070,43 +1064,20 @@ export function XriftSceneRuntime({
       state.fadeColor[2],
       LinearSRGBColorSpace,
     );
-    // Parked just in front of the near plane in world space and scaled to the
-    // frustum, so the cover works inside nested camera rigs and at any near/fov.
-    const distance =
-      camera instanceof PerspectiveCamera && Number.isFinite(camera.near) && camera.near > 0
-        ? Math.max(camera.near * 1.2, 0.12)
-        : 0.12;
-    const safeDistance =
-      camera instanceof PerspectiveCamera && Number.isFinite(camera.far) && camera.far > 0
-        ? Math.min(distance, camera.far * 0.5)
-        : distance;
-    camera.getWorldPosition(cameraWorldPosition);
-    camera.getWorldQuaternion(cameraWorldQuaternion);
-    forward.set(0, 0, -safeDistance).applyQuaternion(cameraWorldQuaternion);
-    cameraWorldPosition.add(forward);
-    if (mesh.parent) {
-      mesh.parent.updateWorldMatrix(true, false);
-      mesh.parent.worldToLocal(localFadePosition.copy(cameraWorldPosition));
-      mesh.position.copy(localFadePosition);
-      mesh.parent.getWorldQuaternion(parentWorldQuaternion);
-      mesh.quaternion.copy(parentWorldQuaternion.invert().multiply(cameraWorldQuaternion));
-    } else {
-      mesh.position.copy(cameraWorldPosition);
-      mesh.quaternion.copy(cameraWorldQuaternion);
-    }
-    const height =
-      camera instanceof PerspectiveCamera && Number.isFinite(camera.fov)
-        ? 2 * safeDistance * Math.tan((camera.fov * Math.PI) / 360)
-        : safeDistance * 2;
-    const aspect = size.height === 0 ? 1 : size.width / size.height;
-    mesh.scale.set(height * aspect * 1.2, height * 1.2, 1);
   });
 
   if (!enabled) return null;
   return (
     <mesh ref={fadeRef} renderOrder={10000} frustumCulled={false} visible={false}>
-      <planeGeometry args={[1, 1]} />
+      {/* Clip space covers each eye regardless of camera near/far, zoom or
+          a scaled parent. Keep the Basic material's colour-space conversion. */}
+      <planeGeometry args={[2, 2]} />
       <meshBasicMaterial
+        side={DoubleSide}
+        fog={false}
+        onBeforeCompile={(shader) => {
+          shader.vertexShader = "void main() { gl_Position = vec4(position.xy, 0.0, 1.0); }";
+        }}
         transparent
         depthTest={false}
         depthWrite={false}

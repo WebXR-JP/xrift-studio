@@ -9,7 +9,7 @@ export const XRIFT_STUDIO_RUNTIME_SCHEMA_VERSION = "1.0.0" as const;
  * manifest, and the browser upload path refuses an older shell.
  */
 export const XRIFT_RUNTIME_CONTRACT_VERSION =
-  "2026-12-31-skybox-parity-v1" as const;
+  "2026-12-31-skybox-parity-v2" as const;
 
 export type XriftRuntimeDiagnostic = {
   severity: "warning" | "error";
@@ -355,6 +355,8 @@ export type XriftRuntimeScene = {
   entities: Record<string, XriftRuntimeEntity>;
   modelInstancingEntityIds?: string[];
   settings?: Record<string, unknown>;
+  /** Separate from the same material's mesh lighting and wind uniforms. */
+  skyShader?: XriftClassicShader;
 };
 
 export type XriftRuntimeAsset =

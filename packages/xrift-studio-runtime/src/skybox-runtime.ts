@@ -1,8 +1,5 @@
 import {
-  PerspectiveCamera,
   Vector3,
-  type Camera,
-  type Object3D,
   type ShaderMaterial,
 } from "three";
 import type { XriftClassicShader } from "./classic-shader-contract.js";
@@ -18,70 +15,6 @@ export type XriftSkyboxDrivenUniformSettings = {
   rotationDegrees: number;
   exposure: number;
 };
-
-/**
- * Centers an infinite sky mesh on the camera's world position.
- *
- * Copying `camera.position` directly fails whenever the camera sits inside a
- * player rig (local position stays near the origin) or the sky mesh sits under
- * an offset World group: once the camera leaves the BackSide sphere, the sky
- * is culled away.
- */
-export function syncInfiniteSkyMeshPosition(
-  mesh: Object3D,
-  camera: Camera,
-  cameraWorldPosition: Vector3,
-  localPosition: Vector3,
-): void {
-  camera.getWorldPosition(cameraWorldPosition);
-  if (!mesh.parent) {
-    mesh.position.copy(cameraWorldPosition);
-    return;
-  }
-  mesh.parent.updateWorldMatrix(true, false);
-  mesh.parent.worldToLocal(localPosition.copy(cameraWorldPosition));
-  mesh.position.copy(localPosition);
-}
-
-/**
- * Keeps a unit-radius infinite sky sphere inside the camera's frustum range
- * and compensates for non-unit scaling on an enclosing World group.
- */
-export function fitInfiniteSkyMeshScale(
-  mesh: Object3D,
-  camera: Camera,
-  parentScale: Vector3,
-  desiredWorldRadius = XRIFT_INFINITE_SKY_RADIUS,
-  geometryRadius = 1,
-): void {
-  let worldRadius = desiredWorldRadius;
-  if (
-    camera instanceof PerspectiveCamera &&
-    Number.isFinite(camera.far) &&
-    camera.far > 0
-  ) {
-    const nearFloor =
-      Number.isFinite(camera.near) && camera.near > 0 ? camera.near * 2 : 0.2;
-    const farCeiling = camera.far * 0.9;
-    worldRadius = Math.min(
-      desiredWorldRadius,
-      Math.min(farCeiling, Math.max(nearFloor, camera.far * 0.5)),
-    );
-  }
-  let divisor = geometryRadius > 0 ? geometryRadius : 1;
-  if (mesh.parent) {
-    mesh.parent.getWorldScale(parentScale);
-    const maxAxis = Math.max(
-      Math.abs(parentScale.x),
-      Math.abs(parentScale.y),
-      Math.abs(parentScale.z),
-    );
-    if (Number.isFinite(maxAxis) && maxAxis > 0.0001) {
-      divisor *= maxAxis;
-    }
-  }
-  mesh.scale.setScalar(worldRadius / divisor);
-}
 
 /**
  * Applies the shared Scene Settings sky framing uniforms (`uCenter`,

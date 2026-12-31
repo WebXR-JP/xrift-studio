@@ -1,3 +1,4 @@
+import infiniteSkySource from "../../../../packages/xrift-studio-runtime/src/infinite-sky.ts?raw";
 import meshColliderStatusSource from "../../../../packages/xrift-studio-runtime/src/mesh-collider-status.ts?raw";
 import meshColliderGeometrySource from "../../../../packages/xrift-studio-runtime/src/mesh-collider-geometry.ts?raw";
 import meshCollidersSource from "../../../../packages/xrift-studio-runtime/src/mesh-colliders.tsx?raw";
@@ -1829,40 +1830,18 @@ function skyMeshPlacementProps(
       scale={[${skybox.meshScale.map(formatNumber).join(", ")}]}`;
 }
 
-/**
- * Emits the Sky Shader slot: the scene's Custom Shader Material drawn on the
- * sky mesh instead of the gradient. The Material is built by the function the
- * editor's sky uses, and Scene Settings drives the framing uniforms the shader
- * declares.
- */
-const INFINITE_SKY_SCRATCH_DECLS = `  const cameraWorldPosition = useMemo(() => new Vector3(), []);
-  const localSkyPosition = useMemo(() => new Vector3(), []);
-  const parentSkyScale = useMemo(() => new Vector3(), []);
-`;
+function registerInfiniteSky(context: CompileContext): void {
+  context.supportDeclarations.set(
+    "scene-environment:infinite-sky",
+    infiniteSkySource.replace(/^export function /m, "function "),
+  );
+}
 
-const INFINITE_SKY_FOLLOW_BODY = `    if (meshRef.current) {
-      camera.getWorldPosition(cameraWorldPosition);
-      if (meshRef.current.parent) {
-        meshRef.current.parent.updateWorldMatrix(true, false);
-        meshRef.current.position.copy(meshRef.current.parent.worldToLocal(localSkyPosition.copy(cameraWorldPosition)));
-        meshRef.current.parent.getWorldScale(parentSkyScale);
-      } else {
-        meshRef.current.position.copy(cameraWorldPosition);
-        parentSkyScale.set(1, 1, 1);
-      }
-      let worldRadius = 100;
-      if (camera instanceof PerspectiveCamera && Number.isFinite(camera.far) && camera.far > 0) {
-        const nearFloor = Number.isFinite(camera.near) && camera.near > 0 ? camera.near * 2 : 0.2;
-        worldRadius = Math.min(100, Math.min(camera.far * 0.9, Math.max(nearFloor, camera.far * 0.5)));
-      }
-      const maxAxis = Math.max(Math.abs(parentSkyScale.x), Math.abs(parentSkyScale.y), Math.abs(parentSkyScale.z));
-      const divisor = Number.isFinite(maxAxis) && maxAxis > 0.0001 ? maxAxis : 1;
-      meshRef.current.scale.setScalar(worldRadius / divisor);
-    }`;
+const INFINITE_SKY_FOLLOW_BODY =
+  "    if (meshRef.current) syncInfiniteSky(meshRef.current, camera);";
 
 function registerSkyShaderSupport(
   settings: SceneSettings,
-  skyShaderAssetId: string,
   shader: ClassicR3fMaterialShader,
   context: CompileContext,
 ): void {
@@ -1874,19 +1853,13 @@ function registerSkyShaderSupport(
   // sky mesh is outside the Mesh Renderer path that loads Texture Assets, and
   // the diagnostic tells the author which uniform lost its Texture.
   const published = publishedSkyClassicShader(shader, skybox);
-  // Keep the Sky Shader descriptor for runtime-manifest.json so mesh fallback
-  // logic never replaces sky uniforms (such as uSunColor) with scene lighting.
-  if (!context.publishedClassicShaders.has(skyShaderAssetId)) {
-    context.publishedClassicShaders.set(skyShaderAssetId, published);
-  }
   const animated = resolveClassicShaderTimeUniforms(shader).length > 0;
   const followsCamera = skybox.projection === "infinite";
   if (followsCamera || animated) context.fiberImports.add("useFrame");
   if (followsCamera) {
     context.reactValueImports.add("useRef");
     context.threeTypeImports.add("Mesh");
-    context.threeValueImports.add("PerspectiveCamera");
-    context.threeValueImports.add("Vector3");
+    registerInfiniteSky(context);
   }
   for (const name of [
     "configureClassicShaderSkyMaterial",
@@ -1923,7 +1896,7 @@ ${frameBody.join("\n")}
   context.supportDeclarations.set(
     "scene-environment:sky-shader",
     `const XRiftStudioSkyShader: FC = () => {
-${followsCamera ? `  const meshRef = useRef<Mesh>(null);\n${INFINITE_SKY_SCRATCH_DECLS}` : ""}  const geometry = useMemo(() => {
+${followsCamera ? "  const meshRef = useRef<Mesh>(null);\n" : ""}  const geometry = useMemo(() => {
     ${geometryFactory}
   }, []);
   const material = useMemo(
@@ -1956,7 +1929,7 @@ function registerProjectedSkyboxSupport(
     context.reactValueImports.add("useRef");
     context.fiberImports.add("useFrame");
     context.threeTypeImports.add("Mesh");
-    context.threeValueImports.add("PerspectiveCamera");
+    registerInfiniteSky(context);
   }
   if (skybox.iblEnabled) context.fiberImports.add("useThree");
   ["BackSide", "Color", "Vector3"].forEach((name) =>
@@ -2005,7 +1978,7 @@ function registerProjectedSkyboxSupport(
     "scene-environment:projected-skybox",
     `const XRiftStudioProjectedSkybox: FC<{ texture: Texture | null }> = ({ texture }) => {
 ${skybox.iblEnabled ? "  const scene = useThree((state) => state.scene);" : ""}
-${skybox.projection === "infinite" ? `  const meshRef = useRef<Mesh>(null);\n${INFINITE_SKY_SCRATCH_DECLS}` : ""}  const geometry = useMemo(() => {
+${skybox.projection === "infinite" ? "  const meshRef = useRef<Mesh>(null);\n" : ""}  const geometry = useMemo(() => {
     ${geometryFactory}
   }, []);
   const uniforms = useMemo(() => ({
@@ -2423,7 +2396,7 @@ function renderSceneEnvironment(
         fieldPath: "settings.skybox.materialAssetId",
       });
     }
-    registerSkyShaderSupport(settings, skyShader.asset.id, skyShader.shader, context);
+    registerSkyShaderSupport(settings, skyShader.shader, context);
     content.push("<XRiftStudioSkyShader />");
   }
   // A Sky Shader replaces the visible background but not image-based lighting,

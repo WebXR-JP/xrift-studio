@@ -137,11 +137,10 @@ import {
   configureClassicShaderSkyMaterial,
   createClassicShaderMaterial,
 } from "../classic-shader-runtime.js";
+import { syncInfiniteSky } from "../infinite-sky.js";
 import {
   applySkyShaderDrivenUniforms,
-  fitInfiniteSkyMeshScale,
   isRenderableClassicSkyShader,
-  syncInfiniteSkyMeshPosition,
   XRIFT_INFINITE_SKY_RADIUS,
 } from "../skybox-runtime.js";
 import { updateMToonMaterials } from "../mtoon-runtime.js";
@@ -286,6 +285,10 @@ function XriftRuntimeScene({
   useMemo(() => {
     if (result) prepareRuntimeWrapperVisualRoots(result, scripts);
   }, [result, scripts]);
+  const skyAssets = useMemo(
+    () => result && expectedKind === "world" ? runtimeTriggerSkyAssets(result) : undefined,
+    [expectedKind, result],
+  );
   if (!result) return fallback;
   // An Item is placed in somebody else's world, next to that world's own
   // content. The Scene settings it was authored under stay behind: fog, the
@@ -316,8 +319,9 @@ function XriftRuntimeScene({
       <XriftRuntimeParticleAdapters result={result} />
       <XriftRuntimeAudioAdapters result={result} />
       <XriftRuntimeLightTextImageBridges result={result} />
-      <XriftRuntimeInteractionTriggers result={result} ownsWorldSettings={ownsWorldSettings} />
-      <XriftRuntimeWrappersAndScripts result={result} modules={scripts} ownsWorldSettings={ownsWorldSettings} />
+      {ownsWorldSettings ? <XriftSceneRuntime assets={skyAssets} /> : null}
+      <XriftRuntimeInteractionTriggers result={result} />
+      <XriftRuntimeWrappersAndScripts result={result} modules={scripts} />
       {/* Mount after XriftSceneRuntime so unmount restores runtime overrides
           before restoring the host scene and disposing skyTexture. */}
       {ownsWorldSettings ? <XriftRuntimeSceneEnvironment result={result} /> : null}
@@ -450,9 +454,10 @@ function XriftRuntimeSceneEnvironment({ result }: { result: XriftLoadResult }) {
   const skyShaderAsset = settings.skybox.materialAssetId
     ? result.manifest.assets[settings.skybox.materialAssetId]
     : undefined;
-  const skyShader =
-    skyShaderAsset?.kind === "material" &&
-    isRenderableClassicSkyShader(skyShaderAsset.shader)
+  const sceneShader = result.manifest.scenes[result.manifest.entryScene]?.skyShader;
+  const skyShader = isRenderableClassicSkyShader(sceneShader)
+    ? sceneShader
+    : skyShaderAsset?.kind === "material" && isRenderableClassicSkyShader(skyShaderAsset.shader)
       ? skyShaderAsset.shader
       : null;
   const hasOfficialSkybox = useMemo(() => {
@@ -568,9 +573,6 @@ function XriftRuntimeSceneEnvironment({ result }: { result: XriftLoadResult }) {
     settings.skybox.rotationDegrees,
     settings.skybox.topColor,
   ]);
-  const cameraWorldPosition = useMemo(() => new Vector3(), []);
-  const localSkyPosition = useMemo(() => new Vector3(), []);
-  const parentSkyScale = useMemo(() => new Vector3(), []);
 
   useEffect(() => {
     const previousFog = scene.fog;
@@ -637,23 +639,9 @@ function XriftRuntimeSceneEnvironment({ result }: { result: XriftLoadResult }) {
 
   useLayoutEffect(() => {
     if (!skybox || settings.skybox.projection !== "infinite") return;
-    syncInfiniteSkyMeshPosition(
-      skybox,
-      camera,
-      cameraWorldPosition,
-      localSkyPosition,
-    );
-    fitInfiniteSkyMeshScale(
-      skybox,
-      camera,
-      parentSkyScale,
-      XRIFT_INFINITE_SKY_RADIUS,
-    );
+    syncInfiniteSky(skybox, camera);
   }, [
     camera,
-    cameraWorldPosition,
-    localSkyPosition,
-    parentSkyScale,
     settings.skybox.projection,
     skybox,
   ]);
@@ -661,18 +649,7 @@ function XriftRuntimeSceneEnvironment({ result }: { result: XriftLoadResult }) {
   useFrame(({ clock }) => {
     if (!skybox) return;
     if (settings.skybox.projection === "infinite") {
-      syncInfiniteSkyMeshPosition(
-        skybox,
-        camera,
-        cameraWorldPosition,
-        localSkyPosition,
-      );
-      fitInfiniteSkyMeshScale(
-        skybox,
-        camera,
-        parentSkyScale,
-        XRIFT_INFINITE_SKY_RADIUS,
-      );
+      syncInfiniteSky(skybox, camera);
     }
     if (skybox.material instanceof ShaderMaterial) {
       advanceMaterialTimeUniforms(skybox.material, clock.getElapsedTime());
@@ -972,13 +949,7 @@ function XriftRuntimeOfficialComponentAdapters({
 
   useFrame(() => {
     for (const skybox of targets.skyboxes) {
-      syncInfiniteSkyMeshPosition(
-        skybox,
-        camera,
-        cameraWorldPosition,
-        targetWorldPosition,
-      );
-      fitInfiniteSkyMeshScale(skybox, camera, parentScale, 500, 500);
+      syncInfiniteSky(skybox, camera, 500, 500);
     }
 
     camera.updateWorldMatrix(true, false);
@@ -1375,9 +1346,8 @@ function booleanOr(value: unknown, fallback: boolean): boolean {
  * did nothing was worse than refusing. This is the other half - the graph runs
  * here exactly as it runs in Studio's Play, through the same component.
  *
- * The Scene and player bridges are mounted alongside, once, because a graph's
- * actions reach them by looking on the Three.js scene: without them a graph
- * that fades the screen or teleports the player would find nothing there.
+ * The world owns one Scene bridge, even when no enabled trigger exists.
+ * Player and room state are mounted with the triggers.
  *
  * Each trigger is mounted on its Entity through a portal, so the object it
  * searches from comes from `XriftRuntimeScope` and not from the renderer.
@@ -1394,10 +1364,8 @@ function booleanOr(value: unknown, fallback: boolean): boolean {
  */
 function XriftRuntimeInteractionTriggers({
   result,
-  ownsWorldSettings,
 }: {
   result: XriftLoadResult;
-  ownsWorldSettings: boolean;
 }) {
   const scene = result.manifest.scenes[result.manifest.entryScene];
   const triggers = useMemo(() => {
@@ -1428,11 +1396,9 @@ function XriftRuntimeInteractionTriggers({
       });
     });
   }, [result, scene]);
-  const skyAssets = useMemo(() => runtimeTriggerSkyAssets(result), [result]);
   if (triggers.length === 0) return null;
   return (
     <>
-      {ownsWorldSettings ? <XriftSceneRuntime assets={skyAssets} /> : null}
       <XriftPlayerRuntime />
       <XriftInstanceStateRuntime />
       {triggers}
@@ -1459,11 +1425,9 @@ function XriftRuntimeInteractionTriggers({
 function XriftRuntimeWrappersAndScripts({
   result,
   modules,
-  ownsWorldSettings,
 }: {
   result: XriftLoadResult;
   modules: XriftRuntimeScriptModules | undefined;
-  ownsWorldSettings: boolean;
 }) {
   const scene = result.manifest.scenes[result.manifest.entryScene];
   const plan = useMemo(() => {
@@ -1574,13 +1538,8 @@ function XriftRuntimeWrappersAndScripts({
   }, [plan.scriptCount, result]);
   if (plan.mounted.length === 0) return null;
   if (plan.scriptCount === 0) return <>{plan.mounted}</>;
-  // A Script can switch the Scene's look through the same bridge a graph
-  // uses; the trigger adapter already mounts it when the Scene has one. An
-  // Item mounts none, for the reason its graphs get none.
-  const mountsSceneRuntime = ownsWorldSettings && !mountsInteractionTriggers(result);
   return (
     <XriftScriptRoot assetBaseUrl={result.assetBaseUrl.toString()}>
-      {mountsSceneRuntime ? <XriftSceneRuntime /> : null}
       {plan.mounted}
     </XriftScriptRoot>
   );
@@ -1620,19 +1579,6 @@ function XriftRuntimeEntityWrapper({
 }
 
 /**
- * Whether `XriftRuntimeInteractionTriggers` mounts anything, and with it the
- * Scene runtime. The same filter as that adapter: an enabled trigger on an
- * Entity the loader built.
- */
-function mountsInteractionTriggers(result: XriftLoadResult): boolean {
-  const scene = result.manifest.scenes[result.manifest.entryScene];
-  return Boolean(scene && Object.values(scene.entities).some((entity) =>
-    result.entities.has(entity.id) &&
-    entity.components.some((component) =>
-      component.type === "interaction-trigger" && component.enabled)));
-}
-
-/**
  * The sky images this Scene's graphs can switch to, ready for the Scene bridge.
  *
  * Only what an enabled trigger names in `assetReferences`, which is what the
@@ -1647,6 +1593,7 @@ function runtimeTriggerSkyAssets(
   const scene = result.manifest.scenes[result.manifest.entryScene];
   if (!scene) return assets;
   for (const entity of Object.values(scene.entities)) {
+    if (!isEntityEffectivelyEnabled(entity.id, scene)) continue;
     for (const component of entity.components) {
       if (component.type !== "interaction-trigger" || !component.enabled) continue;
       for (const assetId of component.assetReferences ?? []) {
@@ -1789,7 +1736,6 @@ function XriftRuntimeLightTextImageBridges({ result }: { result: XriftLoadResult
     const lights: Array<{
       light: Light;
       bridge: XriftLightRuntimeBridge;
-      baked: boolean;
       appliedRevision: number;
     }> = [];
     const texts: Array<{
@@ -1813,12 +1759,8 @@ function XriftRuntimeLightTextImageBridges({ result }: { result: XriftLoadResult
       if (object instanceof Light) {
         const component = lightComponents.get(componentId);
         if (!component) return;
-        const baked = Boolean(
-          (component as { bakeMode?: unknown }).bakeMode === "baked" ||
-            (component as { baked?: unknown }).baked === true ||
-            (component as { lightBakeMode?: unknown }).lightBakeMode === "baked",
-        );
-        if (baked) object.visible = false;
+        // This loader does not bind baked lightmaps. Keep direct lighting
+        // until a map containing this specific light is actually applied.
         const bridge = createXriftLightRuntimeBridge({
           componentId,
           lightType: component.lightType,
@@ -1829,7 +1771,7 @@ function XriftRuntimeLightTextImageBridges({ result }: { result: XriftLoadResult
             ? { distance: component.distance ?? 0 }
             : {}),
         });
-        lights.push({ light: object, bridge, baked, appliedRevision: bridge.read().revision });
+        lights.push({ light: object, bridge, appliedRevision: bridge.read().revision });
         return;
       }
       if (object instanceof XriftTextPanelObject) {
@@ -1915,7 +1857,7 @@ function XriftRuntimeLightTextImageBridges({ result }: { result: XriftLoadResult
       const state = entry.bridge.read();
       if (entry.appliedRevision === state.revision) continue;
       entry.appliedRevision = state.revision;
-      applyLightRuntimeState(entry.light, state, entry.baked);
+      applyLightRuntimeState(entry.light, state, false);
       changed = true;
     }
     for (const entry of entries.texts) {
@@ -2454,15 +2396,15 @@ function collectRuntimeDynamicBodyEntries(
       gravityScale: numberOr(rigidBody?.gravityScale ?? legacyDynamicCollider?.gravityScale, 1, -Infinity),
       linearDamping: numberOr(rigidBody?.linearDamping ?? legacyDynamicCollider?.linearDamping, 0, 0),
       angularDamping: numberOr(rigidBody?.angularDamping ?? legacyDynamicCollider?.angularDamping, 0, 0),
-      canSleep: booleanOr(rigidBody?.canSleep, legacyDynamicCollider?.canSleep ?? true),
-      ccd: booleanOr(rigidBody?.ccd, legacyDynamicCollider?.ccd ?? false),
+      canSleep: booleanOr(rigidBody?.canSleep, booleanOr(legacyDynamicCollider?.canSleep, true)),
+      ccd: booleanOr(rigidBody?.ccd, booleanOr(legacyDynamicCollider?.ccd, false)),
       lockTranslations: booleanOr(
         rigidBody?.lockTranslations,
-        legacyDynamicCollider?.lockTranslations ?? false,
+        booleanOr(legacyDynamicCollider?.lockTranslations, false),
       ),
       lockRotations: booleanOr(
         rigidBody?.lockRotations,
-        legacyDynamicCollider?.lockRotations ?? false,
+        booleanOr(legacyDynamicCollider?.lockRotations, false),
       ),
       source,
       visual,

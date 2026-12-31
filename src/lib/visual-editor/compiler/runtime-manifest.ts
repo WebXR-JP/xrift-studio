@@ -112,6 +112,10 @@ function compileRuntimeScene(
   diagnostics: CompilerDiagnostic[],
   compiledAssetIds: ReadonlySet<string>,
 ) {
+  const settings = resolveSceneSettings(scene.settings);
+  const skyId = settings.skybox.materialAssetId;
+  const skyAsset = skyId ? assets.assets[skyId] : undefined;
+  const shader = skyAsset?.kind === "material" ? skyAsset.shader : undefined;
   return {
     id: scene.sceneId,
     name: scene.name,
@@ -132,9 +136,10 @@ function compileRuntimeScene(
           ),
         ]),
     ),
-    settings: JSON.parse(
-      JSON.stringify(resolveSceneSettings(scene.settings)),
-    ) as Record<string, unknown>,
+    settings: JSON.parse(JSON.stringify(settings)) as Record<string, unknown>,
+    ...(settings.skybox.enabled && shader?.kind === "classic-r3f"
+      ? { skyShader: JSON.parse(JSON.stringify(publishedSkyClassicShader(shader, settings.skybox))) }
+      : {}),
   };
 }
 
@@ -644,19 +649,9 @@ function compileRuntimeMaterialShader(
   // The clone keeps the manifest free of any object the authoring document
   // still holds.
   if (shader?.kind !== "classic-r3f") return JSON.parse(JSON.stringify(shader));
-  // The descriptor the generated world emits for the Entity that wears the
-  // Material, or for the Sky Shader slot. One that neither uses follows the
-  // Scene alone.
-  const entrySettings = entryScene
-    ? resolveSceneSettings(entryScene.settings)
-    : undefined;
-  const published =
-    publishedClassicShaders.get(asset.id) ??
-    (entrySettings?.skybox.materialAssetId === asset.id
-      ? publishedSkyClassicShader(shader, entrySettings.skybox)
-      : entryScene
-        ? publishedSceneClassicShader(shader, entryScene)
-        : shader);
+  // The Scene owns its sky descriptor independently of any mesh using this id.
+  const published = publishedClassicShaders.get(asset.id) ??
+    (entryScene ? publishedSceneClassicShader(shader, entryScene) : shader);
   return JSON.parse(JSON.stringify(published));
 }
 
