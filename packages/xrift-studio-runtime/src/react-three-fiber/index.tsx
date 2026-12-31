@@ -1,7 +1,11 @@
 import { XRiftStudioMeshColliders } from "../mesh-colliders.js";
 import { XriftPlacedItemBoundary } from "../placed-item-boundary.js";
 import { installPositionalAudioCleanup } from "../positional-audio-cleanup.js";
-import { createSceneRenderTarget } from "../scene/postprocessing.js";
+import {
+  ScenePostprocessing,
+  type XriftScenePostEffectOrderId,
+  type XriftScenePostprocessingSettings,
+} from "../scene/postprocessing.js";
 import { resolveXriftRuntimePhysicsMode, type XriftRuntimePhysicsSetting } from "../physics-mode.js";
 import { XriftModelInstancing } from "../script/model-instancing.js";
 import {
@@ -91,7 +95,6 @@ import {
   RigidBody,
 } from "@react-three/rapier";
 import {
-  ACESFilmicToneMapping,
   AmbientLight,
   BackSide,
   BoxGeometry,
@@ -109,18 +112,12 @@ import {
   PerspectiveCamera,
   Object3D,
   Quaternion,
-  NoToneMapping,
   SRGBColorSpace,
   ShaderMaterial,
   SphereGeometry,
   Texture,
-  Vector2,
   Vector3,
 } from "three";
-import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
-import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
-import { SSAOPass } from "three/examples/jsm/postprocessing/SSAOPass.js";
-import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
 
 import type {
   XriftRuntimeComponent,
@@ -132,7 +129,20 @@ import {
   XriftThreeLoader,
   type XriftLoadResult,
 } from "../three/index.js";
-import { advanceObjectTimeUniforms } from "../shader-time.js";
+import {
+  advanceMaterialTimeUniforms,
+  advanceObjectTimeUniforms,
+} from "../shader-time.js";
+import {
+  configureClassicShaderSkyMaterial,
+  createClassicShaderMaterial,
+} from "../classic-shader-runtime.js";
+import { syncInfiniteSky } from "../infinite-sky.js";
+import {
+  applySkyShaderDrivenUniforms,
+  isRenderableClassicSkyShader,
+  XRIFT_INFINITE_SKY_RADIUS,
+} from "../skybox-runtime.js";
 import { updateMToonMaterials } from "../mtoon-runtime.js";
 import {
   XriftScriptParticleEmitter,
@@ -226,14 +236,20 @@ function XriftRuntimeScene({
     [assetBaseUrl, renderer],
   );
   const [result, setResult] = useState<XriftLoadResult | null>(null);
+  const onLoadRef = useRef(onLoad);
+  onLoadRef.current = onLoad;
+  const onErrorRef = useRef(onError);
+  onErrorRef.current = onError;
 
   useEffect(() => {
     let active = true;
     let loaded: XriftLoadResult | null = null;
+    setResult(null);
     void loader
       .load(manifest)
       .then((next) => {
         if (next.manifest.projectKind !== expectedKind) {
+          disposeXriftLoadResult(next);
           throw new Error(
             `Runtime project kind is ${next.manifest.projectKind}; expected ${expectedKind}`,
           );
@@ -244,17 +260,19 @@ function XriftRuntimeScene({
         }
         loaded = next;
         setResult(next);
-        onLoad?.(next);
+        onLoadRef.current?.(next);
       })
       .catch((reason: unknown) => {
         if (!active) return;
-        onError?.(reason instanceof Error ? reason : new Error(String(reason)));
+        onErrorRef.current?.(
+          reason instanceof Error ? reason : new Error(String(reason)),
+        );
       });
     return () => {
       active = false;
       if (loaded) disposeXriftLoadResult(loaded);
     };
-  }, [expectedKind, loader, manifest, onError, onLoad]);
+  }, [expectedKind, loader, manifest]);
 
   const physicsMode = resolveXriftRuntimePhysicsMode(physics, expectedKind);
   const physicsEnabled = physicsMode !== "off";
@@ -267,6 +285,10 @@ function XriftRuntimeScene({
   useMemo(() => {
     if (result) prepareRuntimeWrapperVisualRoots(result, scripts);
   }, [result, scripts]);
+  const skyAssets = useMemo(
+    () => result && expectedKind === "world" ? runtimeTriggerSkyAssets(result) : undefined,
+    [expectedKind, result],
+  );
   if (!result) return fallback;
   // An Item is placed in somebody else's world, next to that world's own
   // content. The Scene settings it was authored under stay behind: fog, the
@@ -286,7 +308,6 @@ function XriftRuntimeScene({
     <XriftRuntimeScope root={scopeRoot}>
       <primitive object={result.root} />
       <XriftModelInstancing root={result.root} entityKey="xriftStudioEntityId" entityIds={result.manifest.scenes[result.manifest.entryScene]?.modelInstancingEntityIds ?? EMPTY_INSTANCING_ENTITIES} />
-      {ownsWorldSettings ? <XriftRuntimeSceneEnvironment result={result} /> : null}
       {ownsWorldSettings ? <XriftShadowMapSettings type={runtimeShadowMapType(result.manifest.scenes[result.manifest.entryScene]?.settings)} /> : null}
       <XriftRuntimeOfficialComponentAdapters result={result} />
       <XriftRuntimeMeshVisibility result={result} />
@@ -298,8 +319,12 @@ function XriftRuntimeScene({
       <XriftRuntimeParticleAdapters result={result} />
       <XriftRuntimeAudioAdapters result={result} />
       <XriftRuntimeLightTextImageBridges result={result} />
-      <XriftRuntimeInteractionTriggers result={result} ownsWorldSettings={ownsWorldSettings} />
-      <XriftRuntimeWrappersAndScripts result={result} modules={scripts} ownsWorldSettings={ownsWorldSettings} />
+      {ownsWorldSettings ? <XriftSceneRuntime assets={skyAssets} /> : null}
+      <XriftRuntimeInteractionTriggers result={result} />
+      <XriftRuntimeWrappersAndScripts result={result} modules={scripts} />
+      {/* Mount after XriftSceneRuntime so unmount restores runtime overrides
+          before restoring the host scene and disposing skyTexture. */}
+      {ownsWorldSettings ? <XriftRuntimeSceneEnvironment result={result} /> : null}
     </XriftRuntimeScope>
   );
   // An Item set out twice in one world is this component twice, with the same
@@ -332,11 +357,13 @@ type RuntimeSceneEnvironmentSettings = {
     iblEnabled: boolean;
     projection: "infinite" | "box" | "dome";
     imageAssetId?: string;
+    materialAssetId?: string;
     topColor: string;
     bottomColor: string;
     offset: number;
     exponent: number;
     rotationDegrees: number;
+    flipY: boolean;
     exposure: number;
     meshPosition: [number, number, number];
     meshRotationDegrees: [number, number, number];
@@ -396,16 +423,64 @@ function XriftRuntimeSceneEnvironment({ result }: { result: XriftLoadResult }) {
     () => resolveRuntimeSceneEnvironmentSettings(result.manifest.scenes[result.manifest.entryScene]?.settings),
     [result],
   );
+  const imageAsset = settings.skybox.imageAssetId
+    ? result.manifest.assets[settings.skybox.imageAssetId]
+    : undefined;
   const imageTexture = settings.skybox.imageAssetId
     ? result.textures.get(settings.skybox.imageAssetId) ?? null
     : null;
+  const imageSourceFormat =
+    imageAsset?.kind === "skybox" || imageAsset?.kind === "texture"
+      ? imageAsset.sourceFormat
+      : undefined;
+  const imageAssetFlipY =
+    imageAsset?.kind === "skybox" || imageAsset?.kind === "texture"
+      ? imageAsset.flipY
+      : false;
+  const resolvedFlipY = imageAssetFlipY !== settings.skybox.flipY;
+  // Clone before applying skybox colorSpace/flipY/mapping so a texture shared
+  // with a mesh keeps its own import settings.
+  const skyTexture = useMemo(() => {
+    if (!imageTexture) return null;
+    const cloned = imageTexture.clone();
+    if (imageSourceFormat !== "hdr" && imageSourceFormat !== "exr") {
+      cloned.colorSpace = SRGBColorSpace;
+    }
+    cloned.flipY = resolvedFlipY;
+    cloned.mapping = EquirectangularReflectionMapping;
+    cloned.needsUpdate = true;
+    return cloned;
+  }, [imageSourceFormat, imageTexture, resolvedFlipY]);
+  const skyShaderAsset = settings.skybox.materialAssetId
+    ? result.manifest.assets[settings.skybox.materialAssetId]
+    : undefined;
+  const sceneShader = result.manifest.scenes[result.manifest.entryScene]?.skyShader;
+  const skyShader = isRenderableClassicSkyShader(sceneShader)
+    ? sceneShader
+    : skyShaderAsset?.kind === "material" && isRenderableClassicSkyShader(skyShaderAsset.shader)
+      ? skyShaderAsset.shader
+      : null;
   const hasOfficialSkybox = useMemo(() => {
     let found = false;
     result.root.traverse((object) => {
-      if (object.userData.xriftRuntimeSkybox === true) found = true;
+      if (found || object.userData.xriftRuntimeSkybox !== true) return;
+      let current: Object3D | null = object;
+      let visible = true;
+      while (current) {
+        if (!current.visible) {
+          visible = false;
+          break;
+        }
+        current = current.parent;
+      }
+      if (visible) found = true;
     });
     return found;
   }, [result]);
+  // Match SceneViewport and compile.ts: a Sky Shader owns the visible sky
+  // while the image path still drives IBL when enabled.
+  const shaderDrawsSky =
+    !hasOfficialSkybox && settings.skybox.enabled && skyShader !== null;
   const ambient = useMemo(() => {
     if (!settings.ambient.enabled) return null;
     const light = new AmbientLight(settings.ambient.color, settings.ambient.intensity);
@@ -415,7 +490,36 @@ function XriftRuntimeSceneEnvironment({ result }: { result: XriftLoadResult }) {
   const skybox = useMemo(() => {
     if (hasOfficialSkybox) return null;
     if (!settings.skybox.enabled) return null;
+    if (shaderDrawsSky && skyShader) {
+      const geometry = createRuntimeSkyGeometry(settings.skybox.projection);
+      const material = configureClassicShaderSkyMaterial(
+        createClassicShaderMaterial(skyShader),
+      );
+      applySkyShaderDrivenUniforms(material, settings.skybox);
+      const mesh = new Mesh(geometry, material);
+      mesh.name = "xrift-scene-skybox";
+      mesh.frustumCulled = false;
+      mesh.renderOrder = -1;
+      mesh.userData[XRIFT_SCENE_SKYBOX_USER_DATA_KEY] = true;
+      if (settings.skybox.projection === "infinite") {
+        mesh.scale.setScalar(XRIFT_INFINITE_SKY_RADIUS);
+      } else {
+        mesh.position.fromArray(settings.skybox.meshPosition);
+        mesh.rotation.set(
+          (settings.skybox.meshRotationDegrees[0] * Math.PI) / 180,
+          (settings.skybox.meshRotationDegrees[1] * Math.PI) / 180,
+          (settings.skybox.meshRotationDegrees[2] * Math.PI) / 180,
+        );
+        mesh.scale.fromArray(settings.skybox.meshScale);
+      }
+      return mesh;
+    }
+    if (settings.skybox.projection === "infinite" && skyTexture) return null;
     const geometry = createRuntimeSkyGeometry(settings.skybox.projection);
+    const center =
+      settings.skybox.projection === "infinite"
+        ? ([0, 0, 0] as const)
+        : settings.skybox.center;
     const material = new ShaderMaterial({
       side: BackSide,
       depthTest: false,
@@ -423,15 +527,15 @@ function XriftRuntimeSceneEnvironment({ result }: { result: XriftLoadResult }) {
       vertexShader: RUNTIME_SKYBOX_VERTEX_SHADER,
       fragmentShader: RUNTIME_SKYBOX_FRAGMENT_SHADER,
       uniforms: {
-        uTexture: { value: imageTexture },
-        uHasTexture: { value: Boolean(imageTexture) },
+        uTexture: { value: skyTexture },
+        uHasTexture: { value: Boolean(skyTexture) },
         uTopColor: { value: new Color(settings.skybox.topColor) },
         uBottomColor: { value: new Color(settings.skybox.bottomColor) },
         uOffset: { value: settings.skybox.offset },
         uExponent: { value: settings.skybox.exponent },
         uExposure: { value: settings.skybox.exposure },
         uRotation: { value: (settings.skybox.rotationDegrees * Math.PI) / 180 },
-        uCenter: { value: new Vector3(...settings.skybox.center) },
+        uCenter: { value: new Vector3(center[0], center[1], center[2]) },
       },
     });
     const mesh = new Mesh(geometry, material);
@@ -440,7 +544,7 @@ function XriftRuntimeSceneEnvironment({ result }: { result: XriftLoadResult }) {
     mesh.renderOrder = -1;
     mesh.userData[XRIFT_SCENE_SKYBOX_USER_DATA_KEY] = true;
     if (settings.skybox.projection === "infinite") {
-      mesh.scale.setScalar(100);
+      mesh.scale.setScalar(XRIFT_INFINITE_SKY_RADIUS);
     } else {
       mesh.position.fromArray(settings.skybox.meshPosition);
       mesh.rotation.set(
@@ -453,13 +557,14 @@ function XriftRuntimeSceneEnvironment({ result }: { result: XriftLoadResult }) {
     return mesh;
   }, [
     hasOfficialSkybox,
-    imageTexture,
+    shaderDrawsSky,
+    skyShader,
+    skyTexture,
     settings.skybox.bottomColor,
     settings.skybox.center,
     settings.skybox.enabled,
     settings.skybox.exponent,
     settings.skybox.exposure,
-    settings.skybox.iblEnabled,
     settings.skybox.meshPosition,
     settings.skybox.meshRotationDegrees,
     settings.skybox.meshScale,
@@ -471,6 +576,9 @@ function XriftRuntimeSceneEnvironment({ result }: { result: XriftLoadResult }) {
 
   useEffect(() => {
     const previousFog = scene.fog;
+    const previousBackground = scene.background;
+    const previousBackgroundIntensity = scene.backgroundIntensity;
+    const previousBackgroundRotation = scene.backgroundRotation.clone();
     const previousEnvironment = scene.environment;
     const previousEnvironmentIntensity = scene.environmentIntensity;
     const previousEnvironmentRotation = scene.environmentRotation.clone();
@@ -480,6 +588,7 @@ function XriftRuntimeSceneEnvironment({ result }: { result: XriftLoadResult }) {
       far: typedCamera.far,
       fov: typedCamera.fov,
     };
+    const rotationRadians = (settings.skybox.rotationDegrees * Math.PI) / 180;
     if (settings.fog.enabled) {
       scene.fog = new Fog(settings.fog.color, settings.fog.near, settings.fog.far);
     } else {
@@ -491,20 +600,31 @@ function XriftRuntimeSceneEnvironment({ result }: { result: XriftLoadResult }) {
       typedCamera.fov = settings.camera.fov;
       typedCamera.updateProjectionMatrix();
     }
-    if (imageTexture && settings.skybox.iblEnabled) {
-      imageTexture.mapping = EquirectangularReflectionMapping;
-      scene.environment = imageTexture;
+    if (
+      !hasOfficialSkybox &&
+      settings.skybox.enabled &&
+      !shaderDrawsSky &&
+      settings.skybox.projection === "infinite" &&
+      skyTexture
+    ) {
+      scene.background = skyTexture;
+      scene.backgroundIntensity = settings.skybox.exposure;
+      scene.backgroundRotation.set(0, rotationRadians, 0);
+    }
+    if (skyTexture && settings.skybox.iblEnabled) {
+      scene.environment = skyTexture;
       scene.environmentIntensity = settings.skybox.exposure;
-      scene.environmentRotation.set(
-        0,
-        (settings.skybox.rotationDegrees * Math.PI) / 180,
-        0,
-      );
-    } else if (settings.skybox.iblEnabled) {
+      scene.environmentRotation.set(0, rotationRadians, 0);
+    } else {
+      // Clear any host-provided default environment when Studio authored IBL
+      // off or without a sky texture, matching Edit and Play.
       scene.environment = null;
     }
     return () => {
       scene.fog = previousFog;
+      scene.background = previousBackground;
+      scene.backgroundIntensity = previousBackgroundIntensity;
+      scene.backgroundRotation.copy(previousBackgroundRotation);
       scene.environment = previousEnvironment;
       scene.environmentIntensity = previousEnvironmentIntensity;
       scene.environmentRotation.copy(previousEnvironmentRotation);
@@ -515,13 +635,30 @@ function XriftRuntimeSceneEnvironment({ result }: { result: XriftLoadResult }) {
         typedCamera.updateProjectionMatrix();
       }
     };
-  }, [camera, imageTexture, scene, settings]);
+  }, [camera, hasOfficialSkybox, scene, settings, shaderDrawsSky, skyTexture]);
 
-  useFrame(() => {
-    if (skybox && settings.skybox.projection === "infinite") {
-      skybox.position.copy(camera.position);
+  useLayoutEffect(() => {
+    if (!skybox || settings.skybox.projection !== "infinite") return;
+    syncInfiniteSky(skybox, camera);
+  }, [
+    camera,
+    settings.skybox.projection,
+    skybox,
+  ]);
+
+  useFrame(({ clock }) => {
+    if (!skybox) return;
+    if (settings.skybox.projection === "infinite") {
+      syncInfiniteSky(skybox, camera);
+    }
+    if (skybox.material instanceof ShaderMaterial) {
+      advanceMaterialTimeUniforms(skybox.material, clock.getElapsedTime());
     }
   });
+
+  // Declared after the scene effect so cleanup restores scene.background and
+  // scene.environment before disposing the cloned texture.
+  useEffect(() => () => skyTexture?.dispose(), [skyTexture]);
 
   useEffect(
     () => () => {
@@ -551,24 +688,34 @@ function resolveRuntimeSceneEnvironmentSettings(
     typeof skybox.imageAssetId === "string" && skybox.imageAssetId.trim()
       ? skybox.imageAssetId
       : undefined;
+  const materialAssetId =
+    typeof skybox.materialAssetId === "string" && skybox.materialAssetId.trim()
+      ? skybox.materialAssetId
+      : undefined;
   const near = numberOr(camera.near, 0.1, 0.0001);
   const far = Math.max(numberOr(camera.far, 2000, 0.0001), near + 0.0001);
   const fogNear = numberOr(fog.near, 120, 0);
   const fogFar = Math.max(numberOr(fog.far, 600, 0), fogNear + 0.001);
+  const resolvedSkyboxEnabled = skybox.enabled === true;
   return {
     skybox: {
-      enabled: skybox.enabled !== false,
-      iblEnabled: skybox.iblEnabled === true,
+      enabled: resolvedSkyboxEnabled,
+      iblEnabled:
+        typeof skybox.iblEnabled === "boolean"
+          ? skybox.iblEnabled
+          : Boolean(imageAssetId && resolvedSkyboxEnabled),
       projection:
         skybox.projection === "box" || skybox.projection === "dome"
           ? skybox.projection
           : "infinite",
       ...(imageAssetId ? { imageAssetId } : {}),
+      ...(materialAssetId ? { materialAssetId } : {}),
       topColor: colorOr(skybox.topColor, "#87ceeb"),
       bottomColor: colorOr(skybox.bottomColor, "#ffffff"),
-      offset: numberOr(skybox.offset, 0, -1),
+      offset: numberOr(skybox.offset, 0, -Infinity),
       exponent: numberOr(skybox.exponent, 1, 0.01),
-      rotationDegrees: numberOr(skybox.rotationDegrees, 0, -360),
+      rotationDegrees: numberOr(skybox.rotationDegrees, 0, -Infinity),
+      flipY: skybox.flipY === true,
       exposure: numberOr(skybox.exposure, 1, 0),
       meshPosition: vec3Or(skybox.meshPosition, [0, 0, 0]),
       meshRotationDegrees: vec3Or(skybox.meshRotationDegrees, [0, 0, 0]),
@@ -673,6 +820,31 @@ function resolveRuntimeGrabSources(result: XriftLoadResult): XriftGrabSources {
   );
 }
 
+function isEntityEffectivelyEnabled(
+  entityId: string,
+  scene: NonNullable<XriftRuntimeManifest["scenes"][string]>,
+): boolean {
+  const visited = new Set<string>();
+  let currentId: string | null = entityId;
+  while (currentId) {
+    if (visited.has(currentId)) return false;
+    visited.add(currentId);
+    const entity: XriftRuntimeEntity | undefined = scene.entities[currentId];
+    if (!entity || !entity.enabled) return false;
+    currentId = entity.parentId;
+  }
+  return true;
+}
+
+function isObjectEffectivelyVisible(object: Object3D): boolean {
+  let current: Object3D | null = object;
+  while (current) {
+    if (!current.visible) return false;
+    current = current.parent;
+  }
+  return true;
+}
+
 function collectRuntimeOfficialComponentTargets(
   result: XriftLoadResult,
 ): RuntimeOfficialComponentTargets {
@@ -683,6 +855,7 @@ function collectRuntimeOfficialComponentTargets(
     leaves: collectRuntimeOfficialLeafTargets(result),
   };
   result.root.traverse((object) => {
+    if (!isObjectEffectivelyVisible(object)) return;
     if (object.userData.xriftRuntimeSkybox === true) targets.skyboxes.push(object);
     if (object.userData.xriftRuntimeBillboardY === true) targets.billboards.push(object);
     if (object.userData.xriftMirrorProps) targets.mirrors.push(object);
@@ -696,6 +869,7 @@ function collectRuntimeOfficialLeafTargets(
   const scene = result.manifest.scenes[result.manifest.entryScene];
   if (!scene) return [];
   return Object.values(scene.entities).flatMap((entity) => {
+    if (!isEntityEffectivelyEnabled(entity.id, scene)) return [];
     const target = result.entities.get(entity.id);
     if (!target) return [];
     const components = entity.components.filter(
@@ -775,14 +949,10 @@ function XriftRuntimeOfficialComponentAdapters({
 
   useFrame(() => {
     for (const skybox of targets.skyboxes) {
-      if (!skybox.parent) {
-        skybox.position.copy(camera.position);
-        continue;
-      }
-      skybox.parent.worldToLocal(targetWorldPosition.copy(camera.position));
-      skybox.position.copy(targetWorldPosition);
+      syncInfiniteSky(skybox, camera, 500, 500);
     }
 
+    camera.updateWorldMatrix(true, false);
     cameraWorldPosition.setFromMatrixPosition(camera.matrixWorld);
     for (const billboard of targets.billboards) {
       billboard.getWorldPosition(targetWorldPosition);
@@ -803,6 +973,7 @@ function XriftRuntimeOfficialComponentAdapters({
         referencePosition.z - targetWorldPosition.z,
       );
       if (billboard.parent) {
+        billboard.parent.updateWorldMatrix(true, false);
         billboard.parent.matrixWorld.decompose(
           parentPosition,
           parentQuaternion,
@@ -877,14 +1048,20 @@ function XriftRuntimeOfficialWrappers({
     Object.fromEntries(
       components
         .filter((component) => component.schemaId === "xrift.grabbable")
-        .map((component) => [component.id, parseRuntimeGrabbableTransform(component.properties.transform)]),
+        .map((component) => [
+          stringOr(component.properties.id, component.id),
+          parseRuntimeGrabbableTransform(component.properties.transform),
+        ]),
     ),
   );
   const [textValues, setTextValues] = useState<Record<string, string>>(() =>
     Object.fromEntries(
       components
         .filter((component) => component.schemaId === "xrift.text-input")
-        .map((component) => [component.id, stringOr(component.properties.value, "")]),
+        .map((component) => [
+          stringOr(component.properties.id, component.id),
+          stringOr(component.properties.value, ""),
+        ]),
     ),
   );
 
@@ -928,7 +1105,14 @@ function XriftRuntimeOfficialWrappers({
           <Grabbable
             {...props}
             onMove={(next) =>
-              setGrabbableTransforms((current) => ({ ...current, [id]: next }))
+              setGrabbableTransforms((current) => ({
+                ...current,
+                [id]: {
+                  ...(current[id] ??
+                    parseRuntimeGrabbableTransform(properties.transform)),
+                  ...next,
+                },
+              }))
             }
             // Only what a graph asked for. `onUseStart` / `onUseEnd` in
             // particular are a statement to the platform - it offers「使う」on
@@ -1162,9 +1346,8 @@ function booleanOr(value: unknown, fallback: boolean): boolean {
  * did nothing was worse than refusing. This is the other half - the graph runs
  * here exactly as it runs in Studio's Play, through the same component.
  *
- * The Scene and player bridges are mounted alongside, once, because a graph's
- * actions reach them by looking on the Three.js scene: without them a graph
- * that fades the screen or teleports the player would find nothing there.
+ * The world owns one Scene bridge, even when no enabled trigger exists.
+ * Player and room state are mounted with the triggers.
  *
  * Each trigger is mounted on its Entity through a portal, so the object it
  * searches from comes from `XriftRuntimeScope` and not from the renderer.
@@ -1181,16 +1364,15 @@ function booleanOr(value: unknown, fallback: boolean): boolean {
  */
 function XriftRuntimeInteractionTriggers({
   result,
-  ownsWorldSettings,
 }: {
   result: XriftLoadResult;
-  ownsWorldSettings: boolean;
 }) {
   const scene = result.manifest.scenes[result.manifest.entryScene];
   const triggers = useMemo(() => {
     if (!scene) return [];
     const grabSources = resolveRuntimeGrabSources(result);
     return Object.values(scene.entities).flatMap((entity) => {
+      if (!isEntityEffectivelyEnabled(entity.id, scene)) return [];
       const target = result.entities.get(entity.id);
       if (!target) return [];
       const grabEntityId = grabSources.sourceByEntity.get(entity.id);
@@ -1214,11 +1396,9 @@ function XriftRuntimeInteractionTriggers({
       });
     });
   }, [result, scene]);
-  const skyAssets = useMemo(() => runtimeTriggerSkyAssets(result), [result]);
   if (triggers.length === 0) return null;
   return (
     <>
-      {ownsWorldSettings ? <XriftSceneRuntime assets={skyAssets} /> : null}
       <XriftPlayerRuntime />
       <XriftInstanceStateRuntime />
       {triggers}
@@ -1245,11 +1425,9 @@ function XriftRuntimeInteractionTriggers({
 function XriftRuntimeWrappersAndScripts({
   result,
   modules,
-  ownsWorldSettings,
 }: {
   result: XriftLoadResult;
   modules: XriftRuntimeScriptModules | undefined;
-  ownsWorldSettings: boolean;
 }) {
   const scene = result.manifest.scenes[result.manifest.entryScene];
   const plan = useMemo(() => {
@@ -1360,13 +1538,8 @@ function XriftRuntimeWrappersAndScripts({
   }, [plan.scriptCount, result]);
   if (plan.mounted.length === 0) return null;
   if (plan.scriptCount === 0) return <>{plan.mounted}</>;
-  // A Script can switch the Scene's look through the same bridge a graph
-  // uses; the trigger adapter already mounts it when the Scene has one. An
-  // Item mounts none, for the reason its graphs get none.
-  const mountsSceneRuntime = ownsWorldSettings && !mountsInteractionTriggers(result);
   return (
     <XriftScriptRoot assetBaseUrl={result.assetBaseUrl.toString()}>
-      {mountsSceneRuntime ? <XriftSceneRuntime /> : null}
       {plan.mounted}
     </XriftScriptRoot>
   );
@@ -1406,19 +1579,6 @@ function XriftRuntimeEntityWrapper({
 }
 
 /**
- * Whether `XriftRuntimeInteractionTriggers` mounts anything, and with it the
- * Scene runtime. The same filter as that adapter: an enabled trigger on an
- * Entity the loader built.
- */
-function mountsInteractionTriggers(result: XriftLoadResult): boolean {
-  const scene = result.manifest.scenes[result.manifest.entryScene];
-  return Boolean(scene && Object.values(scene.entities).some((entity) =>
-    result.entities.has(entity.id) &&
-    entity.components.some((component) =>
-      component.type === "interaction-trigger" && component.enabled)));
-}
-
-/**
  * The sky images this Scene's graphs can switch to, ready for the Scene bridge.
  *
  * Only what an enabled trigger names in `assetReferences`, which is what the
@@ -1433,6 +1593,7 @@ function runtimeTriggerSkyAssets(
   const scene = result.manifest.scenes[result.manifest.entryScene];
   if (!scene) return assets;
   for (const entity of Object.values(scene.entities)) {
+    if (!isEntityEffectivelyEnabled(entity.id, scene)) continue;
     for (const component of entity.components) {
       if (component.type !== "interaction-trigger" || !component.enabled) continue;
       for (const assetId of component.assetReferences ?? []) {
@@ -1519,6 +1680,7 @@ function XriftRuntimeParticleAdapters({ result }: { result: XriftLoadResult }) {
     const scene = result.manifest.scenes[result.manifest.entryScene];
     if (!scene) return [];
     return Object.values(scene.entities).flatMap((entity) => {
+      if (!isEntityEffectivelyEnabled(entity.id, scene)) return [];
       const target = result.entities.get(entity.id);
       if (!target) return [];
       return entity.components.flatMap((component) => {
@@ -1574,7 +1736,6 @@ function XriftRuntimeLightTextImageBridges({ result }: { result: XriftLoadResult
     const lights: Array<{
       light: Light;
       bridge: XriftLightRuntimeBridge;
-      baked: boolean;
       appliedRevision: number;
     }> = [];
     const texts: Array<{
@@ -1598,10 +1759,8 @@ function XriftRuntimeLightTextImageBridges({ result }: { result: XriftLoadResult
       if (object instanceof Light) {
         const component = lightComponents.get(componentId);
         if (!component) return;
-        const baked = Boolean(
-          (component as { baked?: unknown }).baked === true ||
-            (component as { lightBakeMode?: unknown }).lightBakeMode === "baked",
-        );
+        // This loader does not bind baked lightmaps. Keep direct lighting
+        // until a map containing this specific light is actually applied.
         const bridge = createXriftLightRuntimeBridge({
           componentId,
           lightType: component.lightType,
@@ -1612,7 +1771,7 @@ function XriftRuntimeLightTextImageBridges({ result }: { result: XriftLoadResult
             ? { distance: component.distance ?? 0 }
             : {}),
         });
-        lights.push({ light: object, bridge, baked, appliedRevision: bridge.read().revision });
+        lights.push({ light: object, bridge, appliedRevision: bridge.read().revision });
         return;
       }
       if (object instanceof XriftTextPanelObject) {
@@ -1698,7 +1857,7 @@ function XriftRuntimeLightTextImageBridges({ result }: { result: XriftLoadResult
       const state = entry.bridge.read();
       if (entry.appliedRevision === state.revision) continue;
       entry.appliedRevision = state.revision;
-      applyLightRuntimeState(entry.light, state, entry.baked);
+      applyLightRuntimeState(entry.light, state, false);
       changed = true;
     }
     for (const entry of entries.texts) {
@@ -1735,10 +1894,11 @@ function XriftRuntimeAudioAdapters({ result }: { result: XriftLoadResult }) {
     const scene = result.manifest.scenes[result.manifest.entryScene];
     if (!scene) return [];
     return Object.values(scene.entities).flatMap((entity) => {
+      if (!isEntityEffectivelyEnabled(entity.id, scene)) return [];
       const target = result.entities.get(entity.id);
       if (!target) return [];
       return entity.components.flatMap((component) => {
-        if (component.type !== "audio-source" || !component.enabled) return [];
+        if (component.type !== "audio-source") return [];
         const asset = component.audioAssetId
           ? result.manifest.assets[component.audioAssetId]
           : undefined;
@@ -1776,12 +1936,14 @@ function parseRuntimeParticleConfig(
     candidate: unknown,
     fallback: [number, number],
     minValue = -Infinity,
+    sort = false,
   ) => {
     if (!isRecord(candidate)) return { min: fallback[0], max: fallback[1] };
-    return {
-      min: numberOr(candidate.min, fallback[0], minValue),
-      max: numberOr(candidate.max, fallback[1], minValue),
-    };
+    const first = numberOr(candidate.min, fallback[0], minValue);
+    const second = numberOr(candidate.max, fallback[1], minValue);
+    return sort && first > second
+      ? { min: second, max: first }
+      : { min: first, max: second };
   };
   const vec3 = (candidate: unknown, fallback: [number, number, number]) =>
     vec3Or(candidate, fallback);
@@ -1808,8 +1970,8 @@ function parseRuntimeParticleConfig(
       : shapeType === "cone"
         ? {
             type: "cone",
-            radius: numberOr(shape.radius, 0.25, 0),
-            angle: numberOr(shape.angle, 25, 0),
+            radius: numberOr(shape.radius, 0.18, 0),
+            angle: numberOr(shape.angle, 24, 0),
           }
         : shapeType === "box"
           ? { type: "box", size: vec3(shape.size, [1, 1, 1]) }
@@ -1830,20 +1992,20 @@ function parseRuntimeParticleConfig(
   return {
     maxParticles: Math.max(
       1,
-      Math.min(10_000, Math.floor(numberOr(value.maxParticles, 256, 0))),
+      Math.min(10_000, Math.floor(numberOr(value.maxParticles, 1000, 0))),
     ),
     duration: Math.max(0.01, numberOr(value.duration, 5, 0)),
     looping: value.looping !== false,
     prewarm: value.prewarm === true,
     simulationSpace: value.simulationSpace === "world" ? "world" : "local",
-    startDelay: range(value.startDelay, [0, 0], 0),
-    startLifetime: range(value.startLifetime, [1, 2], 0),
-    startSpeed: range(value.startSpeed, [0.5, 1]),
-    startSize: range(value.startSize, [0.08, 0.16], 0),
-    startRotation: range(value.startRotation, [0, Math.PI * 2]),
+    startDelay: range(value.startDelay, [0, 0], 0, true),
+    startLifetime: range(value.startLifetime, [1, 2], 0, true),
+    startSpeed: range(value.startSpeed, [0.8, 1.6]),
+    startSize: range(value.startSize, [0.08, 0.16], 0, true),
+    startRotation: range(value.startRotation, [0, Math.PI * 2], -Infinity, true),
     gravity: vec3(value.gravity, [0, -0.35, 0]),
     emission: {
-      rateOverTime: Math.max(0, numberOr(emission.rateOverTime, 24, 0)),
+      rateOverTime: Math.max(0, numberOr(emission.rateOverTime, 28, 0)),
       bursts,
     },
     shape: resolvedShape,
@@ -1852,13 +2014,13 @@ function parseRuntimeParticleConfig(
         isRecord(value.colorOverLifetime)
           ? value.colorOverLifetime.start
           : undefined,
-        [1, 0.8, 0.3, 1],
+        [1, 0.82, 0.35, 1],
       ),
       end: color4(
         isRecord(value.colorOverLifetime)
           ? value.colorOverLifetime.end
           : undefined,
-        [1, 0.1, 0.02, 0],
+        [1, 0.18, 0.04, 0],
       ),
     },
     sizeOverLifetime: range(value.sizeOverLifetime, [1, 0.15], 0),
@@ -1883,11 +2045,11 @@ function parseRuntimeParticleConfig(
           : "billboard",
       blending: renderer.blending === "normal" ? "normal" : "additive",
       sortMode:
-        renderer.sortMode === "distance" ||
+        renderer.sortMode === "none" ||
         renderer.sortMode === "youngest" ||
         renderer.sortMode === "oldest"
           ? renderer.sortMode
-          : "none",
+          : "distance",
       castShadow: renderer.castShadow === true,
       receiveShadow: renderer.receiveShadow === true,
     },
@@ -1897,30 +2059,38 @@ function parseRuntimeParticleConfig(
 function XriftRuntimeSpawnPointAdapter({ result }: { result: XriftLoadResult }) {
   const { setSpawnPoint } = useSpawnPointContext();
   const published = useRef(false);
-  const spawnPoint = useMemo(() => {
+  const spawnPointRef = useRef<{
+    position: [number, number, number];
+    yaw: number;
+  } | null>(null);
+
+  useLayoutEffect(() => {
+    published.current = false;
     const marker = result.spawnPoints.values().next().value as
       | Object3D
       | undefined;
-    if (!marker) return null;
+    if (!marker) {
+      spawnPointRef.current = null;
+      return;
+    }
+    // Resolve after `<primitive object={result.root} />` has mounted so any
+    // enclosing `<group position scale>` transform is included.
+    result.root.parent?.updateWorldMatrix(true, false);
     result.root.updateMatrixWorld(true);
     const position = new Vector3();
     const quaternion = new Quaternion();
     marker.getWorldPosition(position);
     marker.getWorldQuaternion(quaternion);
     const yaw = new Euler().setFromQuaternion(quaternion, "YXZ").y;
-    return {
-      position: [position.x, position.y, position.z] as [number, number, number],
+    spawnPointRef.current = {
+      position: [position.x, position.y, position.z],
       yaw: ((yaw * 180) / Math.PI + 360) % 360,
     };
   }, [result]);
 
-  useEffect(() => {
-    published.current = false;
-  }, [spawnPoint]);
-
   useFrame(() => {
-    if (!spawnPoint || published.current) return;
-    setSpawnPoint(spawnPoint);
+    if (!spawnPointRef.current || published.current) return;
+    setSpawnPoint(spawnPointRef.current);
     published.current = true;
   });
   return null;
@@ -2223,18 +2393,18 @@ function collectRuntimeDynamicBodyEntries(
       sensor: rigidBody?.isTrigger ?? meshCollider?.isTrigger === true,
       friction: numberOr(rigidBody?.friction ?? meshCollider?.friction, 0.8, 0),
       restitution: numberOr(rigidBody?.restitution ?? meshCollider?.restitution, 0.1, 0),
-      gravityScale: numberOr(rigidBody?.gravityScale ?? legacyDynamicCollider?.gravityScale, 1, 0),
+      gravityScale: numberOr(rigidBody?.gravityScale ?? legacyDynamicCollider?.gravityScale, 1, -Infinity),
       linearDamping: numberOr(rigidBody?.linearDamping ?? legacyDynamicCollider?.linearDamping, 0, 0),
       angularDamping: numberOr(rigidBody?.angularDamping ?? legacyDynamicCollider?.angularDamping, 0, 0),
-      canSleep: booleanOr(legacyDynamicCollider?.canSleep, rigidBody?.canSleep ?? true),
-      ccd: booleanOr(legacyDynamicCollider?.ccd, rigidBody?.ccd ?? false),
+      canSleep: booleanOr(rigidBody?.canSleep, booleanOr(legacyDynamicCollider?.canSleep, true)),
+      ccd: booleanOr(rigidBody?.ccd, booleanOr(legacyDynamicCollider?.ccd, false)),
       lockTranslations: booleanOr(
-        legacyDynamicCollider?.lockTranslations,
-        rigidBody?.lockTranslations ?? false,
+        rigidBody?.lockTranslations,
+        booleanOr(legacyDynamicCollider?.lockTranslations, false),
       ),
       lockRotations: booleanOr(
-        legacyDynamicCollider?.lockRotations,
-        rigidBody?.lockRotations ?? false,
+        rigidBody?.lockRotations,
+        booleanOr(legacyDynamicCollider?.lockRotations, false),
       ),
       source,
       visual,
@@ -2588,82 +2758,65 @@ function vec3Or(
     : fallback;
 }
 
-function XriftRuntimePostprocessing({ result }: { result: XriftLoadResult }) {
-  const { camera, gl, scene, size } = useThree();
-  const settings = result.manifest.scenes[result.manifest.entryScene]?.settings;
-  const postprocessing = isRecord(settings?.postprocessing)
+function resolveRuntimePostprocessingSettings(
+  value: unknown,
+): XriftScenePostprocessingSettings {
+  const settings = isRecord(value) ? value : {};
+  const postprocessing = isRecord(settings.postprocessing)
     ? settings.postprocessing
     : null;
-  const bloom = isRecord(postprocessing?.bloom)
-    ? postprocessing.bloom
-    : null;
+  const bloom = isRecord(postprocessing?.bloom) ? postprocessing.bloom : null;
   const hdr = isRecord(postprocessing?.hdr) ? postprocessing.hdr : null;
   const ao = isRecord(postprocessing?.ao) ? postprocessing.ao : null;
-  const enabled = postprocessing?.enabled === true;
-  const bloomEnabled = bloom?.enabled === true;
-  const hdrEnabled = hdr?.enabled !== false;
-  const toneMapping = hdr?.toneMapping === "none" ? "none" : "aces";
-  const pipeline = useMemo(() => {
-    const renderTarget = createSceneRenderTarget(gl, size.width, size.height);
-    const composer = new EffectComposer(gl, renderTarget);
-    const renderPass = new RenderPass(scene, camera);
-    const aoPass = new SSAOPass(scene, camera, size.width, size.height);
-    const bloomPass = new UnrealBloomPass(new Vector2(size.width, size.height), 0.12, 0.18, 8);
-    composer.addPass(renderPass);
-    composer.addPass(aoPass);
-    composer.addPass(bloomPass);
-    return { composer, aoPass, bloomPass };
-  }, [camera, gl, hdrEnabled, scene]);
-
-  useEffect(() => {
-    pipeline.composer.setSize(size.width, size.height);
-  }, [pipeline, size.height, size.width]);
-
-  useEffect(() => {
-    const previousToneMapping = gl.toneMapping;
-    const previousExposure = gl.toneMappingExposure;
-    const previousOutputColorSpace = gl.outputColorSpace;
-    gl.outputColorSpace = SRGBColorSpace;
-    gl.toneMapping = toneMapping === "none" ? NoToneMapping : ACESFilmicToneMapping;
-    gl.toneMappingExposure = numberOr(postprocessing?.exposure, 0.85, 0);
-    return () => {
-      gl.toneMapping = previousToneMapping;
-      gl.toneMappingExposure = previousExposure;
-      gl.outputColorSpace = previousOutputColorSpace;
-    };
-  }, [gl, postprocessing?.exposure, toneMapping]);
-
-  useEffect(() => {
-    pipeline.bloomPass.enabled = enabled && bloomEnabled;
-    pipeline.bloomPass.threshold = numberOr(bloom?.threshold, 8, 0);
-    pipeline.bloomPass.strength = numberOr(bloom?.strength, 0.12, 0);
-    pipeline.bloomPass.radius = numberOr(bloom?.radius, 0.18, 0);
-    pipeline.aoPass.enabled = enabled && ao?.enabled === true;
-    pipeline.aoPass.kernelRadius = numberOr(ao?.radius, 8, 0.1);
-    pipeline.aoPass.minDistance = numberOr(ao?.minDistance, 0.005, 0);
-    pipeline.aoPass.maxDistance = Math.max(
-      numberOr(ao?.maxDistance, 0.1, 0.001),
-      numberOr(ao?.minDistance, 0.005, 0) + 0.001,
-    );
-  }, [ao, bloom, bloomEnabled, enabled, pipeline]);
-
-  useEffect(
-    () => () => {
-      pipeline.composer.dispose();
+  const grading = isRecord(postprocessing?.grading)
+    ? postprocessing.grading
+    : null;
+  const order = Array.isArray(postprocessing?.order)
+    ? postprocessing.order.filter(
+        (entry): entry is XriftScenePostEffectOrderId =>
+          entry === "bloom" || entry === "grading",
+      )
+    : undefined;
+  const minDistance = numberOr(ao?.minDistance, 0.005, 0);
+  return {
+    enabled: postprocessing?.enabled === true,
+    ...(order ? { order } : {}),
+    hdr: {
+      enabled: hdr?.enabled !== false,
+      toneMapping: hdr?.toneMapping === "none" ? "none" : "aces",
     },
-    [pipeline],
-  );
+    bloom: {
+      enabled: bloom?.enabled !== false,
+      threshold: numberOr(bloom?.threshold, 8, 0),
+      strength: numberOr(bloom?.strength, 0.12, 0),
+      radius: numberOr(bloom?.radius, 0.18, 0),
+    },
+    ao: {
+      enabled: ao?.enabled !== false,
+      radius: numberOr(ao?.radius, 8, 0.1),
+      minDistance,
+      maxDistance: Math.max(numberOr(ao?.maxDistance, 0.1, 0.001), minDistance + 0.001),
+    },
+    grading: {
+      enabled: grading?.enabled === true,
+      contrast: numberOr(grading?.contrast, 1, 0),
+      saturation: numberOr(grading?.saturation, 1, 0),
+      temperature: Math.min(1, numberOr(grading?.temperature, 0, -1)),
+      tint: Math.min(1, numberOr(grading?.tint, 0, -1)),
+    },
+    exposure: numberOr(postprocessing?.exposure, 0.85, 0),
+  };
+}
 
-  useFrame(() => {
-    if (enabled) {
-      pipeline.composer.render();
-    } else {
-      // This callback owns the render priority, so explicitly fall back to
-      // the normal renderer when the scene disables postprocessing.
-      gl.render(scene, camera);
-    }
-  }, 1);
-  return null;
+function XriftRuntimePostprocessing({ result }: { result: XriftLoadResult }) {
+  const settings = useMemo(
+    () =>
+      resolveRuntimePostprocessingSettings(
+        result.manifest.scenes[result.manifest.entryScene]?.settings,
+      ),
+    [result],
+  );
+  return <ScenePostprocessing settings={settings} />;
 }
 
 type RuntimeMeshVisibilityTarget = {
@@ -2690,10 +2843,18 @@ function collectRuntimeMeshVisibilityTargets(
       ) {
         continue;
       }
-      const object = entityRoot.children.find(
-        (candidate) =>
-          candidate.userData.xriftStudioComponentId === component.id,
-      );
+      // Search recursively because billboard-y and official/Script wrappers
+      // reparent an Entity's meshes beneath an intermediate group.
+      const matched: Object3D[] = [];
+      entityRoot.traverse((candidate) => {
+        if (
+          matched.length === 0 &&
+          candidate.userData.xriftStudioComponentId === component.id
+        ) {
+          matched.push(candidate);
+        }
+      });
+      const object = matched[0];
       if (!object) continue;
       targets.push({
         object,
@@ -2773,7 +2934,7 @@ function XriftRuntimeVegetationWind({ result }: { result: XriftLoadResult }) {
   const vegetation = isRecord(sceneSettings?.vegetation)
     ? sceneSettings.vegetation
     : null;
-  const enabled = vegetation?.enabled === true;
+  const enabled = vegetation?.enabled !== false;
   const windStrength = numberOr(vegetation?.windStrength, 0.08, 0);
   const windSpeed = numberOr(vegetation?.windSpeed, 0.8, 0);
   const gustStrength = numberOr(vegetation?.gustStrength, 0.35, 0);

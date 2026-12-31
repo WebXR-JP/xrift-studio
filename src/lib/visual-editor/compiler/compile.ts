@@ -1,3 +1,4 @@
+import infiniteSkySource from "../../../../packages/xrift-studio-runtime/src/infinite-sky.ts?raw";
 import meshColliderStatusSource from "../../../../packages/xrift-studio-runtime/src/mesh-collider-status.ts?raw";
 import meshColliderGeometrySource from "../../../../packages/xrift-studio-runtime/src/mesh-collider-geometry.ts?raw";
 import meshCollidersSource from "../../../../packages/xrift-studio-runtime/src/mesh-colliders.tsx?raw";
@@ -78,7 +79,6 @@ import {
 } from "../custom-shader-contract";
 import {
   resolveSkyShaderMaterial,
-  skyShaderDrivenUniforms,
   skyShaderTextureUniformNames,
 } from "../sky-shader";
 import { resolveSceneLighting } from "../lighting-contract";
@@ -216,8 +216,8 @@ import {
   XRIFT_WRAPPER_CHILDREN_REQUIRED_CODE,
 } from "./runtime-manifest";
 import {
-  publishedClassicShader,
   publishedSceneClassicShader,
+  publishedSkyClassicShader,
 } from "./classic-shader-publish";
 import type { XriftRuntimeDecoderPaths } from "../../../../packages/xrift-studio-runtime/src/schema";
 import {
@@ -1830,12 +1830,16 @@ function skyMeshPlacementProps(
       scale={[${skybox.meshScale.map(formatNumber).join(", ")}]}`;
 }
 
-/**
- * Emits the Sky Shader slot: the scene's Custom Shader Material drawn on the
- * sky mesh instead of the gradient. The Material is built by the function the
- * editor's sky uses, and Scene Settings drives the framing uniforms the shader
- * declares.
- */
+function registerInfiniteSky(context: CompileContext): void {
+  context.supportDeclarations.set(
+    "scene-environment:infinite-sky",
+    infiniteSkySource.replace(/^export function /m, "function "),
+  );
+}
+
+const INFINITE_SKY_FOLLOW_BODY =
+  "    if (meshRef.current) syncInfiniteSky(meshRef.current, camera);";
+
 function registerSkyShaderSupport(
   settings: SceneSettings,
   shader: ClassicR3fMaterialShader,
@@ -1848,18 +1852,14 @@ function registerSkyShaderSupport(
   // A texture uniform stays unbound here, as it does on the editor's sky: the
   // sky mesh is outside the Mesh Renderer path that loads Texture Assets, and
   // the diagnostic tells the author which uniform lost its Texture.
-  const published = publishedClassicShader(
-    shader,
-    new Map(
-      skyShaderDrivenUniforms(shader, skybox).map((entry) => [entry.name, entry]),
-    ),
-  );
+  const published = publishedSkyClassicShader(shader, skybox);
   const animated = resolveClassicShaderTimeUniforms(shader).length > 0;
   const followsCamera = skybox.projection === "infinite";
   if (followsCamera || animated) context.fiberImports.add("useFrame");
   if (followsCamera) {
     context.reactValueImports.add("useRef");
     context.threeTypeImports.add("Mesh");
+    registerInfiniteSky(context);
   }
   for (const name of [
     "configureClassicShaderSkyMaterial",
@@ -1876,9 +1876,7 @@ function registerSkyShaderSupport(
     ...(animated ? ["clock"] : []),
   ];
   const frameBody = [
-    ...(followsCamera
-      ? ["    if (meshRef.current) meshRef.current.position.copy(camera.position);"]
-      : []),
+    ...(followsCamera ? [INFINITE_SKY_FOLLOW_BODY] : []),
     ...(animated
       ? ["    advanceMaterialTimeUniforms(material, clock.getElapsedTime());"]
       : []),
@@ -1931,6 +1929,7 @@ function registerProjectedSkyboxSupport(
     context.reactValueImports.add("useRef");
     context.fiberImports.add("useFrame");
     context.threeTypeImports.add("Mesh");
+    registerInfiniteSky(context);
   }
   if (skybox.iblEnabled) context.fiberImports.add("useThree");
   ["BackSide", "Color", "Vector3"].forEach((name) =>
@@ -1979,8 +1978,7 @@ function registerProjectedSkyboxSupport(
     "scene-environment:projected-skybox",
     `const XRiftStudioProjectedSkybox: FC<{ texture: Texture | null }> = ({ texture }) => {
 ${skybox.iblEnabled ? "  const scene = useThree((state) => state.scene);" : ""}
-${skybox.projection === "infinite" ? "  const meshRef = useRef<Mesh>(null);" : ""}
-  const geometry = useMemo(() => {
+${skybox.projection === "infinite" ? "  const meshRef = useRef<Mesh>(null);\n" : ""}  const geometry = useMemo(() => {
     ${geometryFactory}
   }, []);
   const uniforms = useMemo(() => ({
@@ -1996,7 +1994,7 @@ ${skybox.projection === "infinite" ? "  const meshRef = useRef<Mesh>(null);" : "
   }), [texture]);
   useEffect(() => () => geometry.dispose(), [geometry]);
 ${skybox.projection === "infinite" ? `  useFrame(({ camera }) => {
-    if (meshRef.current) meshRef.current.position.copy(camera.position);
+${INFINITE_SKY_FOLLOW_BODY}
   });
 ` : ""}
 ${skybox.iblEnabled ? `
@@ -2405,6 +2403,7 @@ function renderSceneEnvironment(
   // so the image path still runs when IBL is on.
   const skyboxBackgroundEnabled =
     settings.skybox.enabled && skyShader.status !== "ready";
+  let hasActiveIbl = false;
   if (skyboxBackgroundEnabled || settings.skybox.iblEnabled) {
     const projectedSkybox =
       skyboxBackgroundEnabled && settings.skybox.projection !== "infinite";
@@ -2417,6 +2416,7 @@ function renderSceneEnvironment(
       (imageAsset?.kind === "texture" || imageAsset?.kind === "skybox") &&
       imageUrl
     ) {
+      hasActiveIbl = settings.skybox.iblEnabled;
       context.referencedAssetIds.add(imageAssetId);
       const imageAssetPath = registerAssetUrl(imageAsset, imageUrl, context);
       if (!projectedSkybox) context.reactValueImports.add("useEffect");
@@ -2492,21 +2492,24 @@ function renderSceneEnvironment(
   const src = useCompiledAssetUrl(assetPath);
   const texture = useLoader(${loaderName}, src);
   const configuredTexture = useMemo(() => {
-    ${hdrSkybox ? "" : exrSkybox ? "" : "texture.colorSpace = SRGBColorSpace;"}
-    texture.flipY = flipY;
-    texture.mapping = EquirectangularReflectionMapping;
-    texture.needsUpdate = true;
-    return texture;
+    const next = texture.clone();
+    ${hdrSkybox ? "" : exrSkybox ? "" : "next.colorSpace = SRGBColorSpace;"}
+    next.flipY = flipY;
+    next.mapping = EquirectangularReflectionMapping;
+    next.needsUpdate = true;
+    return next;
   }, [flipY, texture]);
+  useEffect(() => () => configuredTexture.dispose(), [configuredTexture]);
   return <XRiftStudioProjectedSkybox texture={configuredTexture} />;
 };`
           : `const XRiftStudioImageSkybox: FC<{ assetPath: string; rotation: number; flipY: boolean; exposure: number }> = ({ assetPath, rotation, flipY, exposure }) => {
   const scene = useThree((state) => state.scene);
   const src = useCompiledAssetUrl(assetPath);
-  const texture = useLoader(${loaderName}, src);
+  const sourceTexture = useLoader(${loaderName}, src);
   useEffect(() => {
 ${imageBackgroundSnapshot}
 ${imageIblSnapshot}
+    const texture = sourceTexture.clone();
     ${hdrSkybox ? "" : exrSkybox ? "" : "texture.colorSpace = SRGBColorSpace;"}
     texture.flipY = flipY;
     texture.mapping = EquirectangularReflectionMapping;
@@ -2516,8 +2519,9 @@ ${imageIblApply}
     return () => {
 ${imageBackgroundRestore}
 ${imageIblRestore}
+      texture.dispose();
     };
-  }, [exposure, flipY, rotation, scene, texture]);
+  }, [exposure, flipY, rotation, scene, sourceTexture]);
   return null;
 };`,
       );
@@ -2545,27 +2549,66 @@ ${imageIblRestore}
       }
     }
   }
-
-  if (settings.fog.enabled) {
+  if (!hasActiveIbl) {
     context.reactValueImports.add("useEffect");
     context.fiberImports.add("useThree");
-    context.threeValueImports.add("Fog");
     context.supportDeclarations.set(
-      "scene-environment:fog",
-      `const XRiftStudioSceneFog: FC = () => {
+      "scene-environment:clear-ibl",
+      `const XRiftStudioClearEnvironment: FC = () => {
+  const scene = useThree((state) => state.scene);
+  useEffect(() => {
+    const previousEnvironment = scene.environment;
+    scene.environment = null;
+    return () => {
+      scene.environment = previousEnvironment;
+    };
+  }, [scene]);
+  return null;
+};`,
+    );
+    content.push("<XRiftStudioClearEnvironment />");
+  }
+
+  context.reactValueImports.add("useEffect");
+  context.fiberImports.add("useThree");
+  if (settings.fog.enabled) context.threeValueImports.add("Fog");
+  context.supportDeclarations.set(
+    "scene-environment:fog",
+    `const XRiftStudioSceneFog: FC = () => {
   const scene = useThree((state) => state.scene);
   useEffect(() => {
     const previousFog = scene.fog;
-    scene.fog = new Fog(${JSON.stringify(settings.fog.color)}, ${formatNumber(settings.fog.near)}, ${formatNumber(settings.fog.far)});
+    scene.fog = ${settings.fog.enabled ? `new Fog(${JSON.stringify(settings.fog.color)}, ${formatNumber(settings.fog.near)}, ${formatNumber(settings.fog.far)})` : "null"};
     return () => {
       scene.fog = previousFog;
     };
   }, [scene]);
   return null;
 };`,
-    );
-    content.unshift("<XRiftStudioSceneFog />");
-  }
+  );
+  // Push after XriftSceneRuntime so unmount restores runtime overrides before
+  // putting the host scene's original fog back.
+  content.push("<XRiftStudioSceneFog />");
+
+  context.threeValueImports.add("PerspectiveCamera");
+  context.supportDeclarations.set(
+    "scene-environment:camera-fov",
+    `const XRiftStudioSceneCamera: FC = () => {
+  const camera = useThree((state) => state.camera);
+  useEffect(() => {
+    if (!(camera instanceof PerspectiveCamera)) return;
+    const previousFov = camera.fov;
+    camera.fov = ${formatNumber(settings.camera.fov)};
+    camera.updateProjectionMatrix();
+    return () => {
+      camera.fov = previousFov;
+      camera.updateProjectionMatrix();
+    };
+  }, [camera]);
+  return null;
+};`,
+  );
+  content.push("<XRiftStudioSceneCamera />");
 
   return content;
 }
@@ -2802,7 +2845,7 @@ function renderEntity(
   for (const wrapper of scriptWrappers.reverse()) {
     children = wrapper.replace(/\/>$/, `>\n${indent(children, 1)}\n</XriftScriptHost>`);
   }
-  for (const wrapper of wrappers) {
+  for (const wrapper of wrappers.slice().reverse()) {
     if (wrapper.childrenRequired && (!holdsContent || !children.trim())) {
       // A Seat or Interactable with nothing inside has nothing a player can
       // point at, in Play and in the published world alike. Leaving it out
@@ -3336,11 +3379,13 @@ function renderMeshMaxDistance(
 const XriftMeshMaxDistance: FC<XriftMeshMaxDistanceProps> = ({ maxDistance, children }) => {
   const ref = useRef<Group>(null);
   const worldPosition = useRef(new Vector3());
+  const cameraWorldPosition = useRef(new Vector3());
   useFrame(({ camera }) => {
     const target = ref.current;
     if (!target) return;
     target.getWorldPosition(worldPosition.current);
-    target.visible = camera.position.distanceTo(worldPosition.current) <= maxDistance;
+    camera.getWorldPosition(cameraWorldPosition.current);
+    target.visible = cameraWorldPosition.current.distanceTo(worldPosition.current) <= maxDistance;
   });
   return <group ref={ref}>{children}</group>;
 };`,
@@ -6084,9 +6129,19 @@ function renderLight(
   context.reactTypeImports.add("FC");
   const urlConstant = registerAssetUrl(texture, runtimeUrl, context);
   const componentName = generatedIdentifier("CompiledSpotLight", light.id);
+  context.reactValueImports.add("useEffect");
+  context.reactValueImports.add("useMemo");
+  context.threeValueImports.add("SRGBColorSpace");
   context.supportDeclarations.set(`spot-map:${componentName}`, `const ${componentName}: FC = () => {
   const spotMapUrl = useCompiledAssetUrl(${urlConstant});
-  const spotMap = ${usesKtx2 ? "useCompiledKtx2" : "useTexture"}(spotMapUrl);
+  const sourceSpotMap = ${usesKtx2 ? "useCompiledKtx2" : "useTexture"}(spotMapUrl);
+  const spotMap = useMemo(() => {
+    const next = sourceSpotMap.clone();
+    next.colorSpace = SRGBColorSpace;
+    next.needsUpdate = true;
+    return next;
+  }, [sourceSpotMap]);
+  useEffect(() => () => spotMap.dispose(), [spotMap]);
   return ${lightJsx};
 };`);
   return `<${componentName} />`;

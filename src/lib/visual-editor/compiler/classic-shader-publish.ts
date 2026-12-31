@@ -4,7 +4,11 @@ import type {
 } from "../custom-shader-contract";
 import { lightingDrivenUniforms, resolveSceneLighting } from "../lighting-contract";
 import type { SceneDocument, SceneEntity } from "../scene-document";
-import { resolveSceneSettings } from "../scene-settings";
+import {
+  resolveSceneSettings,
+  type SceneSkyboxSettings,
+} from "../scene-settings";
+import { skyShaderDrivenUniforms } from "../sky-shader";
 import { resolveSceneWind, windDrivenUniforms } from "../wind-contract";
 
 /**
@@ -59,6 +63,27 @@ export function publishedClassicShader(
       ? { animatedTimeUniform: shader.animatedTimeUniform }
       : {}),
   };
+}
+
+/**
+ * The descriptor of a Material assigned to the Scene's Sky Shader slot.
+ *
+ * Sky Shaders receive framing uniforms (`uCenter`, `uRotation`, `uExposure`)
+ * rather than mesh wind/lighting uniforms, so a sky shader's own `uSunColor`
+ * is never replaced by the Scene's key light colour.
+ */
+export function publishedSkyClassicShader(
+  shader: ClassicR3fMaterialShader,
+  skybox: SceneSkyboxSettings,
+): ClassicR3fMaterialShader {
+  return publishedClassicShader(
+    shader,
+    new Map<string, PublishedDrivenUniform>(
+      skyShaderDrivenUniforms(shader, skybox).map(
+        (entry) => [entry.name, entry] as const,
+      ),
+    ),
+  );
 }
 
 /**

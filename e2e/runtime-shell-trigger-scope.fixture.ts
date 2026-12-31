@@ -1,3 +1,4 @@
+import { createDefaultCustomShader } from "../src/lib/visual-editor/custom-shader-contract";
 import { GRABBABLE_USER_DATA_KEY } from "@xrift/world-components";
 import { createDevGrabStore } from "@xrift/world-components/dist/components/DevEnvironment/components/GrabSystem/store";
 import { createWebScriptCompiler } from "../src/lib/script-modules";
@@ -545,7 +546,7 @@ async function mountUploads({ base, World, placed }: Uploads) {
     await new Promise(resolve => setTimeout(resolve, 50));
     renderer.dispose();
   };
-  return { scene, camera, grabs, frame, entityIdOf, entityMesh, grabIdAround, findProbe, mounted, rounded, settle, unmount };
+  return { scene, camera, renderer, grabs, frame, entityIdOf, entityMesh, grabIdAround, findProbe, mounted, rounded, settle, unmount };
 }
 
 async function runTriggerScope(run: TriggerScopeRun, uploads: Uploads) {
@@ -674,4 +675,73 @@ async function runPlacedTwice(run: Omit<PlacedTwiceRun, "itemShellBase">, upload
   await stage.unmount();
   // The id each placement gave the platform for its `Grabbable`.
   return { grabIds: copies.map(copy => copy.grabId), before, afterGrab, swaying };
+}
+
+export function sharedSkyUniforms() {
+  const { authored, otherEntityId } = authorTriggerScopeProject("world");
+  const { scene, assets, bundle, scriptSources } = authored;
+  const mesh = scene.entities[otherEntityId]?.components.find(c => c.type === "mesh");
+  const id = mesh?.materialBindings[0]?.materialAssetId;
+  const material = id && assets.assets[id];
+  if (!material || material.kind !== "material") throw new Error("Missing floor material");
+  const shader = createDefaultCustomShader();
+  shader.uniforms.uSunColor = { kind: "color", value: "#f13809" };
+  shader.fragmentShader = "uniform vec3 uSunColor; void main(){gl_FragColor=vec4(uSunColor,1.0);}";
+  material.shader = shader;
+  const settings = resolveSceneSettings(scene.settings);
+  scene.settings = { ...settings, skybox: { ...settings.skybox, enabled: true, materialAssetId: material.id } };
+  const output = compileVisualProject({ project: bundle.project, scenes: { [scene.sceneId]: scene },
+    assets, prefabs: bundle.prefabs, scriptSources }, { outputMode: "classic-runtime" });
+  if (!output.canStage || !output.runtimeManifestFile) throw new Error(JSON.stringify(output.diagnostics));
+  const manifest = JSON.parse(output.runtimeManifestFile.content);
+  return {
+    sky: manifest.scenes[manifest.entryScene].skyShader.uniforms.uSunColor,
+    mesh: manifest.assets[material.id].shader.uniforms.uSunColor,
+  };
+}
+
+export async function buildDisabledTriggerWorld() {
+  const { authored, otherEntityId, heldEntityId } = authorTriggerScopeProject("world");
+  const settings = resolveSceneSettings(authored.scene.settings);
+  authored.scene.settings = { ...settings, skybox: {
+    ...settings.skybox, enabled: true, projection: "infinite", imageAssetId: SKY_ASSET_ID, iblEnabled: false,
+  } };
+  const published = await publish(authored);
+  // Keep a valid graph on a disabled Entity, with a Script on another Entity.
+  const manifest = JSON.parse(published.manifest);
+  const entities = manifest.scenes[manifest.entryScene].entities;
+  entities[heldEntityId].enabled = false;
+  const other = entities[otherEntityId];
+  other.components = other.components.filter((c: { type: string }) => c.type !== "interaction-trigger");
+  other.components.push({ type: "light", id: "test-unbaked", enabled: true, lightType: "point",
+    bakeMode: "baked", intensity: 2, color: "#ffffff", castShadow: false });
+  return { ...published, manifest: JSON.stringify(manifest) };
+}
+
+export async function inspectDisabledTriggerWorld() {
+  const stage = await mountUploads(await builtShellUploads());
+  try {
+    if (!await stage.mounted(() => stage.findProbe())) throw new Error("Script did not mount");
+    await stage.settle();
+    const { scene, camera, renderer } = stage;
+    const bridge = scene.userData[SCENE_BRIDGE_KEY];
+    if (!bridge) throw new Error("Missing world Scene bridge");
+    let lightVisible = false;
+    scene.traverseVisible(object => {
+      if (object.userData.xriftStudioComponentId === "test-unbaked") lightVisible = true;
+    });
+    const image = scene.background instanceof rendering.THREE.Texture;
+    const noIbl = scene.environment === null;
+    camera.near = 0.1;
+    camera.far = 0.18;
+    camera.updateProjectionMatrix();
+    bridge.setOwner({}, 0, "test", { cameraFov: 33, fade: 1, fadeColor: [1, 0, 0] });
+    stage.frame();
+    const gl = renderer.getContext();
+    const pixel = new Uint8Array(4);
+    gl.readPixels(1, 1, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
+    return { light: lightVisible, image, noIbl, fov: camera.fov, pixel: Array.from(pixel) };
+  } finally {
+    await stage.unmount();
+  }
 }

@@ -39,8 +39,15 @@ export function XriftShadowMapSettings({ type }: { type: XriftShadowMapType }) {
     }
     invalidate();
     return () => {
+      const current = gl.shadowMap.type;
       gl.shadowMap.type = previous;
       gl.shadowMap.needsUpdate = true;
+      if (current !== previous) {
+        scene.traverse((object) => {
+          const material = (object as Object3D & { material?: Material | Material[] }).material;
+          for (const entry of Array.isArray(material) ? material : material ? [material] : []) entry.needsUpdate = true;
+        });
+      }
     };
   }, [gl, invalidate, scene, type]);
   return null;

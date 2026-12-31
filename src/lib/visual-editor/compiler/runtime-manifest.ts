@@ -34,7 +34,10 @@ import { isPublishedAsKtx2 } from "../texture-conversion";
 import { resolveRenderedTextFontId } from "../../../../packages/xrift-studio-runtime/src/text-font-catalog";
 import { isXriftExtrudeProfile } from "../../../../packages/xrift-studio-runtime/src/extrude-profile";
 import { normalizeXriftCylinderGeometryOptions } from "../../../../packages/xrift-studio-runtime/src/cylinder-geometry";
-import { publishedSceneClassicShader } from "./classic-shader-publish";
+import {
+  publishedSceneClassicShader,
+  publishedSkyClassicShader,
+} from "./classic-shader-publish";
 import { createScriptAssetRuntimeDescriptor } from "../scripting/asset-runtime";
 
 /**
@@ -109,6 +112,10 @@ function compileRuntimeScene(
   diagnostics: CompilerDiagnostic[],
   compiledAssetIds: ReadonlySet<string>,
 ) {
+  const settings = resolveSceneSettings(scene.settings);
+  const skyId = settings.skybox.materialAssetId;
+  const skyAsset = skyId ? assets.assets[skyId] : undefined;
+  const shader = skyAsset?.kind === "material" ? skyAsset.shader : undefined;
   return {
     id: scene.sceneId,
     name: scene.name,
@@ -129,11 +136,10 @@ function compileRuntimeScene(
           ),
         ]),
     ),
-    settings: scene.settings
-      ? (JSON.parse(
-          JSON.stringify(resolveSceneSettings(scene.settings)),
-        ) as Record<string, unknown>)
-      : undefined,
+    settings: JSON.parse(JSON.stringify(settings)) as Record<string, unknown>,
+    ...(settings.skybox.enabled && shader?.kind === "classic-r3f"
+      ? { skyShader: JSON.parse(JSON.stringify(publishedSkyClassicShader(shader, settings.skybox))) }
+      : {}),
   };
 }
 
@@ -643,10 +649,8 @@ function compileRuntimeMaterialShader(
   // The clone keeps the manifest free of any object the authoring document
   // still holds.
   if (shader?.kind !== "classic-r3f") return JSON.parse(JSON.stringify(shader));
-  // The descriptor the generated world emits for the Entity that wears the
-  // Material. One that no mesh wears follows the Scene alone.
-  const published =
-    publishedClassicShaders.get(asset.id) ??
+  // The Scene owns its sky descriptor independently of any mesh using this id.
+  const published = publishedClassicShaders.get(asset.id) ??
     (entryScene ? publishedSceneClassicShader(shader, entryScene) : shader);
   return JSON.parse(JSON.stringify(published));
 }
