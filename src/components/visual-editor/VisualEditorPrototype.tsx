@@ -107,6 +107,15 @@ import {
   commandForKeyboardEvent,
   shouldSuppressBrowserShortcut,
   copyEntityHierarchy,
+  assetRequiresFileCopy,
+  canDuplicateAsset,
+  createAssetClipboardItem,
+  createDuplicatedAssetName,
+  duplicateAssetIntoDocuments,
+  getAssetDuplicateDisabledReason,
+  type AssetClipboard,
+  type AssetClipboardItem,
+  type PrefabDocument,
   deleteEntityHierarchy,
   deleteAssetIfUnreferenced,
   deleteEmptyAssetFolder,
@@ -734,7 +743,7 @@ type ShaderEditorRequest =
   | null;
 
 type EditorCommandPayload = {
-  source?: "scene" | "hierarchy";
+  source?: "scene" | "hierarchy" | "assets";
   mirrorAxis?: EntityMirrorAxis;
   creationId?: string;
   entityId?: string;
@@ -1805,6 +1814,8 @@ export function VisualEditorPrototype({
   );
   const clipboardRef = useRef<EntityClipboard | null>(null);
   const [clipboardAvailable, setClipboardAvailable] = useState(false);
+  const assetClipboardRef = useRef<AssetClipboard | null>(null);
+  const [assetClipboardAvailable, setAssetClipboardAvailable] = useState(false);
   const transformScrubRef = useRef<TransformScrubTransaction | null>(null);
   const [renameTarget, setRenameTarget] = useState<RenameTarget>(null);
   const [deleteDialog, setDeleteDialog] = useState<AssetDeleteDialogTarget | null>(null);
@@ -2380,6 +2391,8 @@ export function VisualEditorPrototype({
     scriptProvenanceRef.current.clear();
     clipboardRef.current = null;
     setClipboardAvailable(Boolean(getHierarchyClipboard()));
+    assetClipboardRef.current = null;
+    setAssetClipboardAvailable(false);
     transformScrubRef.current = null;
     setRenameTarget(null);
     setDeleteDialog(null);
@@ -6216,6 +6229,362 @@ export function VisualEditorPrototype({
       : `${copied.rootEntityIds.length}件のEntityを複製しました`);
     return true;
   }, [commandEntityIds, commitEntityInsertion]);
+
+  const commandAssetIds = useCallback((requestedAssetId?: string): string[] => {
+    const assets = bundleRef.current.assets.assets;
+    if (requestedAssetId) {
+      if (selectedAssetIds.includes(requestedAssetId) && selectedAssetIds.length > 1) {
+        const valid = selectedAssetIds.filter((id) => Boolean(assets[id]));
+        if (valid.length > 0) return valid;
+      }
+      return assets[requestedAssetId] ? [requestedAssetId] : [];
+    }
+    const validSelected = selectedAssetIds.filter((id) => Boolean(assets[id]));
+    if (validSelected.length > 0) return validSelected;
+    const primary = assetSelectionRef.current;
+    return primary && assets[primary] ? [primary] : [];
+  }, [selectedAssetIds]);
+
+  const commitAssetInsertion = useCallback(
+    (
+      nextAssets: AssetManifest,
+      nextPrefabs: Record<string, PrefabDocument>,
+      insertedAssetIds: string[],
+      message: string,
+    ) => {
+      const nextBundle = touchProject({
+        ...bundleRef.current,
+        assets: nextAssets,
+        prefabs: nextPrefabs,
+      });
+      const primaryAssetId = insertedAssetIds[0] ?? null;
+      bundleRef.current = nextBundle;
+      assetSelectionRef.current = primaryAssetId;
+      setHistory((current) =>
+        commitEditorHistory(current, {
+          ...current.present,
+          bundle: nextBundle,
+          assetSelection: primaryAssetId,
+        }),
+      );
+      setSelectedAssetIds(insertedAssetIds);
+      setSceneSettingsOpen(false);
+      setSaveStatus("dirty");
+      setNotice(message);
+    },
+    [],
+  );
+
+  const insertClonedAssetItems = useCallback(
+    (
+      items: readonly AssetClipboardItem[],
+      options: { targetFolderId?: string | null; actionLabel: "複製" | "貼り付け" },
+    ): boolean => {
+      if (items.length === 0) return false;
+      const needsFileCopy = items.some((item) => assetRequiresFileCopy(item.asset));
+
+      const applyItems = (
+        resolvedPaths: ReadonlyMap<number, string>,
+        resolvedScriptContracts: ReadonlyMap<number, ScriptContract>,
+      ): boolean => {
+        const currentBundle = bundleRef.current;
+        let documents: {
+          assets: AssetManifest;
+          prefabs: Record<string, PrefabDocument>;
+        } = {
+          assets: currentBundle.assets,
+          prefabs: { ...currentBundle.prefabs },
+        };
+        const insertedIds: string[] = [];
+        const insertedNames: string[] = [];
+        for (let index = 0; index < items.length; index += 1) {
+          const item = items[index]!;
+          const result = duplicateAssetIntoDocuments(documents, item.asset, {
+            folderId: options.targetFolderId,
+            projectRelativePath: resolvedPaths.get(index),
+            sourcePrefab: item.prefab,
+          });
+          if (!result) continue;
+          documents = { assets: result.assets, prefabs: result.prefabs };
+          insertedIds.push(result.assetId);
+          insertedNames.push(result.asset.name);
+          const contract = resolvedScriptContracts.get(index);
+          if (contract) {
+            setScriptContractRef.current(result.assetId, contract);
+          }
+        }
+        if (insertedIds.length === 0) {
+          setNotice(`アセットを${options.actionLabel}できませんでした`);
+          return false;
+        }
+        const message =
+          insertedIds.length === 1
+            ? `「${insertedNames[0]}」を${options.actionLabel}しました`
+            : `${insertedIds.length}件のアセットを${options.actionLabel}しました`;
+        commitAssetInsertion(documents.assets, documents.prefabs, insertedIds, message);
+        return true;
+      };
+
+      if (!needsFileCopy) {
+        return applyItems(new Map(), new Map());
+      }
+
+      const savedPath = projectPathRef.current;
+      if (!savedPath) {
+        setNotice(`自動保存が完了すると${options.actionLabel}できます`);
+        return false;
+      }
+      const openingProjectId = bundleRef.current.project.projectId;
+      void (async () => {
+        const writtenPaths: string[] = [];
+        const resolvedPaths = new Map<number, string>();
+        const resolvedScriptContracts = new Map<number, ScriptContract>();
+        try {
+          const reservedScriptPaths = new Set<string>(pendingScriptPathsRef.current);
+          const reservedShaderPaths = new Set<string>();
+          const currentAssets = bundleRef.current.assets;
+          const existingNamesByFolder = new Map<string, string[]>();
+          const namesForFolder = (folderKey: string | null): string[] => {
+            const key = folderKey ?? "__root__";
+            let list = existingNamesByFolder.get(key);
+            if (!list) {
+              list = Object.values(currentAssets.assets)
+                .filter((asset) => (asset.folderId ?? null) === folderKey)
+                .map((asset) => asset.name);
+              existingNamesByFolder.set(key, list);
+            }
+            return list;
+          };
+
+          for (let index = 0; index < items.length; index += 1) {
+            const item = items[index]!;
+            if (!assetRequiresFileCopy(item.asset)) continue;
+            const requestedFolder =
+              options.targetFolderId !== undefined
+                ? options.targetFolderId
+                : (item.asset.folderId ?? null);
+            const targetFolder =
+              requestedFolder && currentAssets.folders?.[requestedFolder]
+                ? requestedFolder
+                : null;
+            const folderNames = namesForFolder(targetFolder);
+            const nextName = createDuplicatedAssetName(item.asset.name, folderNames);
+            folderNames.push(nextName);
+
+            const sourceText =
+              item.textSource !== undefined
+                ? item.textSource
+                : item.asset.kind === "script"
+                  ? await tauri.readScriptSource(savedPath, item.asset.source.relativePath)
+                  : item.asset.kind === "shader"
+                    ? await tauri.readTextFile(savedPath, item.asset.source.relativePath)
+                    : "";
+
+            if (item.asset.kind === "script") {
+              const relativePath = createScriptRelativePath(
+                nextName,
+                currentAssets,
+                reservedScriptPaths,
+                item.asset.language,
+              );
+              reservedScriptPaths.add(relativePath);
+              pendingScriptPathsRef.current.add(relativePath);
+              try {
+                await tauri.writeTextFile(savedPath, relativePath, sourceText);
+                writtenPaths.push(relativePath);
+                resolvedPaths.set(index, relativePath);
+                scriptSourceRevisionRef.current += 1;
+                resolvedScriptContracts.set(
+                  index,
+                  extractScriptContract(sourceText),
+                );
+              } finally {
+                pendingScriptPathsRef.current.delete(relativePath);
+              }
+            } else if (item.asset.kind === "shader") {
+              const relativePath = createShaderRelativePath(
+                nextName,
+                currentAssets,
+                reservedShaderPaths,
+              );
+              reservedShaderPaths.add(relativePath);
+              await tauri.writeTextFile(savedPath, relativePath, sourceText);
+              writtenPaths.push(relativePath);
+              resolvedPaths.set(index, relativePath);
+            }
+          }
+
+          if (
+            bundleRef.current.project.projectId !== openingProjectId ||
+            editorModeRef.current !== "edit"
+          ) {
+            await Promise.all(
+              writtenPaths.map((relativePath) =>
+                tauri.deletePath(savedPath, relativePath).catch(() => undefined),
+              ),
+            );
+            setNotice(`${options.actionLabel}中にプロジェクトが切り替わりました`);
+            return;
+          }
+
+          applyItems(resolvedPaths, resolvedScriptContracts);
+        } catch (error) {
+          await Promise.all(
+            writtenPaths.map((relativePath) =>
+              tauri.deletePath(savedPath, relativePath).catch(() => undefined),
+            ),
+          );
+          setNotice(
+            error instanceof Error
+              ? `アセットを${options.actionLabel}できませんでした: ${error.message}`
+              : `アセットを${options.actionLabel}できませんでした`,
+          );
+        }
+      })();
+      return true;
+    },
+    [commitAssetInsertion],
+  );
+
+  const handleCopyAssets = useCallback((requestedAssetId?: string): boolean => {
+    const currentBundle = bundleRef.current;
+    const assetIds = commandAssetIds(requestedAssetId);
+    if (assetIds.length === 0) return false;
+    const eligibleIds = assetIds.filter((id) =>
+      canDuplicateAsset(currentBundle.assets.assets[id]),
+    );
+    if (eligibleIds.length === 0) {
+      const reason = getAssetDuplicateDisabledReason(
+        currentBundle.assets.assets[assetIds[0]!],
+      );
+      if (reason) setNotice(reason);
+      return false;
+    }
+
+    const needsFileRead = eligibleIds.some((id) =>
+      assetRequiresFileCopy(currentBundle.assets.assets[id]),
+    );
+    const documents = {
+      assets: currentBundle.assets,
+      prefabs: currentBundle.prefabs,
+    };
+
+    if (!needsFileRead) {
+      const items = eligibleIds
+        .map((id) => createAssetClipboardItem(documents, id))
+        .filter((item): item is AssetClipboardItem => item !== null);
+      if (items.length === 0) return false;
+      assetClipboardRef.current = { items };
+      setAssetClipboardAvailable(true);
+      setNotice(
+        items.length === 1
+          ? `「${items[0]!.asset.name}」をコピーしました`
+          : `${items.length}件のアセットをコピーしました`,
+      );
+      return true;
+    }
+
+    const savedPath = projectPathRef.current;
+    if (!savedPath) {
+      setNotice("自動保存が完了するとコピーできます");
+      return false;
+    }
+    const openingProjectId = currentBundle.project.projectId;
+    void (async () => {
+      try {
+        const items: AssetClipboardItem[] = [];
+        for (const id of eligibleIds) {
+          const asset = currentBundle.assets.assets[id];
+          if (!asset) continue;
+          let textSource: string | undefined;
+          if (asset.kind === "script") {
+            textSource = await tauri.readScriptSource(savedPath, asset.source.relativePath);
+          } else if (asset.kind === "shader") {
+            textSource = await tauri.readTextFile(savedPath, asset.source.relativePath);
+          }
+          const item = createAssetClipboardItem(documents, id, textSource);
+          if (item) items.push(item);
+        }
+        if (bundleRef.current.project.projectId !== openingProjectId) return;
+        if (items.length === 0) return;
+        assetClipboardRef.current = { items };
+        setAssetClipboardAvailable(true);
+        setNotice(
+          items.length === 1
+            ? `「${items[0]!.asset.name}」をコピーしました`
+            : `${items.length}件のアセットをコピーしました`,
+        );
+      } catch (error) {
+        setNotice(
+          error instanceof Error
+            ? `アセットをコピーできませんでした: ${error.message}`
+            : "アセットをコピーできませんでした",
+        );
+      }
+    })();
+    return true;
+  }, [commandAssetIds]);
+
+  const handlePasteAssets = useCallback(
+    (requestedFolderId?: string | null): boolean => {
+      const clipboard = assetClipboardRef.current;
+      if (!clipboard || clipboard.items.length === 0) {
+        setNotice("先にアセットをコピーしてください");
+        return false;
+      }
+      const targetFolderId =
+        requestedFolderId !== undefined
+          ? requestedFolderId
+          : resolveAssetCreationFolderId(
+              bundleRef.current.assets,
+              activeAssetFolderId,
+            );
+      return insertClonedAssetItems(clipboard.items, {
+        targetFolderId,
+        actionLabel: "貼り付け",
+      });
+    },
+    [activeAssetFolderId, insertClonedAssetItems],
+  );
+
+  const handleDuplicateAssets = useCallback(
+    (requestedAssetId?: string): boolean => {
+      const currentBundle = bundleRef.current;
+      const assetIds = commandAssetIds(requestedAssetId);
+      if (assetIds.length === 0) return false;
+      const eligibleIds = assetIds.filter((id) =>
+        canDuplicateAsset(currentBundle.assets.assets[id]),
+      );
+      if (eligibleIds.length === 0) {
+        const reason = getAssetDuplicateDisabledReason(
+          currentBundle.assets.assets[assetIds[0]!],
+        );
+        if (reason) setNotice(reason);
+        return false;
+      }
+      const documents = {
+        assets: currentBundle.assets,
+        prefabs: currentBundle.prefabs,
+      };
+      const items: AssetClipboardItem[] = [];
+      for (const id of eligibleIds) {
+        const asset = currentBundle.assets.assets[id];
+        if (!asset) continue;
+        if (assetRequiresFileCopy(asset)) {
+          // Source text will be read from disk inside insertClonedAssetItems.
+          items.push({ asset });
+        } else {
+          const item = createAssetClipboardItem(documents, id);
+          if (item) items.push(item);
+        }
+      }
+      return insertClonedAssetItems(items, {
+        targetFolderId: undefined,
+        actionLabel: "複製",
+      });
+    },
+    [commandAssetIds, insertClonedAssetItems],
+  );
 
   const handleDelete = useCallback((requestedEntityId?: string) => {
     const entityIds = commandEntityIds(requestedEntityId);
@@ -11797,8 +12166,10 @@ export function VisualEditorPrototype({
           handleRedo();
           return history.future.length > 0;
         case "edit.copy":
-          if (!payload.entityId && assetSelection) return false;
           if (importBusy || editorMode !== "edit") return false;
+          if (!payload.entityId && (payload.assetId || assetSelection)) {
+            return handleCopyAssets(payload.assetId);
+          }
           if (!handleCopy(payload.entityId)) return false;
           hierarchyTransfer.copy(payload.entityId);
           return true;
@@ -11819,18 +12190,32 @@ export function VisualEditorPrototype({
           return true;
         }
         case "edit.paste":
+          if (importBusy) return false;
+          if (payload.source === "assets") {
+            if (editorMode !== "edit") return false;
+            return handlePasteAssets(payload.folderId);
+          }
           // The context menu is an explicit Scene action, even when Assets
           // was the last focused panel. Keyboard paste still respects Assets.
-          if (assetSelection && !payload.source) return false;
-          if (importBusy) return false;
+          if (assetSelection && !payload.source) {
+            if (editorMode !== "edit" || !assetClipboardRef.current) return false;
+            return handlePasteAssets(payload.folderId);
+          }
+          if (!clipboardRef.current && !getHierarchyClipboard() && assetClipboardRef.current && !payload.source) {
+            if (editorMode !== "edit") return false;
+            return handlePasteAssets(payload.folderId);
+          }
           if (!clipboardRef.current && getHierarchyClipboard()) {
             hierarchyTransfer.paste(payload.mirrorAxis);
             return true;
           }
           return handlePaste(payload);
         case "edit.duplicate":
-          if (!payload.entityId && assetSelection) return false;
           if (importBusy) return false;
+          if (!payload.entityId && (payload.assetId || assetSelection)) {
+            if (editorMode !== "edit") return false;
+            return handleDuplicateAssets(payload.assetId);
+          }
           return handleDuplicate(payload.entityId);
         case "edit.delete":
           if (importBusy) return false;
@@ -12045,6 +12430,7 @@ export function VisualEditorPrototype({
       enterPlayMode,
       handleAddComponent,
       handleCopy,
+      handleCopyAssets,
       hierarchyTransfer,
       handleCreateAssetFolder,
       handleCreateDocumentAsset,
@@ -12053,10 +12439,12 @@ export function VisualEditorPrototype({
       handleCreateEmpty,
       handleDelete,
       handleDuplicate,
+      handleDuplicateAssets,
       handleEntitySelectionChange,
       handleGizmoSettingsChange,
       handleNudgeSelection,
       handlePaste,
+      handlePasteAssets,
       handlePlacePrimitive,
       handleReparentEntity,
       handleRedo,
@@ -13071,6 +13459,7 @@ export function VisualEditorPrototype({
             editorMode={renderedEditorMode}
             selectedAssetId={assetSelection}
             selectedAssetIds={selectedAssetIds}
+            canPasteAsset={assetClipboardAvailable}
             pendingImports={pendingImports}
             importError={importError}
             statusMessage={notice}

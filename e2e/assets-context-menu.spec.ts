@@ -154,3 +154,52 @@ test("Touch Assets operations menu stays beside its button", async ({ browser })
     await context.close();
   }
 });
+
+test("Assetsでマテリアルを複製・コピー&貼り付けして独立に色を変更できる", async ({ page }) => {
+  await page.goto("/e2e.html?scenario=ready");
+  await expect(page.getByRole("heading", { name: "プロジェクト" })).toBeVisible();
+  await page.getByRole("button", { name: /新規プロジェクト/ }).click();
+  await page.getByRole("button", { name: /ワールドをビジュアルで作る/ }).click();
+  await page.getByRole("radio", { name: /空のワールド|Blank/ }).click();
+  await page.getByLabel("プロジェクト名").fill("asset-copy-duplicate");
+  await page.getByRole("button", { name: "作成して開く" }).click();
+  await expect(page.getByRole("banner").getByText("ビジュアルエディター")).toBeVisible();
+
+  const assetsRegion = page.getByRole("region", { name: "Assets", exact: true });
+  await assetsRegion.getByPlaceholder("アセットを検索…").fill("Plane Material");
+  const originalCard = assetsRegion.getByRole("button", { name: /Plane Material/ }).first();
+  await expect(originalCard).toBeVisible();
+
+  // 1. 右クリックから複製
+  await originalCard.click({ button: "right" });
+  const menu = page.getByRole("menu", { name: "Assetsのメニュー", exact: true });
+  await expect(menu.getByRole("button", { name: "コピー", exact: true })).toBeVisible();
+  await expect(menu.getByRole("button", { name: "複製", exact: true })).toBeVisible();
+  await menu.getByRole("button", { name: "複製", exact: true }).click();
+
+  const duplicatedCard = assetsRegion.getByRole("button", { name: /Plane Material コピー/ }).first();
+  await expect(duplicatedCard).toBeVisible();
+
+  // 複製されたマテリアルが選択されている状態で、Inspector から色を変更しても元のマテリアルに影響しない
+  const inspector = page.getByRole("complementary", { name: "Inspector", exact: true });
+  await expect(inspector.getByRole("heading", { name: "Plane Material コピー", exact: true })).toBeVisible();
+  const colorInput = inspector.locator('input[type="color"]').first();
+  await expect(colorInput).toBeVisible();
+  const originalColorBefore = await colorInput.inputValue();
+  const nextColor = originalColorBefore === "#ff3366" ? "#33cc66" : "#ff3366";
+  await colorInput.fill(nextColor);
+  await expect(colorInput).toHaveValue(nextColor);
+
+  // 元のマテリアルを選択し直すと元の色が保持されている
+  await originalCard.click();
+  await expect(inspector.getByRole("heading", { name: "Plane Material", exact: true })).toBeVisible();
+  await expect(inspector.locator('input[type="color"]').first()).toHaveValue(originalColorBefore);
+
+  // 2. 右クリックからコピー → 貼り付けで「Plane Material コピー 2」が作成される
+  await originalCard.click({ button: "right" });
+  await menu.getByRole("button", { name: "コピー", exact: true }).click();
+  await originalCard.click({ button: "right" });
+  await expect(menu.getByRole("button", { name: "貼り付け", exact: true })).toBeVisible();
+  await menu.getByRole("button", { name: "貼り付け", exact: true }).click();
+  await expect(assetsRegion.getByRole("button", { name: /Plane Material コピー 2/ }).first()).toBeVisible();
+});
