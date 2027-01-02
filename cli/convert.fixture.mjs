@@ -155,6 +155,7 @@ import { runProjectModelPoseControllerFixtureAssertions } from "../src/component
 import { runScriptExecutionScopeFixtureAssertions } from "../src/components/visual-editor/script-execution-scope.fixture.ts";
 import { runXriftComponentRegistryFixtureAssertions } from "../src/lib/visual-editor/compiler/xrift-component-registry.fixture.ts";
 import { runEntityClipboardFixtureAssertions } from "../src/lib/visual-editor/entity-clipboard.fixture.ts";
+import { runAssetDuplicationFixtureAssertions } from "../src/lib/visual-editor/asset-duplication.fixture.ts";
 import { runEditorShortcutFixtureAssertions } from "../src/lib/visual-editor/shortcuts.fixture.ts";
 import { runSceneEntityTreeStoreFixtureAssertions } from "../src/components/visual-editor/scene-entity-tree-store.fixture.ts";
 import { runRenderIsolationFixtureAssertions } from "../src/components/visual-editor/render-isolation.fixture.ts";
@@ -472,6 +473,7 @@ try {
     ["document asset creation", runDocumentAssetCreationFixtureAssertions],
     ["editor session hierarchy", runEditorSessionHierarchyFixtureAssertions],
     ["entity clipboard and mirror paste", runEntityClipboardFixtureAssertions],
+    ["asset duplication and clipboard paste", runAssetDuplicationFixtureAssertions],
     ["editor shortcuts", runEditorShortcutFixtureAssertions],
     ["editor UI defaults", runEditorUiDefaultsFixtureAssertions],
     ["scene entity tree store", runSceneEntityTreeStoreFixtureAssertions],

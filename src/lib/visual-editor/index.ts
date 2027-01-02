@@ -1,4 +1,5 @@
 export * from "./asset-manifest";
+export * from "./asset-duplication";
 export * from "./asset-operations";
 export * from "./asset-placement";
 export * from "./asset-import";

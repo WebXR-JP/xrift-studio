@@ -34,6 +34,7 @@ import {
   ASSET_KIND_UI,
   estimateTextureBytes,
   formatVramBytes,
+  getAssetDuplicateDisabledReason,
   getXriftComponentDefinition,
   isEnvironmentTextureAsset,
   isPublishedAsKtx2,
@@ -1230,6 +1231,7 @@ export function AssetsPanel({
   editorMode,
   selectedAssetId,
   selectedAssetIds,
+  canPasteAsset = false,
   pendingImports,
   importError,
   statusMessage,
@@ -1266,6 +1268,7 @@ export function AssetsPanel({
   editorMode: EditorMode;
   selectedAssetId: string | null;
   selectedAssetIds: readonly string[];
+  canPasteAsset?: boolean;
   pendingImports: PendingImport[];
   importError: string | null;
   statusMessage: string | null;
@@ -1284,6 +1287,7 @@ export function AssetsPanel({
   onCommand: (
     commandId: EditorCommandId,
     payload?: {
+      source?: "assets";
       assetId?: string;
       folderId?: string | null;
       entityId?: string;
@@ -2210,6 +2214,61 @@ export function AssetsPanel({
                 const assetId = contextMenu.assetId;
                 setContextMenu(null);
                 if (assetId) void onSetProjectThumbnail(assetId);
+              }}
+            />
+          ) : null}
+          {contextMenu.assetId ? (() => {
+            const duplicateDisabledReason = getAssetDuplicateDisabledReason(
+              assets.assets[contextMenu.assetId],
+            );
+            return (
+              <>
+                <ContextMenuItem
+                  icon="copy"
+                  label="コピー"
+                  command="edit.copy"
+                  disabled={assetMutationLocked || Boolean(duplicateDisabledReason)}
+                  disabledReason={
+                    assetMutationLocked
+                      ? assetMutationDisabledReason
+                      : duplicateDisabledReason
+                  }
+                  onClick={() => {
+                    const assetId = contextMenu.assetId;
+                    setContextMenu(null);
+                    onCommand("edit.copy", { assetId });
+                  }}
+                />
+                <ContextMenuItem
+                  icon="duplicate"
+                  label="複製"
+                  command="edit.duplicate"
+                  disabled={assetMutationLocked || Boolean(duplicateDisabledReason)}
+                  disabledReason={
+                    assetMutationLocked
+                      ? assetMutationDisabledReason
+                      : duplicateDisabledReason
+                  }
+                  onClick={() => {
+                    const assetId = contextMenu.assetId;
+                    setContextMenu(null);
+                    onCommand("edit.duplicate", { assetId });
+                  }}
+                />
+              </>
+            );
+          })() : null}
+          {canPasteAsset ? (
+            <ContextMenuItem
+              icon="paste"
+              label="貼り付け"
+              command="edit.paste"
+              disabled={assetMutationLocked}
+              disabledReason={assetMutationDisabledReason}
+              onClick={() => {
+                const folderId = contextMenu.creationFolderId;
+                setContextMenu(null);
+                onCommand("edit.paste", { source: "assets", folderId });
               }}
             />
           ) : null}
