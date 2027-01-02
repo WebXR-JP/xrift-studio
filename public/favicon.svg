@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="xrift-brand-bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#b494fb" />
+      <stop offset="50%" stop-color="#8448ef" />
+      <stop offset="100%" stop-color="#5c3ee8" />
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="116" fill="url(#xrift-brand-bg)" />
+  <path
+    d="M142 142 L370 370 M370 142 L142 370"
+    fill="none"
+    stroke="#ffffff"
+    stroke-width="62"
+    stroke-linecap="round"
+  />
+</svg>

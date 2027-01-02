@@ -9,19 +9,40 @@ function startupSurface(): { shell: HTMLElement; panel: HTMLElement } {
   const mark = document.createElement("div");
   mark.className = "xrift-startup-mark";
   mark.setAttribute("aria-hidden", "true");
-  // BrandMark's white Lucide X, kept available before React is downloaded.
-  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-  svg.setAttribute("viewBox", "0 0 24 24");
-  svg.setAttribute("fill", "none");
-  svg.setAttribute("stroke", "currentColor");
-  svg.setAttribute("stroke-width", "3");
-  svg.setAttribute("stroke-linecap", "round");
-  svg.setAttribute("stroke-linejoin", "round");
-  for (const pathData of ["M18 6 6 18", "m6 6 12 12"]) {
-    const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
-    path.setAttribute("d", pathData);
-    svg.append(path);
+  // Same brand mark as BrandMark and the Tauri app icon, kept available before React loads.
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("viewBox", "0 0 512 512");
+  const defs = document.createElementNS(ns, "defs");
+  const grad = document.createElementNS(ns, "linearGradient");
+  grad.setAttribute("id", "xrift-startup-bg");
+  grad.setAttribute("x1", "0%");
+  grad.setAttribute("y1", "0%");
+  grad.setAttribute("x2", "100%");
+  grad.setAttribute("y2", "100%");
+  for (const [offset, color] of [
+    ["0%", "#b494fb"],
+    ["50%", "#8448ef"],
+    ["100%", "#5c3ee8"],
+  ]) {
+    const stop = document.createElementNS(ns, "stop");
+    stop.setAttribute("offset", offset);
+    stop.setAttribute("stop-color", color);
+    grad.append(stop);
   }
+  defs.append(grad);
+  const bg = document.createElementNS(ns, "rect");
+  bg.setAttribute("width", "512");
+  bg.setAttribute("height", "512");
+  bg.setAttribute("rx", "116");
+  bg.setAttribute("fill", "url(#xrift-startup-bg)");
+  const cross = document.createElementNS(ns, "path");
+  cross.setAttribute("d", "M142 142 L370 370 M370 142 L142 370");
+  cross.setAttribute("fill", "none");
+  cross.setAttribute("stroke", "#ffffff");
+  cross.setAttribute("stroke-width", "62");
+  cross.setAttribute("stroke-linecap", "round");
+  svg.append(defs, bg, cross);
   mark.append(svg);
   const heading = document.createElement("h1");
   heading.className = "xrift-startup-title";
